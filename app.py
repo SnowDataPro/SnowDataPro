@@ -8114,6 +8114,270 @@ def _gara_foto_src(foto_data, foto_mime):
     return f"data:{html_escape(mime)};base64,{valore}"
 
 
+
+def _gara_data_value(valore):
+    try:
+        return date.fromisoformat(str(valore or "")[:10])
+    except Exception:
+        return date.today()
+
+
+def _gara_ora_value(valore):
+    testo = str(valore or "").strip()
+    for fmt in ("%H:%M", "%H:%M:%S"):
+        try:
+            return datetime.strptime(testo, fmt).time().replace(second=0, microsecond=0)
+        except Exception:
+            pass
+    return datetime.now().time().replace(second=0, microsecond=0)
+
+
+def _carica_gara_in_modifica(gara_id):
+    """Precompila il modulo gare con una gara esistente, inclusi prodotti multipli e rigature."""
+    try:
+        gid = int(gara_id)
+    except Exception:
+        return False
+
+    df_gara = leggi_df("SELECT * FROM gare WHERE id = ?", (gid,))
+    if df_gara.empty:
+        return False
+    g = df_gara.iloc[0].to_dict()
+    snow = _snow_option_groups_standard()
+
+    st.session_state["gara_data"] = _gara_data_value(g.get("data"))
+    st.session_state["gara_ora"] = _gara_ora_value(g.get("ora"))
+    st.session_state["gara_tecnica"] = _testo_pulito(g.get("tecnica")) or "Skating"
+    tipologia = _testo_pulito(g.get("tipologia_gara")) or "Individuale"
+    tipologie_valide = ["Individuale", "Sprint", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"]
+    st.session_state["gara_tipologia"] = tipologia if tipologia in tipologie_valide else "Altro"
+    st.session_state["gara_luogo"] = _testo_pulito(g.get("luogo"))
+    st.session_state["gara_modello_sci"] = _testo_pulito(g.get("modello_sci"))
+    st.session_state["gara_meteo"] = _meteo_lista(g.get("meteo"))
+    st.session_state["gara_temp_aria"] = float(g.get("temperatura_aria") or 0.0)
+    st.session_state["gara_temp_neve"] = float(g.get("temperatura_neve") or 0.0)
+    st.session_state["gara_umidita"] = int(g.get("umidita") or 0)
+    st.session_state["gara_note_clima"] = _testo_pulito(g.get("note_clima"))
+    st.session_state["gara_note"] = _testo_pulito(g.get("note"))
+    st.session_state["gara_snow_origine"] = _valori_sessione_neve(g.get("snow_origine"), snow["Origine"])
+    st.session_state["gara_snow_consistenza"] = _valori_sessione_neve(g.get("snow_consistenza"), snow["Consistenza"])
+    st.session_state["gara_snow_fondo"] = _valori_sessione_neve(g.get("snow_fondo"), snow["Fondo sottostante"])
+    st.session_state["gara_snow_umidita"] = _valori_sessione_neve(g.get("snow_umidita"), snow["Umidità neve"])
+    st.session_state["gara_snow_forma"] = _valori_sessione_neve(g.get("snow_forma_grano"), snow["Forma grano"])
+    st.session_state["gara_snow_gran"] = _valori_sessione_neve(g.get("snow_granulometria"), snow["Granulometria"])
+    st.session_state["gara_snow_car"] = _valori_sessione_neve(g.get("snow_caratteristiche"), snow["Caratteristiche"])
+
+    scroll_labels, scroll_ids, _ = _gara_catalog_options("scorrimento")
+    tenuta_labels, tenuta_ids, _ = _gara_catalog_options("tenuta")
+    scroll_label_by_id = {int(pid): label for label, pid in scroll_ids.items() if pid is not None}
+    tenuta_label_by_id = {int(pid): label for label, pid in tenuta_ids.items() if pid is not None}
+
+    df_prod = leggi_df(
+        """SELECT id, famiglia, ordine, ruolo, prodotto_id, metodo_app, lavorazione, lucidatura,
+                  mani, temp_app, macchinetta, ferro, note
+           FROM gara_prodotti WHERE gara_id = ? ORDER BY famiglia, ordine, id""",
+        (gid,),
+    )
+
+    def tabella_famiglia(famiglia):
+        modello = _gara_empty_products(0, famiglia)
+        if df_prod.empty:
+            return _gara_empty_products(1, famiglia)
+        sub = df_prod[df_prod["famiglia"] == famiglia]
+        if sub.empty:
+            return _gara_empty_products(1, famiglia)
+        label_by_id = scroll_label_by_id if famiglia == "scorrimento" else tenuta_label_by_id
+        righe = []
+        for ordine, gruppo in sub.groupby("ordine", sort=True):
+            primo = gruppo.iloc[0]
+            prodotti = []
+            for pid in gruppo["prodotto_id"].tolist():
+                try:
+                    label = label_by_id.get(int(pid))
+                except Exception:
+                    label = None
+                if label and label not in prodotti:
+                    prodotti.append(label)
+            row = {"Strato / ruolo": _testo_pulito(primo.get("ruolo")) or "—", "Prodotto": prodotti}
+            if famiglia == "scorrimento":
+                row.update({
+                    "Applicazione": _testo_pulito(primo.get("metodo_app")) or "—",
+                    "Lavorazione": _testo_pulito(primo.get("lavorazione")) or "—",
+                    "Lucidatura": _testo_pulito(primo.get("lucidatura")) or "—",
+                })
+            else:
+                mani = primo.get("mani")
+                temp = primo.get("temp_app")
+                row.update({
+                    "Mani": None if mani is None or pd.isna(mani) else int(float(mani)),
+                    "T app. °C": None if temp is None or pd.isna(temp) else float(temp),
+                    "Macchinetta": _gara_bool_db(primo.get("macchinetta")),
+                    "Ferro": _gara_bool_db(primo.get("ferro")),
+                })
+            row["Note"] = _testo_pulito(primo.get("note"))
+            righe.append(row)
+        if not righe:
+            return _gara_empty_products(1, famiglia)
+        return _gara_normalizza_tabella_prodotti(pd.DataFrame(righe), famiglia)
+
+    st.session_state["gara_scroll_table"] = tabella_famiglia("scorrimento")
+    st.session_state["gara_tenuta_table"] = tabella_famiglia("tenuta")
+
+    rig_labels, rig_ids = _gara_rigature_options()
+    label_by_pair = {}
+    for label, coppia in rig_ids.items():
+        if coppia and coppia[0] is not None:
+            label_by_pair[(int(coppia[0]), int(coppia[1]) if coppia[1] is not None else None)] = label
+    df_rig = leggi_df(
+        """SELECT ordine, rigatura_prodotto_id, rigatura_prodotto_id_2, direzione,
+                  hand_drive, zona_da, zona_a, note
+           FROM gara_rigature WHERE gara_id = ? ORDER BY ordine""",
+        (gid,),
+    )
+    righe_rig = []
+    if not df_rig.empty:
+        for rec in df_rig.to_dict("records"):
+            try:
+                p1 = int(rec.get("rigatura_prodotto_id")) if rec.get("rigatura_prodotto_id") is not None else None
+            except Exception:
+                p1 = None
+            try:
+                p2 = int(rec.get("rigatura_prodotto_id_2")) if rec.get("rigatura_prodotto_id_2") is not None else None
+            except Exception:
+                p2 = None
+            righe_rig.append({
+                "Rigatura": label_by_pair.get((p1, p2), label_by_pair.get((p1, None), "—")),
+                "Direzione": _testo_pulito(rec.get("direzione")) or "—",
+                "Hand drive": _gara_bool_db(rec.get("hand_drive")),
+                "Da": _testo_pulito(rec.get("zona_da")) or "—",
+                "A": _testo_pulito(rec.get("zona_a")) or "—",
+                "Note": _testo_pulito(rec.get("note")),
+            })
+    st.session_state["gara_rig_table"] = pd.DataFrame(righe_rig) if righe_rig else _gara_empty_rigature(1)
+
+    for editor_key in ("gara_scroll_editor", "gara_tenuta_editor", "gara_rig_editor"):
+        st.session_state.pop(editor_key, None)
+    st.session_state["gara_edit_loaded_id"] = gid
+    st.session_state["gara_keep_open"] = True
+    return True
+
+
+def _avvia_modifica_gara(gara_id):
+    gid = int(gara_id)
+    _reset_gara_form()
+    st.session_state["gara_edit_id"] = gid
+    st.session_state["gara_keep_open"] = True
+
+
+def _nome_file_pdf_gara(gara):
+    data_txt = str(gara.get("data") or "gara").replace("/", "-")
+    luogo = re.sub(r"[^A-Za-z0-9_-]+", "_", str(gara.get("luogo") or "").strip()).strip("_")
+    tecnica = re.sub(r"[^A-Za-z0-9_-]+", "_", str(gara.get("tecnica") or "").strip()).strip("_")
+    parti = ["SnowDataPro", "gara", data_txt]
+    if luogo:
+        parti.append(luogo)
+    if tecnica:
+        parti.append(tecnica)
+    return "_".join(parti) + ".pdf"
+
+
+def _crea_pdf_gara(gara, df_prodotti, df_rigature):
+    """PDF sintetico della preparazione gara, coerente con i download dei test."""
+    from io import BytesIO
+    from xml.sax.saxutils import escape as xml_escape
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_LEFT, TA_CENTER
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=landscape(A4), rightMargin=12*mm, leftMargin=12*mm,
+        topMargin=12*mm, bottomMargin=12*mm,
+        title="SnowDataPro - Gara", author="SnowDataPro",
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("GaraTitle", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=21, textColor=colors.HexColor("#1f2933"), spaceAfter=5*mm, alignment=TA_LEFT)
+    section_style = ParagraphStyle("GaraSection", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#1f2933"), spaceBefore=3*mm, spaceAfter=2*mm)
+    label_style = ParagraphStyle("GaraLabel", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.5, leading=9, textColor=colors.HexColor("#52616b"))
+    value_style = ParagraphStyle("GaraValue", parent=styles["Normal"], fontName="Helvetica", fontSize=8.2, leading=10, textColor=colors.HexColor("#263238"))
+    header_style = ParagraphStyle("GaraHeader", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.4, leading=9, textColor=colors.HexColor("#37474f"), alignment=TA_CENTER)
+    small_style = ParagraphStyle("GaraSmall", parent=styles["Normal"], fontName="Helvetica", fontSize=7.2, leading=8.6, textColor=colors.HexColor("#263238"))
+
+    def pv(v, default="—"):
+        if v is None:
+            return default
+        try:
+            if pd.isna(v):
+                return default
+        except Exception:
+            pass
+        t = str(v).strip()
+        return t if t else default
+
+    def para(v, style=value_style):
+        return Paragraph(xml_escape(pv(v)), style)
+
+    story = [Paragraph("SnowDataPro - Gara", title_style)]
+    summary = [
+        [Paragraph("DATA", label_style), Paragraph("LUOGO", label_style), Paragraph("TECNICA", label_style), Paragraph("TIPOLOGIA", label_style)],
+        [para(gara.get("data")), para(gara.get("luogo")), para(gara.get("tecnica")), para(gara.get("tipologia_gara"))],
+    ]
+    t = Table(summary, colWidths=[42*mm, 75*mm, 45*mm, 55*mm], hAlign="LEFT")
+    t.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eef1f4")),("BOX",(0,0),(-1,-1),0.6,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#d8dde3")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),6),("RIGHTPADDING",(0,0),(-1,-1),6),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
+    story += [t, Spacer(1,4*mm), Paragraph("Condizioni", section_style)]
+
+    cond = [
+        [Paragraph("Ora",label_style), para(str(gara.get("ora") or "—")[:5]), Paragraph("T aria",label_style), para(f"{float(gara.get('temperatura_aria') or 0):.1f} °C"), Paragraph("T neve",label_style), para(f"{float(gara.get('temperatura_neve') or 0):.1f} °C")],
+        [Paragraph("UR",label_style), para(f"{int(gara.get('umidita') or 0)} %"), Paragraph("Meteo",label_style), para(gara.get("meteo")), Paragraph("Modello sci",label_style), para(gara.get("modello_sci"))],
+    ]
+    tc = Table(cond, colWidths=[24*mm,35*mm,24*mm,35*mm,24*mm,70*mm], hAlign="LEFT")
+    tc.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#f7f9fa")),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#e3e7eb")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),5),("RIGHTPADDING",(0,0),(-1,-1),5),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
+    story += [tc, Spacer(1,3*mm), Paragraph("Neve", section_style)]
+    neve_txt = " · ".join([f"{lab}: {pv(gara.get(field))}" for lab,field in [("Origine","snow_origine"),("Consistenza","snow_consistenza"),("Fondo","snow_fondo"),("Umidità","snow_umidita"),("Forma grano","snow_forma_grano"),("Granulometria","snow_granulometria"),("Caratteristiche","snow_caratteristiche")]])
+    story += [Paragraph(xml_escape(neve_txt), value_style)]
+
+    if df_prodotti is not None and not df_prodotti.empty:
+        for famiglia, titolo in [("scorrimento","Prodotti di scorrimento"),("tenuta","Scioline di tenuta")]:
+            sub = df_prodotti[df_prodotti["famiglia"] == famiglia].copy()
+            if sub.empty:
+                continue
+            story += [Spacer(1,3*mm), Paragraph(titolo, section_style)]
+            tab = _gara_prodotti_tabella_visuale(sub, famiglia)
+            if not tab.empty:
+                cols = list(tab.columns)
+                data = [[Paragraph(xml_escape(str(c)), header_style) for c in cols]]
+                for _, r in tab.iterrows():
+                    data.append([para(r.get(c), small_style) for c in cols])
+                widths = [max(22*mm, min(52*mm, 220*mm/max(1,len(cols)))) for _ in cols]
+                tt = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
+                tt.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eef1f4")),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.3,colors.HexColor("#e3e7eb")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),4),("RIGHTPADDING",(0,0),(-1,-1),4),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]))
+                story.append(tt)
+
+    if df_rigature is not None and not df_rigature.empty:
+        story += [Spacer(1,3*mm), Paragraph("Rigature", section_style)]
+        data = [[Paragraph(x, header_style) for x in ["Rigatura","Direzione","Hand drive","Zona","Note"]]]
+        for r in df_rigature.to_dict("records"):
+            n1, n2 = _testo_pulito(r.get("nome1")), _testo_pulito(r.get("nome2"))
+            nome = f"{n1}/{n2}" if n2 else n1
+            zona = f"{_testo_pulito(r.get('zona_da'))} → {_testo_pulito(r.get('zona_a'))}"
+            data.append([para(nome,small_style),para(r.get("direzione"),small_style),para("Sì" if _gara_bool_db(r.get("hand_drive")) else "—",small_style),para(zona,small_style),para(r.get("note"),small_style)])
+        tr = Table(data, colWidths=[55*mm,35*mm,35*mm,70*mm,50*mm], repeatRows=1, hAlign="LEFT")
+        tr.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eef1f4")),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.3,colors.HexColor("#e3e7eb")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),4),("RIGHTPADDING",(0,0),(-1,-1),4),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]))
+        story.append(tr)
+
+    if _testo_pulito(gara.get("note_clima")):
+        story += [Spacer(1,3*mm), Paragraph("Note meteo / clima", section_style), para(gara.get("note_clima"))]
+    if _testo_pulito(gara.get("note")):
+        story += [Spacer(1,2*mm), Paragraph("Note preparazione", section_style), para(gara.get("note"))]
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer.getvalue()
+
+
 def _gara_bool_db(valore):
     if valore is None:
         return False
@@ -8489,7 +8753,17 @@ def pagina_gare():
     if "gara_notice" in st.session_state:
         st.success(st.session_state.pop("gara_notice"))
 
-    with st.expander("➕ Nuova gara", expanded=bool(st.session_state.get("gara_keep_open", False))):
+    gara_edit_id = st.session_state.get("gara_edit_id")
+    if gara_edit_id is not None and st.session_state.get("gara_edit_loaded_id") != int(gara_edit_id):
+        if not _carica_gara_in_modifica(gara_edit_id):
+            st.error("La gara da modificare non è più disponibile.")
+            _reset_gara_form()
+            gara_edit_id = None
+        else:
+            gara_edit_id = int(gara_edit_id)
+
+    gara_form_label = "✎ Modifica gara" if gara_edit_id is not None else "➕ Nuova gara"
+    with st.expander(gara_form_label, expanded=bool(gara_edit_id is not None or st.session_state.get("gara_keep_open", False))):
         st.session_state["gara_keep_open"] = True
         st.markdown('<div class="insert-test-title">Dati gara</div>', unsafe_allow_html=True)
         st.caption("Registra le condizioni effettive e la preparazione completa usata quel giorno.")
@@ -8657,34 +8931,65 @@ def pagina_gare():
 
         note_generali = st.text_area("Note preparazione", placeholder="Eventuali dettagli finali sulla preparazione o sulle modifiche fatte prima della partenza.", key="gara_note")
 
-        if st.button("Salva gara", type="primary", use_container_width=True, key="gara_save"):
+        if gara_edit_id is not None:
+            save_col, cancel_col = st.columns([3, 1])
+            with save_col:
+                salva_gara = st.button("Salva modifiche gara", type="primary", use_container_width=True, key="gara_save")
+            with cancel_col:
+                annulla_modifica_gara = st.button("Annulla modifica", use_container_width=True, key="gara_cancel_edit")
+        else:
+            salva_gara = st.button("Salva gara", type="primary", use_container_width=True, key="gara_save")
+            annulla_modifica_gara = False
+
+        if annulla_modifica_gara:
+            _reset_gara_form()
+            st.rerun()
+
+        if salva_gara:
             if not str(luogo or "").strip():
                 st.error("Inserisci il luogo della gara.")
             else:
                 conn = apri_connessione_database()
                 try:
-                    cur = conn.execute(
-                        """INSERT INTO gare (
-                            data, ora, luogo, tecnica, tipologia_gara, modello_sci,
-                            temperatura_aria, temperatura_neve, umidita, meteo,
-                            snow_origine, snow_consistenza, snow_fondo, snow_umidita,
-                            snow_forma_grano, snow_granulometria, snow_caratteristiche,
-                            note_clima, note, creato_il
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (
-                            data_gara.isoformat(), ora_gara.strftime("%H:%M"), str(luogo).strip(), tecnica, tipologia,
-                            str(modello_sci or "").strip(), float(temp_aria), float(temp_neve), int(umidita), _meteo_storage(meteo),
-                            _compatta_neve_sessione(snow_origine, snow["Origine"]),
-                            _compatta_neve_sessione(snow_consistenza, snow["Consistenza"]),
-                            _compatta_neve_sessione(snow_fondo, snow["Fondo sottostante"]),
-                            _compatta_neve_sessione(snow_umidita, snow["Umidità neve"]),
-                            _compatta_neve_sessione(snow_forma, snow["Forma grano"]),
-                            _compatta_neve_sessione(snow_gran, snow["Granulometria"]),
-                            _compatta_neve_sessione(snow_car, snow["Caratteristiche"]),
-                            str(note_clima or "").strip(), str(note_generali or "").strip(), datetime.now().isoformat(timespec="seconds"),
-                        ),
+                    valori_gara = (
+                        data_gara.isoformat(), ora_gara.strftime("%H:%M"), str(luogo).strip(), tecnica, tipologia,
+                        str(modello_sci or "").strip(), float(temp_aria), float(temp_neve), int(umidita), _meteo_storage(meteo),
+                        _compatta_neve_sessione(snow_origine, snow["Origine"]),
+                        _compatta_neve_sessione(snow_consistenza, snow["Consistenza"]),
+                        _compatta_neve_sessione(snow_fondo, snow["Fondo sottostante"]),
+                        _compatta_neve_sessione(snow_umidita, snow["Umidità neve"]),
+                        _compatta_neve_sessione(snow_forma, snow["Forma grano"]),
+                        _compatta_neve_sessione(snow_gran, snow["Granulometria"]),
+                        _compatta_neve_sessione(snow_car, snow["Caratteristiche"]),
+                        str(note_clima or "").strip(), str(note_generali or "").strip(),
                     )
-                    gara_id = int(cur.lastrowid)
+                    if gara_edit_id is None:
+                        cur = conn.execute(
+                            """INSERT INTO gare (
+                                data, ora, luogo, tecnica, tipologia_gara, modello_sci,
+                                temperatura_aria, temperatura_neve, umidita, meteo,
+                                snow_origine, snow_consistenza, snow_fondo, snow_umidita,
+                                snow_forma_grano, snow_granulometria, snow_caratteristiche,
+                                note_clima, note, creato_il
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            valori_gara + (datetime.now().isoformat(timespec="seconds"),),
+                        )
+                        gara_id = int(cur.lastrowid)
+                    else:
+                        gara_id = int(gara_edit_id)
+                        conn.execute(
+                            """UPDATE gare SET
+                                data = ?, ora = ?, luogo = ?, tecnica = ?, tipologia_gara = ?, modello_sci = ?,
+                                temperatura_aria = ?, temperatura_neve = ?, umidita = ?, meteo = ?,
+                                snow_origine = ?, snow_consistenza = ?, snow_fondo = ?, snow_umidita = ?,
+                                snow_forma_grano = ?, snow_granulometria = ?, snow_caratteristiche = ?,
+                                note_clima = ?, note = ?
+                               WHERE id = ?""",
+                            valori_gara + (gara_id,),
+                        )
+                        conn.execute("DELETE FROM gara_prodotti WHERE gara_id = ?", (gara_id,))
+                        conn.execute("DELETE FROM gara_rigature WHERE gara_id = ?", (gara_id,))
+
                     for famiglia, table, id_map in [
                         ("scorrimento", st.session_state.get("gara_scroll_table", pd.DataFrame()), scroll_ids),
                         ("tenuta", st.session_state.get("gara_tenuta_table", pd.DataFrame()) if tecnica == "Classico" else pd.DataFrame(), tenuta_ids),
@@ -8730,6 +9035,7 @@ def pagina_gare():
                                         macchinetta, ferro, _testo_pulito(rec.get("Note")),
                                     ),
                                 )
+
                     rig_table = st.session_state.get("gara_rig_table", pd.DataFrame())
                     if rig_table is not None and not rig_table.empty:
                         ordine = 0
@@ -8753,9 +9059,10 @@ def pagina_gare():
                     raise
                 finally:
                     conn.close()
+                modificata = gara_edit_id is not None
                 _invalida_cache_dati()
                 _reset_gara_form()
-                st.session_state["gara_notice"] = "Gara salvata correttamente."
+                st.session_state["gara_notice"] = "Gara modificata correttamente." if modificata else "Gara salvata correttamente."
                 st.rerun()
 
     st.markdown("### Archivio gare")
@@ -8833,9 +9140,59 @@ def pagina_gare():
             if _testo_pulito(gara.get("note")):
                 st.caption(f"Note preparazione: {gara.get('note')}")
 
-            if st.button("Elimina gara", key=f"delete_gara_{gid}", type="secondary"):
-                st.session_state[f"confirm_delete_gara_{gid}"] = True
-                st.rerun()
+            try:
+                pdf_gara = _crea_pdf_gara(gara, prod, rig)
+                pdf_gara_err = None
+            except Exception as exc:
+                pdf_gara = b""
+                pdf_gara_err = str(exc)
+
+            st.markdown(
+                """
+                <style>
+                div[class*="st-key-download_gara_"] button {height:48px!important;background:#eef1f4!important;border:1px solid #c8cfd6!important;border-radius:5px!important;font-weight:600!important;}
+                div[class*="st-key-edit_gara_"] button {height:48px!important;background:#00a7e1!important;border:1px solid #00a7e1!important;border-radius:5px!important;font-weight:600!important;}
+                div[class*="st-key-edit_gara_"] button p, div[class*="st-key-edit_gara_"] button svg {color:#fff!important;fill:#fff!important;}
+                div[class*="st-key-delete_gara_"] button {height:48px!important;background:#fff!important;border:1px solid #d9534f!important;border-radius:5px!important;font-weight:600!important;}
+                div[class*="st-key-delete_gara_"] button p, div[class*="st-key-delete_gara_"] button svg {color:#d9534f!important;fill:#d9534f!important;}
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+            a_download, a_edit, a_delete = st.columns(3)
+            with a_download:
+                st.download_button(
+                    "Scarica gara",
+                    data=pdf_gara,
+                    file_name=_nome_file_pdf_gara(gara),
+                    mime="application/pdf",
+                    icon=":material/download:",
+                    use_container_width=True,
+                    disabled=bool(pdf_gara_err),
+                    key=f"download_gara_{gid}",
+                )
+            with a_edit:
+                if st.button(
+                    "Modifica gara",
+                    icon=":material/edit:",
+                    use_container_width=True,
+                    key=f"edit_gara_{gid}",
+                ):
+                    _avvia_modifica_gara(gid)
+                    st.rerun()
+            with a_delete:
+                if st.button(
+                    "Elimina gara",
+                    icon=":material/delete:",
+                    use_container_width=True,
+                    key=f"delete_gara_{gid}",
+                    type="secondary",
+                ):
+                    st.session_state[f"confirm_delete_gara_{gid}"] = True
+                    st.rerun()
+            if pdf_gara_err:
+                st.caption(f"PDF non disponibile: {pdf_gara_err}")
+
             if st.session_state.get(f"confirm_delete_gara_{gid}"):
                 st.warning("Confermi l'eliminazione definitiva di questa gara?")
                 x, y = st.columns(2)
