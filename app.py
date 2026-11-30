@@ -23,7 +23,7 @@ st.set_page_config(
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "ski_material_lab.db")
-VERSIONE_DATABASE_APP = 23
+VERSIONE_DATABASE_APP = 24
 
 
 # ============================================================
@@ -430,11 +430,37 @@ def inizializza_database():
             ordine INTEGER NOT NULL,
             ruolo TEXT,
             prodotto_id INTEGER,
+            metodo_app TEXT,
+            lavorazione TEXT,
+            lucidatura TEXT,
+            mani INTEGER,
+            temp_app REAL,
+            macchinetta INTEGER DEFAULT 0,
+            ferro INTEGER DEFAULT 0,
             note TEXT,
             FOREIGN KEY(gara_id) REFERENCES gare(id),
             FOREIGN KEY(prodotto_id) REFERENCES catalogo_prodotti(id)
         )
     """)
+
+    # Parametri tecnici della preparazione usata in gara. Migrazione non distruttiva.
+    colonne_gara_prodotti = {
+        r[1] for r in conn.execute("PRAGMA table_info(gara_prodotti)").fetchall()
+    }
+    nuove_colonne_gara_prodotti = {
+        "metodo_app": "TEXT",
+        "lavorazione": "TEXT",
+        "lucidatura": "TEXT",
+        "mani": "INTEGER",
+        "temp_app": "REAL",
+        "macchinetta": "INTEGER DEFAULT 0",
+        "ferro": "INTEGER DEFAULT 0",
+    }
+    for nome_colonna, tipo_colonna in nuove_colonne_gara_prodotti.items():
+        if nome_colonna not in colonne_gara_prodotti:
+            conn.execute(
+                f"ALTER TABLE gara_prodotti ADD COLUMN {nome_colonna} {tipo_colonna}"
+            )
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS gara_rigature (
@@ -8011,12 +8037,57 @@ def _editor_key_reset(key):
     st.session_state.pop(key, None)
 
 
-def _gara_empty_products(rows=5):
-    return pd.DataFrame({
+def _gara_empty_products(rows=5, famiglia="scorrimento"):
+    base = {
         "Strato / ruolo": ["—"] * rows,
-        "Prodotto": ["—"] * rows,
-        "Note": [""] * rows,
-    })
+        "Prodotto": [[] for _ in range(rows)],
+    }
+    if famiglia == "scorrimento":
+        base.update({
+            "Applicazione": ["—"] * rows,
+            "Lavorazione": ["—"] * rows,
+            "Lucidatura": ["—"] * rows,
+        })
+    elif famiglia == "tenuta":
+        base.update({
+            "Mani": [None] * rows,
+            "T app. °C": [None] * rows,
+            "Macchinetta": [False] * rows,
+            "Ferro": [False] * rows,
+        })
+    base["Note"] = [""] * rows
+    return pd.DataFrame(base)
+
+
+def _gara_lista_prodotti(valore):
+    """Normalizza una cella prodotto gara a lista, mantenendo compatibilità con i vecchi valori singoli."""
+    if isinstance(valore, list):
+        valori = valore
+    elif isinstance(valore, (tuple, set)):
+        valori = list(valore)
+    else:
+        testo = _testo_pulito(valore)
+        valori = [] if not testo or testo == "—" else [testo]
+    risultato = []
+    for valore_item in valori:
+        item = _testo_pulito(valore_item)
+        if item and item != "—" and item not in risultato:
+            risultato.append(item)
+    return risultato
+
+
+def _gara_normalizza_tabella_prodotti(tabella, famiglia):
+    """Assicura struttura e tipi corretti alle tabelle gara anche dopo un rerun o upgrade app."""
+    if not isinstance(tabella, pd.DataFrame):
+        return _gara_empty_products(5, famiglia)
+    df = tabella.copy()
+    modello = _gara_empty_products(len(df), famiglia)
+    for col in modello.columns:
+        if col not in df.columns:
+            df[col] = modello[col]
+    df = df[list(modello.columns)].copy()
+    df["Prodotto"] = df["Prodotto"].apply(_gara_lista_prodotti)
+    return df
 
 
 def _gara_empty_rigature(rows=3):
@@ -8043,12 +8114,138 @@ def _gara_foto_src(foto_data, foto_mime):
     return f"data:{html_escape(mime)};base64,{valore}"
 
 
-def _render_gara_preparazione_visuale(df_prodotti):
-    """Visualizzazione tipo podio della preparazione gara: prodotti con immagine separati da +."""
+def _gara_bool_db(valore):
+    if valore is None:
+        return False
+    try:
+        if pd.isna(valore):
+            return False
+    except Exception:
+        pass
+    if isinstance(valore, str):
+        t = valore.strip().lower()
+        if t in {"", "0", "false", "no", "none", "nan", "<na>", "—"}:
+            return False
+        if t in {"1", "true", "si", "sì", "yes"}:
+            return True
+    try:
+        return bool(int(float(valore)))
+    except Exception:
+        return bool(valore)
+
+
+def _render_gara_preparazione_visuale(df_prodotti, famiglia):
+    """Preparazione gara con immagini + e gli stessi hover tecnici dei test."""
     if df_prodotti is None or df_prodotti.empty:
         return
 
-    records = df_prodotti.to_dict("records")
+    def _valido(v):
+        if v is None:
+            return False
+        try:
+            if pd.isna(v):
+                return False
+        except Exception:
+            pass
+        return str(v).strip().lower() not in {"", "none", "nan", "<na>", "—"}
+
+    def _fmt_num(v, dec=0):
+        if not _valido(v):
+            return ""
+        try:
+            n = float(v)
+            if dec == 0 and n.is_integer():
+                return str(int(n))
+            return f"{n:.{dec}f}".replace(".", ",")
+        except Exception:
+            return html_escape(str(v))
+
+    def _hover_scroll(record, nome):
+        mapping = {
+            "Ferro": SCROLL_FERRO_DATA_URI,
+            "Lana": SCROLL_LANA_DATA_URI,
+            "Tampone": SCROLL_TAMPONE_DATA_URI,
+            "Spray": SCROLL_SPRAY_DATA_URI,
+            "Cork": SCROLL_CORK_DATA_URI,
+            "Fleece": SCROLL_FLEECE_DATA_URI,
+            "Acciaio": SCROLL_ACCIAIO_DATA_URI,
+            "Crine": SCROLL_CRINE_DATA_URI,
+            "Nylon": SCROLL_NYLON_DATA_URI,
+        }
+        blocchi = []
+        for etichetta, campo in [
+            ("Applicazione", "metodo_app"),
+            ("Lavorazione", "lavorazione"),
+            ("Lucidatura", "lucidatura"),
+        ]:
+            valore = _testo_pulito(record.get(campo))
+            if not valore or valore == "—":
+                continue
+            src = mapping.get(valore)
+            if not src:
+                continue
+            blocchi.append(
+                '<div class="gara-scroll-tech-block">'
+                f'<div class="gara-scroll-tech-label">{html_escape(etichetta)}</div>'
+                f'<img src="{src}" alt="{html_escape(valore)}">'
+                f'<div class="gara-scroll-tech-value">{html_escape(valore)}</div>'
+                '</div>'
+            )
+        if not blocchi:
+            blocchi.append('<div class="gara-hover-empty">Nessun dettaglio tecnico registrato</div>')
+        return (
+            '<div class="gara-product-tooltip gara-scroll-tooltip">'
+            f'<div class="gara-product-tooltip-title">{html_escape(nome)}</div>'
+            '<div class="gara-scroll-tooltip-body">' + ''.join(blocchi) + '</div>'
+            '</div>'
+        )
+
+    def _hover_tenuta(record, nome):
+        righe = []
+        if _valido(record.get("mani")):
+            mani_txt = _fmt_num(record.get("mani"), 0)
+            suff = "mano" if mani_txt == "1" else "mani"
+            righe.append(
+                '<div class="gara-tenuta-info-row gara-tenuta-hands">'
+                f'<img src="{TENUTA_MANO_DATA_URI}" alt="Mani">'
+                f'<span><strong>{mani_txt}</strong> {suff}</span>'
+                '</div>'
+            )
+        macchinetta = _gara_bool_db(record.get("macchinetta"))
+        ferro = _gara_bool_db(record.get("ferro"))
+        if macchinetta:
+            temp_txt = _fmt_num(record.get("temp_app"), 0)
+            label = f"{temp_txt} °C" if temp_txt else "Macchinetta"
+            righe.append(
+                '<div class="gara-tenuta-info-row gara-tenuta-machine">'
+                f'<img src="{TENUTA_MACCHINETTA_DATA_URI}" alt="Macchinetta">'
+                f'<span>{html_escape(label)}</span>'
+                '</div>'
+            )
+        elif _valido(record.get("temp_app")):
+            temp_txt = _fmt_num(record.get("temp_app"), 0)
+            righe.append(
+                '<div class="gara-tenuta-temp-only">'
+                f'<span>T applicazione&nbsp; <strong>{html_escape(temp_txt)} °C</strong></span>'
+                '</div>'
+            )
+        if ferro:
+            righe.append(
+                '<div class="gara-tenuta-info-row gara-tenuta-iron">'
+                f'<img src="{TENUTA_FERRO_DATA_URI}" alt="Ferro">'
+                '<span>Ferro</span>'
+                '</div>'
+            )
+        if not righe:
+            righe.append('<div class="gara-hover-empty">Nessun dettaglio applicazione registrato</div>')
+        return (
+            '<div class="gara-product-tooltip gara-tenuta-tooltip">'
+            f'<div class="gara-product-tooltip-title">{html_escape(nome)}</div>'
+            '<div class="gara-tenuta-tooltip-body">' + ''.join(righe) + '</div>'
+            '</div>'
+        )
+
+    records = df_prodotti.sort_values(["ordine", "id"], kind="stable").to_dict("records") if "id" in df_prodotti.columns else df_prodotti.sort_values(["ordine"], kind="stable").to_dict("records")
     blocchi = []
     for indice, record in enumerate(records):
         marca = _testo_pulito(record.get("marca"))
@@ -8061,12 +8258,16 @@ def _render_gara_preparazione_visuale(df_prodotti):
             visual = f'<img class="gara-prep-image" src="{src}" alt="{html_escape(nome_completo)}">'
         else:
             visual = '<div class="gara-prep-placeholder"><span>IMG</span></div>'
+        hover = _hover_scroll(record, nome_completo) if famiglia == "scorrimento" else _hover_tenuta(record, nome_completo)
         note_html = f'<div class="gara-prep-note">{html_escape(note)}</div>' if note else ''
         blocchi.append(
             '<div class="gara-prep-item">'
             f'{visual}'
             f'<div class="gara-prep-role">{html_escape(ruolo)}</div>'
+            '<div class="gara-prep-hover-wrap">'
             f'<div class="gara-prep-name">{html_escape(nome_completo)}</div>'
+            f'{hover}'
+            '</div>'
             f'{note_html}'
             '</div>'
         )
@@ -8076,98 +8277,82 @@ def _render_gara_preparazione_visuale(df_prodotti):
     st.markdown(
         """
         <style>
-        .gara-prep-wrap {
-            margin: .4rem 0 1rem 0;
-            padding: .95rem 1rem;
-            border: 1px solid #d8dde3;
-            border-radius: 14px;
-            background: linear-gradient(180deg, #ffffff 0%, #f7f9fa 100%);
-            overflow-x: auto;
-        }
-        .gara-prep-flow {
-            display: flex;
-            align-items: center;
-            gap: .7rem;
-            min-width: max-content;
-            flex-wrap: nowrap;
-        }
-        .gara-prep-item {
-            width: 170px;
-            min-width: 170px;
-            text-align: center;
-            padding: .4rem .25rem;
-        }
-        .gara-prep-image, .gara-prep-placeholder {
-            width: 100%;
-            height: 118px;
-            object-fit: contain;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto .42rem auto;
-            background: transparent;
-            border: none;
-            box-shadow: none;
-        }
-        .gara-prep-placeholder span {
-            color: #a5b0b8;
-            font-size: .64rem;
-            font-weight: 800;
-            letter-spacing: .08em;
-        }
-        .gara-prep-role {
-            color: #8a98a3;
-            font-size: .66rem;
-            line-height: 1.08;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: .045em;
-            margin-bottom: .2rem;
-        }
-        .gara-prep-name {
-            color: #263238;
-            font-size: .86rem;
-            line-height: 1.16;
-            font-weight: 700;
-            overflow-wrap: anywhere;
-        }
-        .gara-prep-note {
-            color: #7a8a96;
-            font-size: .71rem;
-            line-height: 1.16;
-            margin-top: .24rem;
-            overflow-wrap: anywhere;
-        }
-        .gara-prep-plus {
-            color: #5d6b75;
-            font-size: 2rem;
-            font-weight: 800;
-            line-height: 1;
-            align-self: center;
-            flex: 0 0 auto;
-            margin: 0 .05rem;
-        }
-        @media (max-width: 900px) {
-            .gara-prep-item {
-                width: 148px;
-                min-width: 148px;
-            }
-            .gara-prep-image, .gara-prep-placeholder {
-                height: 102px;
-            }
-        }
+        .gara-prep-wrap {margin:.4rem 0 1rem;padding:.95rem 1rem;border:1px solid #d8dde3;border-radius:14px;background:linear-gradient(180deg,#fff 0%,#f7f9fa 100%);overflow-x:auto;overflow-y:visible}
+        .gara-prep-flow {display:flex;align-items:center;gap:.7rem;min-width:max-content;flex-wrap:nowrap}
+        .gara-prep-item {width:170px;min-width:170px;text-align:center;padding:.4rem .25rem;position:relative}
+        .gara-prep-image,.gara-prep-placeholder {width:100%;height:118px;object-fit:contain;display:flex;align-items:center;justify-content:center;margin:0 auto .42rem;background:transparent;border:0;box-shadow:none}
+        .gara-prep-placeholder span {color:#a5b0b8;font-size:.64rem;font-weight:800;letter-spacing:.08em}
+        .gara-prep-role {color:#8a98a3;font-size:.66rem;line-height:1.08;font-weight:800;text-transform:uppercase;letter-spacing:.045em;margin-bottom:.2rem}
+        .gara-prep-hover-wrap {position:relative;display:inline-flex;justify-content:center;max-width:100%}
+        .gara-prep-name {color:#263238;font-size:.86rem;line-height:1.16;font-weight:700;overflow-wrap:anywhere;cursor:help;border-bottom:1px dotted rgba(38,50,56,.34)}
+        .gara-prep-note {color:#7a8a96;font-size:.71rem;line-height:1.16;margin-top:.24rem;overflow-wrap:anywhere}
+        .gara-prep-plus {color:#5d6b75;font-size:2rem;font-weight:800;line-height:1;align-self:center;flex:0 0 auto;margin:0 .05rem}
+        .gara-product-tooltip {position:fixed;top:150px;right:32px;padding:1rem 1.05rem;background:#fff;color:#263238;border:1px solid #d7dee4;border-radius:16px;box-shadow:0 22px 58px rgba(25,39,52,.26);text-align:left;white-space:normal;opacity:0;visibility:hidden;transform:translateY(8px) scale(.985);pointer-events:none;transition:opacity .14s ease,transform .14s ease,visibility .14s ease;z-index:2147483647}
+        .gara-prep-hover-wrap:hover .gara-product-tooltip {opacity:1;visibility:visible;transform:translateY(0) scale(1)}
+        .gara-product-tooltip-title {font-size:1rem;line-height:1.2;font-weight:850;margin:0 0 .65rem;color:#1f2a33;padding-bottom:.55rem;border-bottom:1px solid #edf0f2}
+        .gara-scroll-tooltip {width:min(720px,56vw)}
+        .gara-scroll-tooltip-body {display:flex;align-items:stretch;justify-content:flex-start;gap:1rem;min-height:96px;flex-wrap:wrap}
+        .gara-scroll-tech-block {min-width:130px;max-width:150px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:.28rem}
+        .gara-scroll-tech-label {font-size:.72rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#8a98a3}
+        .gara-scroll-tech-block img {width:118px;height:90px;object-fit:contain;display:block;background:#fff}
+        .gara-scroll-tech-value {font-size:.9rem;font-weight:700;color:#263238;line-height:1.1}
+        .gara-tenuta-tooltip {width:min(520px,40vw)}
+        .gara-tenuta-tooltip-body {display:flex;align-items:center;justify-content:flex-start;gap:1.35rem;min-height:96px;flex-wrap:wrap}
+        .gara-tenuta-info-row {display:flex;align-items:center;gap:.7rem;min-height:82px}
+        .gara-tenuta-hands img {width:53px;height:60px;object-fit:contain;display:block;filter:grayscale(1)}
+        .gara-tenuta-hands span {font-size:.9rem;font-weight:600;color:#263238;white-space:nowrap}
+        .gara-tenuta-machine img {width:128px;height:82px;object-fit:contain;display:block;border:0;background:#fff}
+        .gara-tenuta-machine span {font-size:.95rem;font-weight:700;color:#263238;white-space:nowrap}
+        .gara-tenuta-iron img {width:88px;height:82px;object-fit:contain;display:block;border:0;background:#fff}
+        .gara-tenuta-iron span {font-size:.9rem;font-weight:700;color:#263238;white-space:nowrap}
+        .gara-tenuta-temp-only {display:flex;align-items:center;min-height:50px;padding:.2rem .15rem;color:#263238;font-size:.88rem}
+        .gara-hover-empty {color:#8a98a3;font-size:.84rem;padding:.6rem 0}
+        @media (max-width:900px){.gara-prep-item{width:148px;min-width:148px}.gara-prep-image,.gara-prep-placeholder{height:102px}.gara-product-tooltip{right:12px;top:120px}.gara-scroll-tooltip{width:min(720px,88vw)}.gara-tenuta-tooltip{width:min(500px,78vw)}}
         </style>
         """,
         unsafe_allow_html=True,
     )
-    st.markdown(
-        '<div class="gara-prep-wrap"><div class="gara-prep-flow">' + ''.join(blocchi) + '</div></div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="gara-prep-wrap"><div class="gara-prep-flow">' + ''.join(blocchi) + '</div></div>', unsafe_allow_html=True)
 
 
-def _render_gara_rigature_visuale(df_rigature):
-    """Visualizzazione grafica delle rigature usate in gara, con + tra lavorazioni diverse."""
+def _gara_prodotti_tabella_visuale(df_prodotti, famiglia):
+    """Ricompone in una sola riga i prodotti scelti nella stessa cella della gara."""
+    if df_prodotti is None or df_prodotti.empty:
+        return pd.DataFrame()
+    righe = []
+    for ordine, gruppo in df_prodotti.groupby("ordine", sort=True):
+        primo = gruppo.iloc[0]
+        nomi = []
+        for _, r in gruppo.iterrows():
+            nome = " - ".join([v for v in [_testo_pulito(r.get("marca")), _testo_pulito(r.get("nome"))] if v]).strip()
+            if nome:
+                nomi.append(nome)
+        row = {
+            "Strato / ruolo": _testo_pulito(primo.get("ruolo")) or "—",
+            "Prodotto": " + ".join(nomi) if nomi else "—",
+        }
+        if famiglia == "scorrimento":
+            row.update({
+                "Applicazione": _testo_pulito(primo.get("metodo_app")) or "—",
+                "Lavorazione": _testo_pulito(primo.get("lavorazione")) or "—",
+                "Lucidatura": _testo_pulito(primo.get("lucidatura")) or "—",
+            })
+        else:
+            mani = primo.get("mani")
+            temp = primo.get("temp_app")
+            row.update({
+                "Mani": "—" if mani is None or pd.isna(mani) else int(float(mani)),
+                "T app. °C": "—" if temp is None or pd.isna(temp) else f"{float(temp):.0f} °C",
+                "Macchinetta": "Sì" if _gara_bool_db(primo.get("macchinetta")) else "—",
+                "Ferro": "Sì" if _gara_bool_db(primo.get("ferro")) else "—",
+            })
+        row["Note"] = _testo_pulito(primo.get("note"))
+        righe.append(row)
+    return pd.DataFrame(righe)
+
+
+def _render_gara_rigature_visuale(df_rigature, tecnica="Skating"):
+    """Rigature gara con la stessa logica hover del podio dei test rigature manuali."""
     if df_rigature is None or df_rigature.empty:
         return
 
@@ -8178,174 +8363,119 @@ def _render_gara_rigature_visuale(df_rigature):
         tipo = str(mime or "image/png").strip() or "image/png"
         return f"data:{html_escape(tipo)};base64,{valore}"
 
-    blocchi = []
-    records = df_rigature.to_dict("records")
-    for idx_riga, rr in enumerate(records):
+    def _work_html(rr):
         n1 = _testo_pulito(rr.get("nome1"))
         n2 = _testo_pulito(rr.get("nome2"))
+        label = f"{n1}/{n2}" if n2 else (n1 or "—")
         src1 = _src(rr.get("foto_data_1"), rr.get("foto_mime_1"))
         src2 = _src(rr.get("foto_data_2"), rr.get("foto_mime_2"))
-        direzione = _testo_pulito(rr.get("direzione")) or "—"
-        zona_da = _testo_pulito(rr.get("zona_da")) or "—"
-        zona_a = _testo_pulito(rr.get("zona_a")) or "—"
-        zona = f"{zona_da} → {zona_a}"
-        hand_drive = bool(rr.get("hand_drive"))
-        note = _testo_pulito(rr.get("note"))
-
         immagini = []
         if src1:
             immagini.append(f'<img src="{src1}" alt="{html_escape(n1)}">')
         elif n1:
-            immagini.append('<div class="gara-rig-placeholder"><span>IMG</span></div>')
-        if n2:
-            immagini.append('<div class="gara-rig-slash">/</div>')
-            if src2:
-                immagini.append(f'<img src="{src2}" alt="{html_escape(n2)}">')
-            else:
-                immagini.append('<div class="gara-rig-placeholder"><span>IMG</span></div>')
+            immagini.append('<div class="gara-rig-image-placeholder">IMG</div>')
+        if src2:
+            immagini.append(f'<img src="{src2}" alt="{html_escape(n2)}">')
+        elif n2:
+            immagini.append('<div class="gara-rig-image-placeholder">IMG</div>')
+        pair_class = "single" if len(immagini) <= 1 and not n2 else ""
+        immagini_html = ''.join(immagini) if immagini else '<div class="gara-rig-image-placeholder">Nessuna foto</div>'
 
-        if not immagini:
-            immagini_html = '<div class="gara-rig-placeholder gara-rig-placeholder-single"><span>IMG</span></div>'
-        else:
-            immagini_html = ''.join(immagini)
+        direzione = _testo_pulito(rr.get("direzione")) or "—"
+        zona_da = _testo_pulito(rr.get("zona_da")) or "—"
+        zona_a = _testo_pulito(rr.get("zona_a")) or "—"
+        hand_drive = _gara_bool_db(rr.get("hand_drive"))
+        note = _testo_pulito(rr.get("note"))
 
-        nome_label = f"{n1}/{n2}" if n2 else (n1 or "—")
-        hand_html = '<span class="gara-rig-chip">Hand drive</span>' if hand_drive else ''
+        schema_src = _schema_zone_rigatura_src(tecnica)
+        overlay = _zona_overlay_rigatura(tecnica, zona_da, zona_a)
+        overlay_html = ""
+        if overlay is not None:
+            left, width = overlay
+            overlay_html = f'<div class="gara-rig-tooltip-zone" style="left:{left:.2f}%;width:{width:.2f}%;"></div>'
+        ski_html = (
+            f'<div class="gara-rig-tooltip-ski"><img src="{schema_src}" alt="Schema zone {html_escape(tecnica)}">{overlay_html}</div>'
+            if schema_src else ""
+        )
+
+        direction_html = ""
+        direction_src = _direzione_rigatura_src(direzione)
+        if direction_src:
+            direction_html = (
+                '<div class="gara-rig-tooltip-direction-row">'
+                f'<img class="gara-rig-tooltip-direction-img" src="{direction_src}" alt="Direzione {html_escape(direzione)}">'
+                '</div>'
+            )
+
+        handdrive_html = ""
+        if hand_drive:
+            wheel_src = _HAND_DRIVE_WHEEL_DATA_URL
+            wheel_html = f'<img class="gara-rig-tooltip-wheel" src="{wheel_src}" alt="Rotella Hand drive">' if wheel_src else ""
+            handdrive_html = (
+                f'<div class="gara-rig-tooltip-handdrive-row">{wheel_html}'
+                '<div class="gara-rig-tooltip-handdrive-text">Hand drive</div></div>'
+            )
+        tech_html = ""
+        if direction_html or handdrive_html:
+            tech_html = f'<div class="gara-rig-tooltip-tech-row">{handdrive_html}{direction_html}</div>'
+
+        tooltip = (
+            '<div class="gara-rig-work-tooltip">'
+            f'<div class="gara-rig-tooltip-title">{html_escape(label)}</div>'
+            f'{ski_html}{tech_html}'
+            '</div>'
+        )
         note_html = f'<div class="gara-rig-note">{html_escape(note)}</div>' if note else ''
-
-        blocchi.append(
-            '<div class="gara-rig-item">'
-            f'<div class="gara-rig-images">{immagini_html}</div>'
-            f'<div class="gara-rig-name">{html_escape(nome_label)}</div>'
-            '<div class="gara-rig-meta">'
-            f'<span class="gara-rig-chip">Dir. {html_escape(direzione)}</span>'
-            f'<span class="gara-rig-chip">{html_escape(zona)}</span>'
-            f'{hand_html}'
+        return (
+            '<div class="gara-rig-work-block">'
+            f'<div class="gara-rig-pair-images {pair_class}">{immagini_html}</div>'
+            '<div class="gara-rig-work-name-wrap">'
+            f'<div class="gara-rig-work-name">{html_escape(label)}</div>'
+            f'{tooltip}'
             '</div>'
             f'{note_html}'
             '</div>'
         )
-        if idx_riga < len(records) - 1:
-            blocchi.append('<div class="gara-rig-plus">+</div>')
+
+    records = df_rigature.sort_values("ordine", kind="stable").to_dict("records")
+    works = []
+    for idx, rr in enumerate(records):
+        if idx > 0:
+            works.append('<div class="gara-rig-work-plus">+</div>')
+        works.append(_work_html(rr))
 
     st.markdown(
         """
         <style>
-        .gara-rig-wrap {
-            margin:.4rem 0 1rem 0;
-            padding:.95rem 1rem;
-            border:1px solid #d8dde3;
-            border-radius:14px;
-            background:linear-gradient(180deg,#ffffff 0%,#f7f9fa 100%);
-            overflow-x:auto;
-        }
-        .gara-rig-flow {
-            display:flex;
-            align-items:center;
-            gap:.72rem;
-            min-width:max-content;
-            flex-wrap:nowrap;
-        }
-        .gara-rig-item {
-            width:205px;
-            min-width:205px;
-            text-align:center;
-            padding:.35rem .2rem;
-        }
-        .gara-rig-images {
-            min-height:118px;
-            display:flex;
-            align-items:center;
-            justify-content:center;
-            gap:.22rem;
-            margin-bottom:.42rem;
-        }
-        .gara-rig-images img,
-        .gara-rig-placeholder {
-            width:92px;
-            height:112px;
-            object-fit:contain;
-            display:flex;
-            align-items:center;
-            justify-content:center;
-            background:transparent;
-            border:none;
-            box-shadow:none;
-        }
-        .gara-rig-images img:only-child {
-            width:145px;
-            height:145px;
-        }
-        .gara-rig-placeholder-single {
-            width:145px;
-            height:145px;
-        }
-        .gara-rig-placeholder span {
-            color:#a5b0b8;
-            font-size:.64rem;
-            font-weight:800;
-            letter-spacing:.08em;
-        }
-        .gara-rig-slash {
-            color:#7a8790;
-            font-size:1.55rem;
-            line-height:1;
-            font-weight:800;
-        }
-        .gara-rig-plus {
-            color:#5d6b75;
-            font-size:2rem;
-            line-height:1;
-            font-weight:850;
-            flex:0 0 auto;
-            margin:0 .05rem;
-        }
-        .gara-rig-name {
-            color:#263238;
-            font-size:.88rem;
-            line-height:1.15;
-            font-weight:780;
-            overflow-wrap:anywhere;
-            margin-bottom:.38rem;
-        }
-        .gara-rig-meta {
-            display:flex;
-            align-items:center;
-            justify-content:center;
-            gap:.3rem;
-            flex-wrap:wrap;
-        }
-        .gara-rig-chip {
-            display:inline-flex;
-            align-items:center;
-            min-height:24px;
-            padding:.2rem .48rem;
-            border-radius:999px;
-            background:#eef2f5;
-            color:#596873;
-            font-size:.67rem;
-            line-height:1.05;
-            font-weight:700;
-        }
-        .gara-rig-note {
-            margin-top:.32rem;
-            color:#7a8a96;
-            font-size:.7rem;
-            line-height:1.15;
-            overflow-wrap:anywhere;
-        }
-        @media (max-width:900px) {
-            .gara-rig-item { width:180px; min-width:180px; }
-            .gara-rig-images img, .gara-rig-placeholder { width:80px; height:98px; }
-        }
+        .gara-rig-wrap{margin:.4rem 0 1rem;padding:.95rem 1rem;border:1px solid #d8dde3;border-radius:14px;background:linear-gradient(180deg,#fff 0%,#f7f9fa 100%);overflow-x:auto;overflow-y:visible}
+        .gara-rig-work-row{display:flex;align-items:center;justify-content:flex-start;gap:.45rem;min-width:max-content}
+        .gara-rig-work-block{width:205px;min-width:205px;text-align:center;position:relative}
+        .gara-rig-work-plus{flex:0 0 auto;color:#1f2a33;font-size:1.7rem;line-height:1;font-weight:850;padding:0 .05rem;transform:translateY(-10px)}
+        .gara-rig-pair-images{display:flex;align-items:center;justify-content:center;gap:.25rem;width:100%;min-height:118px;margin:0 auto .38rem}
+        .gara-rig-pair-images img{width:min(105px,46%);height:112px;object-fit:contain;display:block}
+        .gara-rig-pair-images.single img{width:148px;max-width:92%;height:148px}
+        .gara-rig-image-placeholder{width:90px;height:112px;display:flex;align-items:center;justify-content:center;color:#a5b0b8;font-size:.65rem;font-weight:700}
+        .gara-rig-work-name-wrap{position:relative;display:inline-flex;justify-content:center;max-width:100%}
+        .gara-rig-work-name{color:#263238;font-size:.86rem;line-height:1.15;font-weight:780;overflow-wrap:anywhere;cursor:help;border-bottom:1px dotted rgba(38,50,56,.32)}
+        .gara-rig-work-tooltip{position:fixed;top:150px;right:32px;width:min(560px,42vw);padding:1rem 1.05rem;background:#fff;color:#263238;border:1px solid #d7dee4;border-radius:16px;box-shadow:0 22px 58px rgba(25,39,52,.26);text-align:left;white-space:normal;opacity:0;visibility:hidden;transform:translateY(8px) scale(.985);pointer-events:none;transition:opacity .14s ease,transform .14s ease,visibility .14s ease;z-index:2147483647}
+        .gara-rig-work-name-wrap:hover .gara-rig-work-tooltip{opacity:1;visibility:visible;transform:translateY(0) scale(1)}
+        .gara-rig-tooltip-title{font-size:1rem;line-height:1.2;font-weight:850;margin:0 0 .65rem;color:#1f2a33}
+        .gara-rig-tooltip-ski{position:relative;width:100%;min-height:122px;overflow:hidden;border-radius:10px;background:#fff}
+        .gara-rig-tooltip-ski img{display:block;width:100%;min-height:122px;height:auto;object-fit:contain}
+        .gara-rig-tooltip-zone{position:absolute;top:32.4%;height:8.8%;background:rgba(0,174,239,.50);border-top:2px solid #00aeea;border-bottom:2px solid #00aeea;box-shadow:0 0 0 1px rgba(0,174,239,.12);border-radius:4px}
+        .gara-rig-tooltip-tech-row{display:flex;align-items:center;justify-content:center;gap:2.4rem;width:100%;min-height:106px;margin-top:.34rem;padding:.12rem .35rem .18rem;box-sizing:border-box}
+        .gara-rig-tooltip-direction-row{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:108px;min-height:96px;margin:0;padding:0;box-sizing:border-box}
+        .gara-rig-tooltip-direction-img{display:block!important;width:auto!important;max-width:142px!important;height:96px!important;object-fit:contain!important;border:0!important;background:#fff!important;box-shadow:none!important;opacity:1!important;visibility:visible!important}
+        .gara-rig-tooltip-handdrive-row{display:inline-flex;align-items:center;justify-content:center;gap:.62rem;flex:0 0 auto;min-height:72px;margin:0;padding:0;box-sizing:border-box}
+        .gara-rig-tooltip-wheel{width:66px;height:66px;flex:0 0 66px;object-fit:contain;display:block;border:0;border-radius:0;background:transparent;box-shadow:none}
+        .gara-rig-tooltip-handdrive-text{color:#1f2a33;font-size:.86rem;line-height:1.15;font-weight:600;white-space:nowrap}
+        .gara-rig-note{margin-top:.32rem;color:#7a8a96;font-size:.7rem;line-height:1.15;overflow-wrap:anywhere}
+        @media(max-width:980px){.gara-rig-work-tooltip{right:12px;width:min(520px,76vw);top:120px}.gara-rig-work-block{width:180px;min-width:180px}}
         </style>
         """,
         unsafe_allow_html=True,
     )
-    st.markdown(
-        '<div class="gara-rig-wrap"><div class="gara-rig-flow">' + ''.join(blocchi) + '</div></div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="gara-rig-wrap"><div class="gara-rig-work-row">' + ''.join(works) + '</div></div>', unsafe_allow_html=True)
 
 
 @st.fragment
@@ -8427,14 +8557,17 @@ def pagina_gare():
         # Cataloghi condivisi con le altre pagine.
         scroll_labels, scroll_ids, _ = _gara_catalog_options("scorrimento")
         tenuta_labels, tenuta_ids, _ = _gara_catalog_options("tenuta")
+        scroll_labels_multi = [x for x in scroll_labels if x != "—"]
+        tenuta_labels_multi = [x for x in tenuta_labels if x != "—"]
         rig_labels, rig_ids = _gara_rigature_options()
 
         st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
         st.markdown("### Prodotti di scorrimento")
-        st.caption("Inserisci gli strati realmente usati. Puoi ripetere lo stesso ruolo se la preparazione prevede più passaggi.")
+        st.caption("Puoi selezionare più prodotti nella stessa cella e registrare applicazione, lavorazione e lucidatura esattamente come nei test scorrimento.")
         scroll_roles = ["—", "Base", "Paraffina", "Top coating", "Liquido", "Altro"]
         if "gara_scroll_table" not in st.session_state:
-            st.session_state["gara_scroll_table"] = _gara_empty_products(5)
+            st.session_state["gara_scroll_table"] = _gara_empty_products(5, "scorrimento")
+        st.session_state["gara_scroll_table"] = _gara_normalizza_tabella_prodotti(st.session_state["gara_scroll_table"], "scorrimento")
         gara_scroll_editor_key = "gara_scroll_editor"
         edited_scroll = st.data_editor(
             st.session_state["gara_scroll_table"],
@@ -8446,7 +8579,10 @@ def pagina_gare():
             args=("gara_scroll_table", gara_scroll_editor_key, "gara_keep_open"),
             column_config={
                 "Strato / ruolo": st.column_config.SelectboxColumn("Strato / ruolo", options=scroll_roles, required=True),
-                "Prodotto": st.column_config.SelectboxColumn("Prodotto", options=scroll_labels, required=True),
+                "Prodotto": st.column_config.MultiselectColumn("Prodotto", options=scroll_labels_multi, required=False, default=[], width="large", help="Puoi inserire più prodotti nella stessa cella."),
+                "Applicazione": st.column_config.SelectboxColumn("Applicazione", options=["—", "Ferro", "Lana", "Tampone", "Spray"], required=False, width="small"),
+                "Lavorazione": st.column_config.SelectboxColumn("Lavorazione", options=["—", "Cork", "Fleece"], required=False, width="small"),
+                "Lucidatura": st.column_config.SelectboxColumn("Lucidatura", options=["—", "Acciaio", "Crine", "Nylon", "Lana"], required=False, width="small"),
                 "Note": st.column_config.TextColumn("Note"),
             },
         )
@@ -8454,10 +8590,11 @@ def pagina_gare():
 
         if tecnica == "Classico":
             st.markdown("### Scioline di tenuta")
-            st.caption("Inserisci base e scioline/klister nell'ordine di applicazione effettivo.")
-            tenuta_roles = ["—", "Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Altro"]
+            st.caption("Puoi inserire più scioline nella stessa cella e registrare mani, temperatura, macchinetta e ferro come nei test scioline di tenuta.")
+            tenuta_roles = ["—", "Base", "Sciolina", "Copertura", "Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Altro"]
             if "gara_tenuta_table" not in st.session_state:
-                st.session_state["gara_tenuta_table"] = _gara_empty_products(5)
+                st.session_state["gara_tenuta_table"] = _gara_empty_products(5, "tenuta")
+            st.session_state["gara_tenuta_table"] = _gara_normalizza_tabella_prodotti(st.session_state["gara_tenuta_table"], "tenuta")
             gara_tenuta_editor_key = "gara_tenuta_editor"
             edited_tenuta = st.data_editor(
                 st.session_state["gara_tenuta_table"],
@@ -8469,13 +8606,17 @@ def pagina_gare():
                 args=("gara_tenuta_table", gara_tenuta_editor_key, "gara_keep_open"),
                 column_config={
                     "Strato / ruolo": st.column_config.SelectboxColumn("Strato / ruolo", options=tenuta_roles, required=True),
-                    "Prodotto": st.column_config.SelectboxColumn("Prodotto", options=tenuta_labels, required=True),
+                    "Prodotto": st.column_config.MultiselectColumn("Prodotto", options=tenuta_labels_multi, required=False, default=[], width="large", help="Puoi inserire più scioline/prodotti nella stessa cella."),
+                    "Mani": st.column_config.NumberColumn("Mani", min_value=1, max_value=20, step=1, format="%d", width="small"),
+                    "T app. °C": st.column_config.NumberColumn("T app. °C", min_value=0.0, max_value=200.0, step=1.0, format="%.0f", width="small"),
+                    "Macchinetta": st.column_config.CheckboxColumn("Macch.", width="small"),
+                    "Ferro": st.column_config.CheckboxColumn("Ferro", width="small"),
                     "Note": st.column_config.TextColumn("Note"),
                 },
             )
             st.session_state["gara_tenuta_table"] = edited_tenuta.copy()
         else:
-            edited_tenuta = _gara_empty_products(0)
+            edited_tenuta = _gara_empty_products(0, "tenuta")
 
         st.markdown("### Rigatura del giorno")
         st.caption("Puoi inserire una rigatura singola o una coppia nella stessa cella, come nei test rigature manuali.")
@@ -8552,15 +8693,43 @@ def pagina_gare():
                             continue
                         ordine = 0
                         for rec in table.to_dict("records"):
-                            label = _testo_pulito(rec.get("Prodotto"))
-                            pid = id_map.get(label)
-                            if pid is None:
+                            labels = _gara_lista_prodotti(rec.get("Prodotto"))
+                            prodotti_validi = [(label, id_map.get(label)) for label in labels if id_map.get(label) is not None]
+                            if not prodotti_validi:
                                 continue
                             ordine += 1
-                            conn.execute(
-                                "INSERT INTO gara_prodotti (gara_id, famiglia, ordine, ruolo, prodotto_id, note) VALUES (?, ?, ?, ?, ?, ?)",
-                                (gara_id, famiglia, ordine, _testo_pulito(rec.get("Strato / ruolo")), int(pid), _testo_pulito(rec.get("Note"))),
-                            )
+                            if famiglia == "scorrimento":
+                                metodo_app = _testo_pulito(rec.get("Applicazione")) or None
+                                lavorazione = _testo_pulito(rec.get("Lavorazione")) or None
+                                lucidatura = _testo_pulito(rec.get("Lucidatura")) or None
+                                if metodo_app == "—": metodo_app = None
+                                if lavorazione == "—": lavorazione = None
+                                if lucidatura == "—": lucidatura = None
+                                mani = temp_app = None
+                                macchinetta = ferro = 0
+                            else:
+                                metodo_app = lavorazione = lucidatura = None
+                                mani_val = rec.get("Mani")
+                                temp_val = rec.get("T app. °C")
+                                try: mani = None if mani_val is None or pd.isna(mani_val) else int(float(mani_val))
+                                except Exception: mani = None
+                                try: temp_app = None if temp_val is None or pd.isna(temp_val) else float(temp_val)
+                                except Exception: temp_app = None
+                                macchinetta = 1 if _gara_bool_db(rec.get("Macchinetta")) else 0
+                                ferro = 1 if _gara_bool_db(rec.get("Ferro")) else 0
+                            for label, pid in prodotti_validi:
+                                conn.execute(
+                                    """INSERT INTO gara_prodotti (
+                                        gara_id, famiglia, ordine, ruolo, prodotto_id,
+                                        metodo_app, lavorazione, lucidatura, mani, temp_app,
+                                        macchinetta, ferro, note
+                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                    (
+                                        gara_id, famiglia, ordine, _testo_pulito(rec.get("Strato / ruolo")), int(pid),
+                                        metodo_app, lavorazione, lucidatura, mani, temp_app,
+                                        macchinetta, ferro, _testo_pulito(rec.get("Note")),
+                                    ),
+                                )
                     rig_table = st.session_state.get("gara_rig_table", pd.DataFrame())
                     if rig_table is not None and not rig_table.empty:
                         ordine = 0
@@ -8621,24 +8790,22 @@ def pagina_gare():
                 st.info(f"Note meteo/clima: {gara.get('note_clima')}")
 
             prod = leggi_df(
-                """SELECT gp.famiglia, gp.ordine, gp.ruolo, gp.note,
+                """SELECT gp.id, gp.famiglia, gp.ordine, gp.ruolo, gp.note,
+                          gp.metodo_app, gp.lavorazione, gp.lucidatura,
+                          gp.mani, gp.temp_app, gp.macchinetta, gp.ferro,
                           p.marca, p.nome, p.tipo, p.foto_data, p.foto_mime
                    FROM gara_prodotti gp LEFT JOIN catalogo_prodotti p ON p.id = gp.prodotto_id
-                   WHERE gp.gara_id = ? ORDER BY gp.famiglia, gp.ordine""", (gid,)
+                   WHERE gp.gara_id = ? ORDER BY gp.famiglia, gp.ordine, gp.id""", (gid,)
             )
             if not prod.empty:
-                pshow = prod.copy()
-                pshow["Prodotto"] = pshow.apply(lambda r: f"{_testo_pulito(r.get('marca'))} - {_testo_pulito(r.get('nome'))}".strip(" -"), axis=1)
                 for famiglia, titolo in [("scorrimento", "Prodotti di scorrimento"), ("tenuta", "Scioline di tenuta")]:
-                    sub = pshow[pshow["famiglia"] == famiglia].copy()
+                    sub = prod[prod["famiglia"] == famiglia].copy()
                     if not sub.empty:
                         st.markdown(f"#### {titolo}")
-                        _render_gara_preparazione_visuale(sub)
-                        st.dataframe(
-                            sub[["ruolo", "Prodotto", "note"]].rename(columns={"ruolo":"Strato / ruolo", "note":"Note"}),
-                            hide_index=True,
-                            use_container_width=True,
-                        )
+                        _render_gara_preparazione_visuale(sub, famiglia)
+                        tabella_gara = _gara_prodotti_tabella_visuale(sub, famiglia)
+                        if not tabella_gara.empty:
+                            st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
 
             rig = leggi_df(
                 """SELECT gr.ordine, gr.direzione, gr.hand_drive, gr.zona_da, gr.zona_a, gr.note,
@@ -8651,7 +8818,7 @@ def pagina_gare():
             )
             if not rig.empty:
                 st.markdown("#### Rigature")
-                _render_gara_rigature_visuale(rig)
+                _render_gara_rigature_visuale(rig, _testo_pulito(gara.get("tecnica")) or "Skating")
                 rigshow = []
                 for rr in rig.to_dict("records"):
                     n1, n2 = _testo_pulito(rr.get("nome1")), _testo_pulito(rr.get("nome2"))
