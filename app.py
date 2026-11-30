@@ -8166,6 +8166,188 @@ def _render_gara_preparazione_visuale(df_prodotti):
     )
 
 
+def _render_gara_rigature_visuale(df_rigature):
+    """Visualizzazione grafica delle rigature usate in gara, con + tra lavorazioni diverse."""
+    if df_rigature is None or df_rigature.empty:
+        return
+
+    def _src(data, mime):
+        valore = str(data or "").strip()
+        if not valore or valore.lower() in {"none", "nan", "<na>"}:
+            return ""
+        tipo = str(mime or "image/png").strip() or "image/png"
+        return f"data:{html_escape(tipo)};base64,{valore}"
+
+    blocchi = []
+    records = df_rigature.to_dict("records")
+    for idx_riga, rr in enumerate(records):
+        n1 = _testo_pulito(rr.get("nome1"))
+        n2 = _testo_pulito(rr.get("nome2"))
+        src1 = _src(rr.get("foto_data_1"), rr.get("foto_mime_1"))
+        src2 = _src(rr.get("foto_data_2"), rr.get("foto_mime_2"))
+        direzione = _testo_pulito(rr.get("direzione")) or "—"
+        zona_da = _testo_pulito(rr.get("zona_da")) or "—"
+        zona_a = _testo_pulito(rr.get("zona_a")) or "—"
+        zona = f"{zona_da} → {zona_a}"
+        hand_drive = bool(rr.get("hand_drive"))
+        note = _testo_pulito(rr.get("note"))
+
+        immagini = []
+        if src1:
+            immagini.append(f'<img src="{src1}" alt="{html_escape(n1)}">')
+        elif n1:
+            immagini.append('<div class="gara-rig-placeholder"><span>IMG</span></div>')
+        if n2:
+            immagini.append('<div class="gara-rig-slash">/</div>')
+            if src2:
+                immagini.append(f'<img src="{src2}" alt="{html_escape(n2)}">')
+            else:
+                immagini.append('<div class="gara-rig-placeholder"><span>IMG</span></div>')
+
+        if not immagini:
+            immagini_html = '<div class="gara-rig-placeholder gara-rig-placeholder-single"><span>IMG</span></div>'
+        else:
+            immagini_html = ''.join(immagini)
+
+        nome_label = f"{n1}/{n2}" if n2 else (n1 or "—")
+        hand_html = '<span class="gara-rig-chip">Hand drive</span>' if hand_drive else ''
+        note_html = f'<div class="gara-rig-note">{html_escape(note)}</div>' if note else ''
+
+        blocchi.append(
+            '<div class="gara-rig-item">'
+            f'<div class="gara-rig-images">{immagini_html}</div>'
+            f'<div class="gara-rig-name">{html_escape(nome_label)}</div>'
+            '<div class="gara-rig-meta">'
+            f'<span class="gara-rig-chip">Dir. {html_escape(direzione)}</span>'
+            f'<span class="gara-rig-chip">{html_escape(zona)}</span>'
+            f'{hand_html}'
+            '</div>'
+            f'{note_html}'
+            '</div>'
+        )
+        if idx_riga < len(records) - 1:
+            blocchi.append('<div class="gara-rig-plus">+</div>')
+
+    st.markdown(
+        """
+        <style>
+        .gara-rig-wrap {
+            margin:.4rem 0 1rem 0;
+            padding:.95rem 1rem;
+            border:1px solid #d8dde3;
+            border-radius:14px;
+            background:linear-gradient(180deg,#ffffff 0%,#f7f9fa 100%);
+            overflow-x:auto;
+        }
+        .gara-rig-flow {
+            display:flex;
+            align-items:center;
+            gap:.72rem;
+            min-width:max-content;
+            flex-wrap:nowrap;
+        }
+        .gara-rig-item {
+            width:205px;
+            min-width:205px;
+            text-align:center;
+            padding:.35rem .2rem;
+        }
+        .gara-rig-images {
+            min-height:118px;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            gap:.22rem;
+            margin-bottom:.42rem;
+        }
+        .gara-rig-images img,
+        .gara-rig-placeholder {
+            width:92px;
+            height:112px;
+            object-fit:contain;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            background:transparent;
+            border:none;
+            box-shadow:none;
+        }
+        .gara-rig-images img:only-child {
+            width:145px;
+            height:145px;
+        }
+        .gara-rig-placeholder-single {
+            width:145px;
+            height:145px;
+        }
+        .gara-rig-placeholder span {
+            color:#a5b0b8;
+            font-size:.64rem;
+            font-weight:800;
+            letter-spacing:.08em;
+        }
+        .gara-rig-slash {
+            color:#7a8790;
+            font-size:1.55rem;
+            line-height:1;
+            font-weight:800;
+        }
+        .gara-rig-plus {
+            color:#5d6b75;
+            font-size:2rem;
+            line-height:1;
+            font-weight:850;
+            flex:0 0 auto;
+            margin:0 .05rem;
+        }
+        .gara-rig-name {
+            color:#263238;
+            font-size:.88rem;
+            line-height:1.15;
+            font-weight:780;
+            overflow-wrap:anywhere;
+            margin-bottom:.38rem;
+        }
+        .gara-rig-meta {
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            gap:.3rem;
+            flex-wrap:wrap;
+        }
+        .gara-rig-chip {
+            display:inline-flex;
+            align-items:center;
+            min-height:24px;
+            padding:.2rem .48rem;
+            border-radius:999px;
+            background:#eef2f5;
+            color:#596873;
+            font-size:.67rem;
+            line-height:1.05;
+            font-weight:700;
+        }
+        .gara-rig-note {
+            margin-top:.32rem;
+            color:#7a8a96;
+            font-size:.7rem;
+            line-height:1.15;
+            overflow-wrap:anywhere;
+        }
+        @media (max-width:900px) {
+            .gara-rig-item { width:180px; min-width:180px; }
+            .gara-rig-images img, .gara-rig-placeholder { width:80px; height:98px; }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="gara-rig-wrap"><div class="gara-rig-flow">' + ''.join(blocchi) + '</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
 @st.fragment
 def pagina_gare():
     mostra_banner(
@@ -8460,7 +8642,8 @@ def pagina_gare():
 
             rig = leggi_df(
                 """SELECT gr.ordine, gr.direzione, gr.hand_drive, gr.zona_da, gr.zona_a, gr.note,
-                          p1.nome AS nome1, p2.nome AS nome2
+                          p1.nome AS nome1, p1.foto_data AS foto_data_1, p1.foto_mime AS foto_mime_1,
+                          p2.nome AS nome2, p2.foto_data AS foto_data_2, p2.foto_mime AS foto_mime_2
                    FROM gara_rigature gr
                    LEFT JOIN catalogo_prodotti p1 ON p1.id = gr.rigatura_prodotto_id
                    LEFT JOIN catalogo_prodotti p2 ON p2.id = gr.rigatura_prodotto_id_2
@@ -8468,6 +8651,7 @@ def pagina_gare():
             )
             if not rig.empty:
                 st.markdown("#### Rigature")
+                _render_gara_rigature_visuale(rig)
                 rigshow = []
                 for rr in rig.to_dict("records"):
                     n1, n2 = _testo_pulito(rr.get("nome1")), _testo_pulito(rr.get("nome2"))
