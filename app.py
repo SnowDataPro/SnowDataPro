@@ -7967,6 +7967,50 @@ def _gara_rigature_options():
     return labels, by_label
 
 
+def _sincronizza_modifiche_data_editor(stato_tabella_key, editor_key, keep_open_key=None):
+    """Persist immediately the cells changed in a Streamlit data_editor.
+
+    Streamlit stores the current edit as a delta in session_state[editor_key].
+    Applying that delta to our canonical DataFrame in the callback prevents the
+    last edited cell from being lost when the fragment reruns or another widget
+    changes at the same time.
+
+    Added/deleted dynamic rows are still reconciled from the full DataFrame
+    returned by st.data_editor immediately after rendering; this callback focuses
+    on the cell edits that are most vulnerable to rerun timing.
+    """
+    if keep_open_key:
+        st.session_state[keep_open_key] = True
+
+    tabella = st.session_state.get(stato_tabella_key)
+    stato_editor = st.session_state.get(editor_key)
+    if not isinstance(tabella, pd.DataFrame) or not isinstance(stato_editor, dict):
+        return
+
+    modifiche = stato_editor.get("edited_rows", {}) or {}
+    if not isinstance(modifiche, dict):
+        return
+
+    tabella = tabella.copy()
+    for indice_raw, valori in modifiche.items():
+        try:
+            indice = int(indice_raw)
+        except (TypeError, ValueError):
+            continue
+        if indice < 0 or indice >= len(tabella) or not isinstance(valori, dict):
+            continue
+        for colonna, valore in valori.items():
+            if colonna in tabella.columns:
+                tabella.at[indice, colonna] = valore
+
+    st.session_state[stato_tabella_key] = tabella
+
+
+def _editor_key_reset(key):
+    """Remove only a data_editor widget state when its structure is intentionally rebuilt."""
+    st.session_state.pop(key, None)
+
+
 def _gara_empty_products(rows=5):
     return pd.DataFrame({
         "Strato / ruolo": ["—"] * rows,
@@ -8079,12 +8123,15 @@ def pagina_gare():
         scroll_roles = ["—", "Base", "Paraffina", "Top coating", "Liquido", "Altro"]
         if "gara_scroll_table" not in st.session_state:
             st.session_state["gara_scroll_table"] = _gara_empty_products(5)
+        gara_scroll_editor_key = "gara_scroll_editor"
         edited_scroll = st.data_editor(
             st.session_state["gara_scroll_table"],
             hide_index=True,
             use_container_width=True,
             num_rows="dynamic",
-            key="gara_scroll_editor",
+            key=gara_scroll_editor_key,
+            on_change=_sincronizza_modifiche_data_editor,
+            args=("gara_scroll_table", gara_scroll_editor_key, "gara_keep_open"),
             column_config={
                 "Strato / ruolo": st.column_config.SelectboxColumn("Strato / ruolo", options=scroll_roles, required=True),
                 "Prodotto": st.column_config.SelectboxColumn("Prodotto", options=scroll_labels, required=True),
@@ -8099,12 +8146,15 @@ def pagina_gare():
             tenuta_roles = ["—", "Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Altro"]
             if "gara_tenuta_table" not in st.session_state:
                 st.session_state["gara_tenuta_table"] = _gara_empty_products(5)
+            gara_tenuta_editor_key = "gara_tenuta_editor"
             edited_tenuta = st.data_editor(
                 st.session_state["gara_tenuta_table"],
                 hide_index=True,
                 use_container_width=True,
                 num_rows="dynamic",
-                key="gara_tenuta_editor",
+                key=gara_tenuta_editor_key,
+                on_change=_sincronizza_modifiche_data_editor,
+                args=("gara_tenuta_table", gara_tenuta_editor_key, "gara_keep_open"),
                 column_config={
                     "Strato / ruolo": st.column_config.SelectboxColumn("Strato / ruolo", options=tenuta_roles, required=True),
                     "Prodotto": st.column_config.SelectboxColumn("Prodotto", options=tenuta_labels, required=True),
@@ -8129,12 +8179,18 @@ def pagina_gare():
         for col in ("Da", "A"):
             if col in rig_df.columns:
                 rig_df[col] = rig_df[col].apply(lambda x: x if _testo_pulito(x) in zone else "—")
+        # Salva subito anche la versione normalizzata delle zone, così il callback
+        # lavora sempre sulla stessa tabella che l'utente vede.
+        st.session_state["gara_rig_table"] = rig_df.copy()
+        gara_rig_editor_key = "gara_rig_editor"
         edited_rig = st.data_editor(
             rig_df,
             hide_index=True,
             use_container_width=True,
             num_rows="dynamic",
-            key="gara_rig_editor",
+            key=gara_rig_editor_key,
+            on_change=_sincronizza_modifiche_data_editor,
+            args=("gara_rig_table", gara_rig_editor_key, "gara_keep_open"),
             column_config={
                 "Rigatura": st.column_config.SelectboxColumn("Rigatura", options=rig_labels, required=True),
                 "Direzione": st.column_config.SelectboxColumn("Direzione", options=["—", "Λ", "V", "ΛV"], required=True),
@@ -8161,7 +8217,7 @@ def pagina_gare():
                             snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                             snow_forma_grano, snow_granulometria, snow_caratteristiche,
                             note_clima, note, creato_il
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             data_gara.isoformat(), ora_gara.strftime("%H:%M"), str(luogo).strip(), tecnica, tipologia,
                             str(modello_sci or "").strip(), float(temp_aria), float(temp_neve), int(umidita), _meteo_storage(meteo),
@@ -8943,13 +8999,16 @@ def render_form_test_scorrimento():
         firma_colonne = "_".join(
             col.lower().replace(" ", "_") for col in colonne_prodotto_attive
         ) or "nessuna"
+        scroll_editor_key = f"scroll_rods_editor_{n_aste}_{firma_colonne}_{st.session_state[versione_key]}"
         tabella_editata_visibile = st.data_editor(
             df_aste_visibile,
-            key=f"scroll_rods_editor_{n_aste}_{firma_colonne}_{st.session_state[versione_key]}",
+            key=scroll_editor_key,
             hide_index=True,
             use_container_width=True,
             height=min(650, 38 + n_aste * 36),
             column_config=config_editor,
+            on_change=_sincronizza_modifiche_data_editor,
+            args=(stato_tabella_key, scroll_editor_key, None),
         )
 
         # Ricompone lo stato completo richiesto dal database mantenendo invisibili
@@ -9942,14 +10001,16 @@ def render_form_test_tenuta():
         )
 
     firma_colonne = "_".join(c.lower() for c in colonne_attive) or "nessuna"
+    tenuta_editor_key = f"tenuta_test_editor_{n_righe}_{firma_colonne}_{st.session_state[versione_key]}"
     edited = st.data_editor(
         df_visibile,
-        key=f"tenuta_test_editor_{n_righe}_{firma_colonne}_{st.session_state[versione_key]}",
+        key=tenuta_editor_key,
         hide_index=True,
         use_container_width=True,
         height=min(650, 38 + n_righe * 36),
         column_config=config_editor,
-        on_change=_mantieni_aperto_form_tenuta,
+        on_change=_sincronizza_modifiche_data_editor,
+        args=(stato_tabella_key, tenuta_editor_key, "tenuta_test_form_keep_open"),
     )
 
     completo = df_tenuta.copy()
@@ -11134,11 +11195,13 @@ def render_form_test_rigature():
         config[a_col] = st.column_config.SelectboxColumn(a_col, options=["—"] + zone_tecnica, width="medium", required=False, help="Punto in cui termina la rigatura sullo sci.")
         visible_cols.extend([col, dir_col, hd_col, da_col, a_col])
     visible_cols.append("Note")
+    rig_editor_key = f"rig_test_editor_{n_aste}_{n_cols}_{st.session_state['rig_test_table_version']}"
     edited = st.data_editor(
         df_tab[visible_cols], hide_index=True, use_container_width=True,
         height=min(650, 38 + n_aste * 36), column_config=config,
-        key=f"rig_test_editor_{n_aste}_{n_cols}_{st.session_state['rig_test_table_version']}",
-        on_change=_mantieni_aperto_form_rigature,
+        key=rig_editor_key,
+        on_change=_sincronizza_modifiche_data_editor,
+        args=(state_key, rig_editor_key, "rig_test_form_keep_open"),
     )
     # Anche dopo l'editing rendiamo Posizione un intero nullable e scartiamo
     # eventuali valori fuori range senza forzare un cambio pagina/chiusura form.
@@ -12095,6 +12158,7 @@ def render_form_zero_test():
         ]]
 
     editor_key = f"insert_zero_matrix_{suffix_zero}"
+    zero_matrix_state_key = f"zero_matrix_data_{suffix_zero}"
 
     # L'editor contiene SOLO i campi realmente modificabili. In precedenza nello
     # stesso st.data_editor venivano reinserite anche Media / SD / Paio simile,
@@ -12106,6 +12170,20 @@ def render_form_zero_test():
     for colonna in ["P1 (s)", "P2 (s)", "P3 (s)", "P4 (s)"]:
         df_zero_input[colonna] = pd.to_numeric(df_zero_input[colonna], errors="coerce")
     df_zero_input["Note"] = df_zero_input["Note"].fillna("").astype(str)
+
+    # Mantiene una copia canonica separata dal widget. In questo modo anche se
+    # cambia un campo della sessione mentre stai compilando P1-P4, i tempi già
+    # digitati non vengono ricostruiti dalla versione salvata nel database.
+    if zero_matrix_state_key not in st.session_state:
+        st.session_state[zero_matrix_state_key] = df_zero_input.copy()
+    else:
+        stato_zero = st.session_state.get(zero_matrix_state_key)
+        if isinstance(stato_zero, pd.DataFrame) and len(stato_zero) == len(df_zero_input):
+            for col in df_zero_input.columns:
+                if col in stato_zero.columns:
+                    df_zero_input[col] = stato_zero[col].values
+        else:
+            st.session_state[zero_matrix_state_key] = df_zero_input.copy()
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
     st.markdown('<div class="insert-test-title">Zero test · 10 paia × 4 passaggi</div>', unsafe_allow_html=True)
@@ -12121,6 +12199,8 @@ def render_form_zero_test():
         hide_index=True,
         num_rows="fixed",
         height=455,
+        on_change=_sincronizza_modifiche_data_editor,
+        args=(zero_matrix_state_key, editor_key, "zero_insert_open"),
         column_order=["Paio", "P1 (s)", "P2 (s)", "P3 (s)", "P4 (s)", "Note"],
         column_config={
             "Paio": st.column_config.NumberColumn("Paio", width="small", format="%d"),
@@ -12132,6 +12212,7 @@ def render_form_zero_test():
         },
         disabled=["Paio"],
     )
+    st.session_state[zero_matrix_state_key] = editor_zero.copy()
 
     # Calcoli separati dall'editor: non modificano mai il DataFrame che l'utente
     # sta compilando e quindi non interferiscono con focus o digitazione.
@@ -12192,6 +12273,8 @@ def render_form_zero_test():
     if annulla_zero:
         st.session_state.pop("zero_edit_session_id", None)
         st.session_state.pop("zero_insert_open", None)
+        st.session_state.pop(zero_matrix_state_key, None)
+        st.session_state.pop(editor_key, None)
         cambia_pagina("Zero test")
 
     if salva_zero:
@@ -12292,6 +12375,8 @@ def render_form_zero_test():
                 )
                 st.session_state.pop("zero_edit_session_id", None)
                 st.session_state.pop("zero_insert_open", None)
+                st.session_state.pop(zero_matrix_state_key, None)
+                st.session_state.pop(editor_key, None)
                 st.session_state["zero_history_notice"] = (
                     "Zero test modificato correttamente."
                     if edit_zero_session_id is not None
