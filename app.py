@@ -8597,8 +8597,8 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
 
             blocchi.append(
                 '<div class="gara-tenuta-group">'
-                '<div class="gara-tenuta-group-images">' + ''.join(immagini) + '</div>'
                 f'<div class="gara-tenuta-group-role">{html_escape(gruppo["ruolo"])}</div>'
+                '<div class="gara-tenuta-group-images">' + ''.join(immagini) + '</div>'
                 '<div class="gara-tenuta-group-names">' + ''.join(nomi_html) + '</div>'
                 '</div>'
             )
@@ -8670,7 +8670,7 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
         .gara-tenuta-group-photo {width:155px;min-width:155px;display:flex;align-items:center;justify-content:center}
         .gara-tenuta-group-image {width:155px;height:118px;object-fit:contain;display:block;margin:0 auto;background:transparent;border:0;box-shadow:none}
         .gara-tenuta-group-plus {color:#5d6b75;font-size:1.8rem;font-weight:800;line-height:1;flex:0 0 auto;margin:0 .05rem}
-        .gara-tenuta-group-role {color:#7b8994;font-size:.74rem;line-height:1.1;font-weight:850;text-transform:uppercase;letter-spacing:.055em;margin:.2rem 0 .38rem}
+        .gara-tenuta-group-role {color:#7b8994;font-size:.78rem;line-height:1.1;font-weight:850;text-transform:uppercase;letter-spacing:.055em;margin:0 0 .55rem}
         .gara-tenuta-group-names {display:grid;grid-auto-flow:column;grid-auto-columns:155px;gap:calc(.55rem + 29px);justify-content:center;align-items:start}
         .gara-tenuta-group-name-cell {width:155px;min-width:155px;text-align:center;display:flex;justify-content:center}
         .gara-tenuta-between-groups {margin:0 .8rem}
