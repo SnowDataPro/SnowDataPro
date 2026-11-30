@@ -8455,6 +8455,14 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
                 f'<div class="gara-scroll-tech-value">{html_escape(valore)}</div>'
                 '</div>'
             )
+        note = _testo_pulito(record.get("note"))
+        if note:
+            blocchi.append(
+                '<div class="gara-hover-note">'
+                '<div class="gara-hover-note-label">Note</div>'
+                f'<div class="gara-hover-note-text">{html_escape(note)}</div>'
+                '</div>'
+            )
         if not blocchi:
             blocchi.append('<div class="gara-hover-empty">Nessun dettaglio tecnico registrato</div>')
         return (
@@ -8500,6 +8508,14 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
                 '<span>Ferro</span>'
                 '</div>'
             )
+        note = _testo_pulito(record.get("note"))
+        if note:
+            righe.append(
+                '<div class="gara-hover-note gara-tenuta-note">'
+                '<div class="gara-hover-note-label">Note</div>'
+                f'<div class="gara-hover-note-text">{html_escape(note)}</div>'
+                '</div>'
+            )
         if not righe:
             righe.append('<div class="gara-hover-empty">Nessun dettaglio applicazione registrato</div>')
         return (
@@ -8509,34 +8525,106 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
             '</div>'
         )
 
-    records = df_prodotti.sort_values(["ordine", "id"], kind="stable").to_dict("records") if "id" in df_prodotti.columns else df_prodotti.sort_values(["ordine"], kind="stable").to_dict("records")
-    blocchi = []
-    for indice, record in enumerate(records):
+    def _nome_record(record):
         marca = _testo_pulito(record.get("marca"))
         nome = _testo_pulito(record.get("nome"))
-        ruolo = _testo_pulito(record.get("ruolo")) or "Prodotto"
-        note = _testo_pulito(record.get("note"))
-        nome_completo = " - ".join([v for v in [marca, nome] if v]).strip() or "—"
+        return " - ".join([v for v in [marca, nome] if v]).strip() or "—"
+
+    def _visual_record(record, css_class="gara-prep-image"):
+        nome_completo = _nome_record(record)
         src = _gara_foto_src(record.get("foto_data"), record.get("foto_mime"))
         if src:
-            visual = f'<img class="gara-prep-image" src="{src}" alt="{html_escape(nome_completo)}">'
-        else:
-            visual = '<div class="gara-prep-placeholder"><span>IMG</span></div>'
-        hover = _hover_scroll(record, nome_completo) if famiglia == "scorrimento" else _hover_tenuta(record, nome_completo)
-        note_html = f'<div class="gara-prep-note">{html_escape(note)}</div>' if note else ''
-        blocchi.append(
-            '<div class="gara-prep-item">'
-            f'{visual}'
-            f'<div class="gara-prep-role">{html_escape(ruolo)}</div>'
-            '<div class="gara-prep-hover-wrap">'
-            f'<div class="gara-prep-name">{html_escape(nome_completo)}</div>'
-            f'{hover}'
-            '</div>'
-            f'{note_html}'
-            '</div>'
-        )
-        if indice < len(records) - 1:
-            blocchi.append('<div class="gara-prep-plus">+</div>')
+            return f'<img class="{css_class}" src="{src}" alt="{html_escape(nome_completo)}">'
+        return '<div class="gara-prep-placeholder"><span>IMG</span></div>'
+
+    def _ruolo_tenuta_gruppo(record):
+        ruolo = (_testo_pulito(record.get("ruolo")) or "Prodotto").strip()
+        low = ruolo.lower()
+        if low.startswith("base"):
+            return "Base"
+        if "copert" in low:
+            return "Copertura"
+        if low in {"sciolina", "kick wax", "klister"} or "kick wax" in low or "klister" in low:
+            return "Sciolina"
+        return ruolo
+
+    records = (
+        df_prodotti.sort_values(["ordine", "id"], kind="stable").to_dict("records")
+        if "id" in df_prodotti.columns
+        else df_prodotti.sort_values(["ordine"], kind="stable").to_dict("records")
+    )
+
+    # Nelle gare classico raggruppiamo tutti i prodotti che appartengono allo
+    # stesso ruolo logico (Base / Sciolina / Copertura). In questo modo due
+    # prodotti usati come Base vengono letti come una singola preparazione,
+    # non come due strati indipendenti.
+    if famiglia == "tenuta":
+        gruppi = []
+        by_key = {}
+        for record in records:
+            ruolo_gruppo = _ruolo_tenuta_gruppo(record)
+            chiave = ruolo_gruppo.casefold()
+            if chiave not in by_key:
+                gruppo = {"ruolo": ruolo_gruppo, "records": [], "ordine": record.get("ordine")}
+                by_key[chiave] = gruppo
+                gruppi.append(gruppo)
+            by_key[chiave]["records"].append(record)
+
+        blocchi = []
+        for gi, gruppo in enumerate(gruppi):
+            gruppo_records = gruppo["records"]
+            immagini = []
+            nomi_html = []
+            for pi, record in enumerate(gruppo_records):
+                nome_completo = _nome_record(record)
+                immagini.append(
+                    '<div class="gara-tenuta-group-photo">'
+                    f'{_visual_record(record, "gara-tenuta-group-image")}'
+                    '</div>'
+                )
+                if pi < len(gruppo_records) - 1:
+                    immagini.append('<div class="gara-tenuta-group-plus">+</div>')
+
+                hover = _hover_tenuta(record, nome_completo)
+                nomi_html.append(
+                    '<div class="gara-tenuta-group-name-cell">'
+                    '<div class="gara-prep-hover-wrap">'
+                    f'<div class="gara-prep-name">{html_escape(nome_completo)}</div>'
+                    f'{hover}'
+                    '</div>'
+                    '</div>'
+                )
+
+            blocchi.append(
+                '<div class="gara-tenuta-group">'
+                '<div class="gara-tenuta-group-images">' + ''.join(immagini) + '</div>'
+                f'<div class="gara-tenuta-group-role">{html_escape(gruppo["ruolo"])}</div>'
+                '<div class="gara-tenuta-group-names">' + ''.join(nomi_html) + '</div>'
+                '</div>'
+            )
+            if gi < len(gruppi) - 1:
+                blocchi.append('<div class="gara-prep-plus gara-tenuta-between-groups">+</div>')
+    else:
+        blocchi = []
+        for indice, record in enumerate(records):
+            nome_completo = _nome_record(record)
+            ruolo = _testo_pulito(record.get("ruolo")) or "Prodotto"
+            hover = _hover_scroll(record, nome_completo)
+            note = _testo_pulito(record.get("note"))
+            note_html = f'<div class="gara-prep-note">{html_escape(note)}</div>' if note else ''
+            blocchi.append(
+                '<div class="gara-prep-item">'
+                f'{_visual_record(record)}'
+                f'<div class="gara-prep-role">{html_escape(ruolo)}</div>'
+                '<div class="gara-prep-hover-wrap">'
+                f'<div class="gara-prep-name">{html_escape(nome_completo)}</div>'
+                f'{hover}'
+                '</div>'
+                f'{note_html}'
+                '</div>'
+            )
+            if indice < len(records) - 1:
+                blocchi.append('<div class="gara-prep-plus">+</div>')
 
     st.markdown(
         """
@@ -8560,7 +8648,7 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
         .gara-scroll-tech-label {font-size:.72rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#8a98a3}
         .gara-scroll-tech-block img {width:118px;height:90px;object-fit:contain;display:block;background:#fff}
         .gara-scroll-tech-value {font-size:.9rem;font-weight:700;color:#263238;line-height:1.1}
-        .gara-tenuta-tooltip {width:min(520px,40vw)}
+        .gara-tenuta-tooltip {width:min(560px,44vw)}
         .gara-tenuta-tooltip-body {display:flex;align-items:center;justify-content:flex-start;gap:1.35rem;min-height:96px;flex-wrap:wrap}
         .gara-tenuta-info-row {display:flex;align-items:center;gap:.7rem;min-height:82px}
         .gara-tenuta-hands img {width:53px;height:60px;object-fit:contain;display:block;filter:grayscale(1)}
@@ -8570,8 +8658,33 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
         .gara-tenuta-iron img {width:88px;height:82px;object-fit:contain;display:block;border:0;background:#fff}
         .gara-tenuta-iron span {font-size:.9rem;font-weight:700;color:#263238;white-space:nowrap}
         .gara-tenuta-temp-only {display:flex;align-items:center;min-height:50px;padding:.2rem .15rem;color:#263238;font-size:.88rem}
+        .gara-hover-note {width:100%;border-top:1px solid #edf0f2;padding-top:.7rem;margin-top:.05rem}
+        .gara-hover-note-label {color:#8a98a3;font-size:.7rem;font-weight:800;text-transform:uppercase;letter-spacing:.045em;margin-bottom:.2rem}
+        .gara-hover-note-text {color:#263238;font-size:.86rem;line-height:1.3;font-weight:500;overflow-wrap:anywhere}
+        .gara-tenuta-note {flex-basis:100%}
         .gara-hover-empty {color:#8a98a3;font-size:.84rem;padding:.6rem 0}
-        @media (max-width:900px){.gara-prep-item{width:148px;min-width:148px}.gara-prep-image,.gara-prep-placeholder{height:102px}.gara-product-tooltip{right:12px;top:120px}.gara-scroll-tooltip{width:min(720px,88vw)}.gara-tenuta-tooltip{width:min(500px,78vw)}}
+
+        /* Gara classico: un blocco unico per Base / Sciolina / Copertura. */
+        .gara-tenuta-group {min-width:max-content;text-align:center;padding:.35rem .25rem;position:relative}
+        .gara-tenuta-group-images {display:flex;align-items:center;justify-content:center;gap:.55rem;min-height:130px}
+        .gara-tenuta-group-photo {width:155px;min-width:155px;display:flex;align-items:center;justify-content:center}
+        .gara-tenuta-group-image {width:155px;height:118px;object-fit:contain;display:block;margin:0 auto;background:transparent;border:0;box-shadow:none}
+        .gara-tenuta-group-plus {color:#5d6b75;font-size:1.8rem;font-weight:800;line-height:1;flex:0 0 auto;margin:0 .05rem}
+        .gara-tenuta-group-role {color:#7b8994;font-size:.74rem;line-height:1.1;font-weight:850;text-transform:uppercase;letter-spacing:.055em;margin:.2rem 0 .38rem}
+        .gara-tenuta-group-names {display:grid;grid-auto-flow:column;grid-auto-columns:155px;gap:calc(.55rem + 29px);justify-content:center;align-items:start}
+        .gara-tenuta-group-name-cell {width:155px;min-width:155px;text-align:center;display:flex;justify-content:center}
+        .gara-tenuta-between-groups {margin:0 .8rem}
+
+        @media (max-width:900px){
+            .gara-prep-item{width:148px;min-width:148px}
+            .gara-prep-image,.gara-prep-placeholder{height:102px}
+            .gara-product-tooltip{right:12px;top:120px}
+            .gara-scroll-tooltip{width:min(720px,88vw)}
+            .gara-tenuta-tooltip{width:min(520px,84vw)}
+            .gara-tenuta-group-photo,.gara-tenuta-group-name-cell{width:138px;min-width:138px}
+            .gara-tenuta-group-image{width:138px;height:104px}
+            .gara-tenuta-group-names{grid-auto-columns:138px}
+        }
         </style>
         """,
         unsafe_allow_html=True,
