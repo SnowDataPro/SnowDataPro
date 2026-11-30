@@ -8035,6 +8035,136 @@ def _reset_gara_form():
         if str(key).startswith("gara_"):
             st.session_state.pop(key, None)
 
+def _gara_foto_src(foto_data, foto_mime):
+    valore = str(foto_data or "").strip()
+    if not valore:
+        return ""
+    mime = str(foto_mime or "image/png").strip() or "image/png"
+    return f"data:{html_escape(mime)};base64,{valore}"
+
+
+def _render_gara_preparazione_visuale(df_prodotti):
+    """Visualizzazione tipo podio della preparazione gara: prodotti con immagine separati da +."""
+    if df_prodotti is None or df_prodotti.empty:
+        return
+
+    records = df_prodotti.to_dict("records")
+    blocchi = []
+    for indice, record in enumerate(records):
+        marca = _testo_pulito(record.get("marca"))
+        nome = _testo_pulito(record.get("nome"))
+        ruolo = _testo_pulito(record.get("ruolo")) or "Prodotto"
+        note = _testo_pulito(record.get("note"))
+        nome_completo = " - ".join([v for v in [marca, nome] if v]).strip() or "—"
+        src = _gara_foto_src(record.get("foto_data"), record.get("foto_mime"))
+        if src:
+            visual = f'<img class="gara-prep-image" src="{src}" alt="{html_escape(nome_completo)}">'
+        else:
+            visual = '<div class="gara-prep-placeholder"><span>IMG</span></div>'
+        note_html = f'<div class="gara-prep-note">{html_escape(note)}</div>' if note else ''
+        blocchi.append(
+            '<div class="gara-prep-item">'
+            f'{visual}'
+            f'<div class="gara-prep-role">{html_escape(ruolo)}</div>'
+            f'<div class="gara-prep-name">{html_escape(nome_completo)}</div>'
+            f'{note_html}'
+            '</div>'
+        )
+        if indice < len(records) - 1:
+            blocchi.append('<div class="gara-prep-plus">+</div>')
+
+    st.markdown(
+        """
+        <style>
+        .gara-prep-wrap {
+            margin: .4rem 0 1rem 0;
+            padding: .95rem 1rem;
+            border: 1px solid #d8dde3;
+            border-radius: 14px;
+            background: linear-gradient(180deg, #ffffff 0%, #f7f9fa 100%);
+            overflow-x: auto;
+        }
+        .gara-prep-flow {
+            display: flex;
+            align-items: center;
+            gap: .7rem;
+            min-width: max-content;
+            flex-wrap: nowrap;
+        }
+        .gara-prep-item {
+            width: 170px;
+            min-width: 170px;
+            text-align: center;
+            padding: .4rem .25rem;
+        }
+        .gara-prep-image, .gara-prep-placeholder {
+            width: 100%;
+            height: 118px;
+            object-fit: contain;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto .42rem auto;
+            background: transparent;
+            border: none;
+            box-shadow: none;
+        }
+        .gara-prep-placeholder span {
+            color: #a5b0b8;
+            font-size: .64rem;
+            font-weight: 800;
+            letter-spacing: .08em;
+        }
+        .gara-prep-role {
+            color: #8a98a3;
+            font-size: .66rem;
+            line-height: 1.08;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: .045em;
+            margin-bottom: .2rem;
+        }
+        .gara-prep-name {
+            color: #263238;
+            font-size: .86rem;
+            line-height: 1.16;
+            font-weight: 700;
+            overflow-wrap: anywhere;
+        }
+        .gara-prep-note {
+            color: #7a8a96;
+            font-size: .71rem;
+            line-height: 1.16;
+            margin-top: .24rem;
+            overflow-wrap: anywhere;
+        }
+        .gara-prep-plus {
+            color: #5d6b75;
+            font-size: 2rem;
+            font-weight: 800;
+            line-height: 1;
+            align-self: center;
+            flex: 0 0 auto;
+            margin: 0 .05rem;
+        }
+        @media (max-width: 900px) {
+            .gara-prep-item {
+                width: 148px;
+                min-width: 148px;
+            }
+            .gara-prep-image, .gara-prep-placeholder {
+                height: 102px;
+            }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="gara-prep-wrap"><div class="gara-prep-flow">' + ''.join(blocchi) + '</div></div>',
+        unsafe_allow_html=True,
+    )
+
 
 @st.fragment
 def pagina_gare():
@@ -8309,7 +8439,8 @@ def pagina_gare():
                 st.info(f"Note meteo/clima: {gara.get('note_clima')}")
 
             prod = leggi_df(
-                """SELECT gp.famiglia, gp.ordine, gp.ruolo, gp.note, p.marca, p.nome, p.tipo
+                """SELECT gp.famiglia, gp.ordine, gp.ruolo, gp.note,
+                          p.marca, p.nome, p.tipo, p.foto_data, p.foto_mime
                    FROM gara_prodotti gp LEFT JOIN catalogo_prodotti p ON p.id = gp.prodotto_id
                    WHERE gp.gara_id = ? ORDER BY gp.famiglia, gp.ordine""", (gid,)
             )
@@ -8317,10 +8448,15 @@ def pagina_gare():
                 pshow = prod.copy()
                 pshow["Prodotto"] = pshow.apply(lambda r: f"{_testo_pulito(r.get('marca'))} - {_testo_pulito(r.get('nome'))}".strip(" -"), axis=1)
                 for famiglia, titolo in [("scorrimento", "Prodotti di scorrimento"), ("tenuta", "Scioline di tenuta")]:
-                    sub = pshow[pshow["famiglia"] == famiglia]
+                    sub = pshow[pshow["famiglia"] == famiglia].copy()
                     if not sub.empty:
                         st.markdown(f"#### {titolo}")
-                        st.dataframe(sub[["ruolo", "Prodotto", "note"]].rename(columns={"ruolo":"Strato / ruolo", "note":"Note"}), hide_index=True, use_container_width=True)
+                        _render_gara_preparazione_visuale(sub)
+                        st.dataframe(
+                            sub[["ruolo", "Prodotto", "note"]].rename(columns={"ruolo":"Strato / ruolo", "note":"Note"}),
+                            hide_index=True,
+                            use_container_width=True,
+                        )
 
             rig = leggi_df(
                 """SELECT gr.ordine, gr.direzione, gr.hand_drive, gr.zona_da, gr.zona_a, gr.note,
