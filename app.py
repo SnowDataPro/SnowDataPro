@@ -5056,6 +5056,29 @@ def pagina_trova_prodotto_migliore():
             key="best_product_temperature_snow",
         )
 
+    categoria = "scorrimento" if famiglia == "Prodotti di scorrimento" else "tenuta"
+    if categoria == "scorrimento":
+        tipi_prodotto_disponibili = [
+            "Solida", "Base", "Polvere", "Top finish", "Liquido tampone", "Spray"
+        ]
+        chiave_tipo_prodotto = "best_product_types_scorrimento"
+    else:
+        # Per la tenuta il motore continua a consigliare solo i prodotti finali,
+        # come già deciso: le basi non competono nel ranking.
+        tipi_prodotto_disponibili = ["Kick wax", "Klister"]
+        chiave_tipo_prodotto = "best_product_types_tenuta"
+
+    tipi_prodotto_selezionati = st.multiselect(
+        "Tipologia prodotto",
+        tipi_prodotto_disponibili,
+        key=chiave_tipo_prodotto,
+        placeholder="Tutte le tipologie",
+        help="Lascia vuoto per considerare tutte le tipologie della famiglia selezionata. Puoi scegliere anche più tipologie insieme.",
+    )
+    st.caption(
+        "Lascia vuoto per cercare in tutte le tipologie disponibili, oppure selezionane una o più per restringere il ranking."
+    )
+
     st.markdown("#### Classificazione neve")
     st.caption("Compila solo i parametri che conosci: quelli lasciati vuoti non penalizzano il prodotto.")
 
@@ -5077,8 +5100,6 @@ def pagina_trova_prodotto_migliore():
         selezioni["Granulometria"] = st.multiselect("Granulometria", snow_option_groups["Granulometria"], key="best_snow_size")
     with c7:
         selezioni["Caratteristiche"] = st.multiselect("Caratteristiche", snow_option_groups["Caratteristiche"], key="best_snow_features")
-
-    categoria = "scorrimento" if famiglia == "Prodotti di scorrimento" else "tenuta"
 
     prodotti = leggi_df("""
         SELECT
@@ -5103,6 +5124,14 @@ def pagina_trova_prodotto_migliore():
         tipi_tenuta_consigliabili = {"kick wax", "klister"}
         prodotti = prodotti[
             prodotti["tipo"].fillna("").astype(str).str.strip().str.lower().isin(tipi_tenuta_consigliabili)
+        ].reset_index(drop=True)
+
+    # Filtro facoltativo per tipologia: vuoto = tutte le tipologie ammesse.
+    # Il confronto è case-insensitive per restare compatibile con prodotti più vecchi.
+    if tipi_prodotto_selezionati and not prodotti.empty:
+        tipi_richiesti = {str(v).strip().lower() for v in tipi_prodotto_selezionati if str(v).strip()}
+        prodotti = prodotti[
+            prodotti["tipo"].fillna("").astype(str).str.strip().str.lower().isin(tipi_richiesti)
         ].reset_index(drop=True)
 
     def _lista_valori(valore, nome_gruppo=None):
@@ -5598,9 +5627,18 @@ def pagina_trova_prodotto_migliore():
 
     risultati.sort(key=lambda x: (-x["score_ranking"], -x["score"], str(x.get("marca") or ""), str(x.get("nome") or "")))
 
-    st.markdown("### Prodotti consigliati")
+    titolo_risultati = "### Prodotti consigliati"
+    if tipi_prodotto_selezionati:
+        titolo_risultati += " · " + " + ".join(tipi_prodotto_selezionati)
+    st.markdown(titolo_risultati)
     if not risultati:
-        st.info("Nessun prodotto del catalogo rientra nelle condizioni inserite.")
+        if tipi_prodotto_selezionati:
+            st.info(
+                "Nessun prodotto delle tipologie selezionate rientra nelle condizioni inserite. "
+                "Prova ad ampliare la tipologia o le condizioni di ricerca."
+            )
+        else:
+            st.info("Nessun prodotto del catalogo rientra nelle condizioni inserite.")
         return
 
     migliori = risultati[:6]
