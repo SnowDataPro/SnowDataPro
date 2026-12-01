@@ -8602,8 +8602,6 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
                 '<div class="gara-tenuta-group-names">' + ''.join(nomi_html) + '</div>'
                 '</div>'
             )
-            if gi < len(gruppi) - 1:
-                blocchi.append('<div class="gara-prep-plus gara-tenuta-between-groups">+</div>')
     else:
         blocchi = []
         for indice, record in enumerate(records):
@@ -8673,7 +8671,6 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
         .gara-tenuta-group-role {color:#7b8994;font-size:.78rem;line-height:1.1;font-weight:850;text-transform:uppercase;letter-spacing:.055em;margin:0 0 .55rem}
         .gara-tenuta-group-names {display:grid;grid-auto-flow:column;grid-auto-columns:155px;gap:calc(.55rem + 29px);justify-content:center;align-items:start}
         .gara-tenuta-group-name-cell {width:155px;min-width:155px;text-align:center;display:flex;justify-content:center}
-        .gara-tenuta-between-groups {margin:0 .8rem}
 
         @media (max-width:900px){
             .gara-prep-item{width:148px;min-width:148px}
