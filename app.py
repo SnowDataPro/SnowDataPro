@@ -5605,59 +5605,224 @@ def pagina_trova_prodotto_migliore():
 
     migliori = risultati[:6]
     foto = _foto_catalogo_ids(categoria, [prodotto["id"] for prodotto in migliori])
+
+    st.markdown(
+        """
+        <style>
+        .best-product-card {
+            height: 720px;
+            box-sizing: border-box;
+            border: 1px solid #d5dce2;
+            border-radius: 14px;
+            background: #ffffff;
+            padding: 1rem 1rem .95rem 1rem;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 3px 12px rgba(31, 41, 51, .035);
+        }
+        .best-product-type {
+            height: 24px;
+            color: #8a98a3;
+            font-size: .69rem;
+            line-height: 1.15;
+            font-weight: 800;
+            letter-spacing: .055em;
+            text-transform: uppercase;
+            display: flex;
+            align-items: flex-start;
+        }
+        .best-product-image-wrap {
+            height: 255px;
+            min-height: 255px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: .15rem 0 .45rem 0;
+            overflow: hidden;
+        }
+        .best-product-image {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+        .best-product-image-placeholder {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #a5b0b8;
+            font-size: .72rem;
+            font-weight: 800;
+            letter-spacing: .08em;
+            background: #f7f9fa;
+            border-radius: 10px;
+        }
+        .best-product-title {
+            height: 68px;
+            min-height: 68px;
+            color: #263238;
+            font-size: 1.34rem;
+            line-height: 1.22;
+            font-weight: 700;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
+            overflow-wrap: anywhere;
+            margin: 0 0 .45rem 0;
+        }
+        .best-product-score {
+            height: 74px;
+            min-height: 74px;
+            padding: .58rem .68rem;
+            border-radius: 10px;
+            background: #f7f9fa;
+            border: 1px solid #e3e8ec;
+            box-sizing: border-box;
+            margin-bottom: .48rem;
+        }
+        .best-product-ranking {
+            color: #37474f;
+            font-size: .92rem;
+            line-height: 1.15;
+            font-weight: 800;
+            margin-bottom: .28rem;
+        }
+        .best-product-theory {
+            color: #82909b;
+            font-size: .82rem;
+            line-height: 1.2;
+            font-weight: 500;
+        }
+        .best-product-info-block {
+            box-sizing: border-box;
+            border-top: 1px solid #edf0f2;
+            padding-top: .48rem;
+            margin-top: .08rem;
+            color: #82909b;
+            font-size: .81rem;
+            line-height: 1.35;
+            overflow: hidden;
+        }
+        .best-product-history {
+            height: 76px;
+            min-height: 76px;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 4;
+        }
+        .best-product-range {
+            height: 64px;
+            min-height: 64px;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 3;
+        }
+        .best-product-match {
+            height: 64px;
+            min-height: 64px;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 3;
+        }
+        .best-product-empty-info {
+            color: #b0bac2;
+        }
+        @media (max-width: 1100px) {
+            .best-product-card { height: 700px; padding: .85rem; }
+            .best-product-image-wrap { height: 225px; min-height: 225px; }
+            .best-product-title { font-size: 1.14rem; height: 62px; min-height: 62px; }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    def _best_product_image_src(raw_bytes):
+        if not raw_bytes:
+            return ""
+        dati = bytes(raw_bytes)
+        if dati.startswith(b"\x89PNG"):
+            mime = "image/png"
+        elif dati.startswith(b"\xff\xd8"):
+            mime = "image/jpeg"
+        elif dati.startswith(b"RIFF") and dati[8:12] == b"WEBP":
+            mime = "image/webp"
+        else:
+            mime = "image/png"
+        return f"data:{mime};base64,{base64.b64encode(dati).decode('ascii')}"
+
     for start_idx in range(0, len(migliori), 3):
         colonne = st.columns(3)
         for col_idx, prodotto in enumerate(migliori[start_idx:start_idx + 3]):
             with colonne[col_idx]:
-                with st.container(border=True):
-                    categoria_prod = str(prodotto.get("tipo") or "").strip()
-                    if categoria_prod:
-                        st.caption(categoria_prod.upper())
+                categoria_prod = str(prodotto.get("tipo") or "").strip()
+                marca = str(prodotto.get("marca") or "").strip()
+                nome = str(prodotto.get("nome") or "Prodotto").strip()
+                titolo = f"{marca} - {nome}" if marca else nome
 
-                    foto_prodotto = foto.get(int(prodotto["id"]))
-                    if foto_prodotto:
-                        st.image(foto_prodotto, use_container_width=True)
+                foto_prodotto = foto.get(int(prodotto["id"]))
+                src_foto = _best_product_image_src(foto_prodotto)
+                if src_foto:
+                    immagine_html = (
+                        f'<img class="best-product-image" src="{src_foto}" '
+                        f'alt="{html_escape(titolo)}">'
+                    )
+                else:
+                    immagine_html = '<div class="best-product-image-placeholder">NESSUNA FOTO</div>'
 
-                    marca = str(prodotto.get("marca") or "").strip()
-                    nome = str(prodotto.get("nome") or "Prodotto").strip()
-                    titolo = f"{marca} - {nome}" if marca else nome
-                    st.markdown(f"#### {titolo}")
-                    st.markdown(f"**Punteggio ranking: {prodotto['score_ranking']:.1f}**")
-                    st.caption(f"Compatibilità teorica: {prodotto['score']:.0f}%")
-
-                    storico_parts = []
-                    if float(prodotto.get("bonus_test") or 0) > 0:
-                        risultati_test_txt = []
-                        n_vittorie = int(prodotto.get("n_vittorie_simili") or 0)
-                        n_secondi = int(prodotto.get("n_secondi_simili") or 0)
-                        if n_vittorie:
-                            risultati_test_txt.append(
-                                f"{n_vittorie} vittori{'a' if n_vittorie == 1 else 'e'}"
-                            )
-                        if n_secondi:
-                            risultati_test_txt.append(
-                                f"{n_secondi} second{'o posto' if n_secondi == 1 else 'i posti'}"
-                            )
-                        dettaglio_test = " + ".join(risultati_test_txt) or f"{prodotto['n_test_simili']} risultati"
-                        storico_parts.append(
-                            f"🏆🥈 Test +{prodotto['bonus_test']:.1f} · {dettaglio_test} in condizioni simili"
+                storico_parts = []
+                if float(prodotto.get("bonus_test") or 0) > 0:
+                    risultati_test_txt = []
+                    n_vittorie = int(prodotto.get("n_vittorie_simili") or 0)
+                    n_secondi = int(prodotto.get("n_secondi_simili") or 0)
+                    if n_vittorie:
+                        risultati_test_txt.append(
+                            f"{n_vittorie} vittori{'a' if n_vittorie == 1 else 'e'}"
                         )
-                    if float(prodotto.get("bonus_gara") or 0) > 0:
-                        storico_parts.append(
-                            f"🏁 Gare +{prodotto['bonus_gara']:.1f} · usato in {prodotto['n_gare_simili']} gar{'a' if prodotto['n_gare_simili'] == 1 else 'e'} simili"
+                    if n_secondi:
+                        risultati_test_txt.append(
+                            f"{n_secondi} second{'o posto' if n_secondi == 1 else 'i posti'}"
                         )
-                    if storico_parts:
-                        st.caption(" · ".join(storico_parts))
-                    else:
-                        st.caption("Storico: nessuna evidenza sufficientemente simile")
+                    dettaglio_test = " + ".join(risultati_test_txt) or f"{prodotto['n_test_simili']} risultati"
+                    storico_parts.append(
+                        f"🏆🥈 Test +{prodotto['bonus_test']:.1f} · {dettaglio_test} in condizioni simili"
+                    )
+                if float(prodotto.get("bonus_gara") or 0) > 0:
+                    storico_parts.append(
+                        f"🏁 Gare +{prodotto['bonus_gara']:.1f} · usato in {prodotto['n_gare_simili']} gar{'a' if prodotto['n_gare_simili'] == 1 else 'e'} simili"
+                    )
+                storico_testo = " · ".join(storico_parts) if storico_parts else "Storico: nessuna evidenza sufficientemente simile"
 
-                    tipo_intervallo_testo = str(prodotto.get("tipo_intervallo") or "").strip()
-                    range_caption = f"Range: {prodotto['intervallo_usato']}"
-                    if tipo_intervallo_testo:
-                        range_caption += f" · {tipo_intervallo_testo}"
-                    st.caption(range_caption)
-                    if prodotto["match"]:
-                        st.caption("Match neve: " + " · ".join(prodotto["match"]))
+                tipo_intervallo_testo = str(prodotto.get("tipo_intervallo") or "").strip()
+                range_caption = f"Range: {prodotto['intervallo_usato']}"
+                if tipo_intervallo_testo:
+                    range_caption += f" · {tipo_intervallo_testo}"
+
+                match_caption = (
+                    "Match neve: " + " · ".join(prodotto["match"])
+                    if prodotto["match"]
+                    else "Match neve: nessun parametro specifico"
+                )
+
+                card_html = (
+                    '<div class="best-product-card">'
+                    f'<div class="best-product-type">{html_escape(categoria_prod.upper()) if categoria_prod else "&nbsp;"}</div>'
+                    f'<div class="best-product-image-wrap">{immagine_html}</div>'
+                    f'<div class="best-product-title">{html_escape(titolo)}</div>'
+                    '<div class="best-product-score">'
+                    f'<div class="best-product-ranking">Punteggio ranking: {prodotto["score_ranking"]:.1f}</div>'
+                    f'<div class="best-product-theory">Compatibilità teorica: {prodotto["score"]:.0f}%</div>'
+                    '</div>'
+                    f'<div class="best-product-info-block best-product-history">{html_escape(storico_testo)}</div>'
+                    f'<div class="best-product-info-block best-product-range">{html_escape(range_caption)}</div>'
+                    f'<div class="best-product-info-block best-product-match">{html_escape(match_caption)}</div>'
+                    '</div>'
+                )
+                st.markdown(card_html, unsafe_allow_html=True)
 
     st.caption(
         "Il ranking combina compatibilità teorica e storico reale. Le vittorie nei test danno il bonus pieno; "
