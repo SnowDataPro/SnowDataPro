@@ -397,6 +397,30 @@ def inizializza_database():
 
     # Archivio gare: preparazione completa dello sci usata in gara.
     conn.execute("""
+        CREATE TABLE IF NOT EXISTS catalogo_prodotti_scenari_neve (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            prodotto_id INTEGER NOT NULL,
+            ordine INTEGER NOT NULL,
+            snow_origine TEXT,
+            snow_consistenza TEXT,
+            snow_fondo TEXT,
+            snow_umidita TEXT,
+            snow_forma_grano TEXT,
+            snow_granulometria TEXT,
+            snow_caratteristiche TEXT,
+            FOREIGN KEY(prodotto_id) REFERENCES catalogo_prodotti(id)
+        )
+    """)
+
+    try:
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_catalogo_scenari_prodotto_ordine "
+            "ON catalogo_prodotti_scenari_neve(prodotto_id, ordine)"
+        )
+    except Exception:
+        pass
+
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS gare (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             data TEXT NOT NULL,
@@ -4139,6 +4163,75 @@ def esegui(query, params=()):
     _invalida_cache_dati()
 
 
+def _split_snow_db_values(valore, nome_gruppo=None):
+    valori = [v.strip() for v in str(valore or "").split(",") if v.strip()]
+    if nome_gruppo == "Forma grano":
+        valori = _normalizza_forma_grano_valori(valori)
+    if nome_gruppo == "Umidità neve":
+        valori = _normalizza_umidita_neve_valori(valori)
+    return valori
+
+
+def _scenari_neve_prodotto_df(prodotto_id):
+    try:
+        pid = int(prodotto_id)
+    except Exception:
+        return pd.DataFrame()
+    return leggi_df(
+        """
+        SELECT ordine, snow_origine, snow_consistenza, snow_fondo, snow_umidita,
+               snow_forma_grano, snow_granulometria, snow_caratteristiche
+        FROM catalogo_prodotti_scenari_neve
+        WHERE prodotto_id = ?
+        ORDER BY ordine
+        """,
+        (pid,),
+    )
+
+
+def _salva_scenari_neve_prodotto(prodotto_id, scenari):
+    """Sostituisce gli scenari neve del prodotto in una singola transazione."""
+    pid = int(prodotto_id)
+    conn = apri_connessione_database()
+    try:
+        conn.execute("DELETE FROM catalogo_prodotti_scenari_neve WHERE prodotto_id = ?", (pid,))
+        for ordine, scenario in enumerate(scenari or [], start=1):
+            conn.execute(
+                """
+                INSERT INTO catalogo_prodotti_scenari_neve (
+                    prodotto_id, ordine, snow_origine, snow_consistenza, snow_fondo,
+                    snow_umidita, snow_forma_grano, snow_granulometria, snow_caratteristiche
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pid,
+                    ordine,
+                    str(scenario.get("snow_origine") or ""),
+                    str(scenario.get("snow_consistenza") or ""),
+                    str(scenario.get("snow_fondo") or ""),
+                    str(scenario.get("snow_umidita") or ""),
+                    str(scenario.get("snow_forma_grano") or ""),
+                    str(scenario.get("snow_granulometria") or ""),
+                    str(scenario.get("snow_caratteristiche") or ""),
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    _invalida_cache_dati()
+
+
+def _inserisci_e_restituisci_id(query, params=()):
+    conn = apri_connessione_database()
+    try:
+        cur = conn.execute(query, params)
+        conn.commit()
+        return int(cur.lastrowid)
+    finally:
+        conn.close()
+        _invalida_cache_dati()
+
+
 def sessioni_df():
     return leggi_df("""
         SELECT *
@@ -5526,35 +5619,84 @@ def pagina_trova_prodotto_migliore():
     risultati = []
     parametri_compilati = [nome for nome, valori in selezioni.items() if valori]
 
+    scenari_catalogo = leggi_df(
+        """
+        SELECT s.prodotto_id, s.ordine, s.snow_origine, s.snow_consistenza, s.snow_fondo,
+               s.snow_umidita, s.snow_forma_grano, s.snow_granulometria, s.snow_caratteristiche
+        FROM catalogo_prodotti_scenari_neve s
+        JOIN catalogo_prodotti p ON p.id = s.prodotto_id
+        WHERE p.categoria = ?
+        ORDER BY s.prodotto_id, s.ordine
+        """,
+        (categoria,),
+    )
+    scenari_per_prodotto = {}
+    if not scenari_catalogo.empty:
+        for rec_scenario in scenari_catalogo.to_dict("records"):
+            scenari_per_prodotto.setdefault(int(rec_scenario["prodotto_id"]), []).append(rec_scenario)
+
     if not prodotti.empty:
         for riga in prodotti.to_dict("records"):
             intervallo = _intervallo_riga(riga)
             if intervallo is None:
                 continue
 
-            score_neve = 0.0
-            dettagli_match = []
-            for nome_gruppo in parametri_compilati:
-                richiesti = set(selezioni[nome_gruppo])
-                prodotto_vals = _lista_valori(riga.get(snow_field_map[nome_gruppo]), nome_gruppo)
-                if not prodotto_vals:
-                    # fallback per prodotti più vecchi
-                    prodotto_vals = _lista_valori(riga.get("tipo_neve"))
+            prodotto_id_corrente = int(riga.get("id"))
+            scenari_riga = list(scenari_per_prodotto.get(prodotto_id_corrente, []))
 
-                if "Tutte" in prodotto_vals:
-                    quota = 1.0
+            # Prodotti legacy: l'attuale classificazione diventa automaticamente Scenario 1.
+            if not scenari_riga:
+                scenario_legacy = {"ordine": 1}
+                for nome_gruppo, campo_db in snow_field_map.items():
+                    scenario_legacy[campo_db] = riga.get(campo_db)
+                scenari_riga = [scenario_legacy]
+
+            tutte_condizioni_prodotto = "Tutte" in _lista_valori(riga.get("tipo_neve"))
+            miglior_compat_neve = -1.0
+            miglior_dettagli_match = []
+            miglior_scenario_ordine = 1
+
+            for indice_scenario, scenario in enumerate(scenari_riga, start=1):
+                if tutte_condizioni_prodotto:
+                    compat_scenario = 1.0
+                    dettagli_scenario = [
+                        "Consistenza superficiale" if g == "Consistenza" else g
+                        for g in parametri_compilati
+                    ]
+                elif not parametri_compilati:
+                    compat_scenario = 1.0
+                    dettagli_scenario = []
                 else:
-                    quota = len(richiesti & prodotto_vals) / max(1, len(richiesti))
-                score_neve += quota
-                if quota > 0:
-                    dettagli_match.append(
-                        "Consistenza superficiale" if nome_gruppo == "Consistenza" else nome_gruppo
-                    )
+                    score_scenario = 0.0
+                    dettagli_scenario = []
+                    for nome_gruppo in parametri_compilati:
+                        richiesti = set(selezioni[nome_gruppo])
+                        campo_db = snow_field_map[nome_gruppo]
+                        prodotto_vals = _lista_valori(scenario.get(campo_db), nome_gruppo)
 
-            if parametri_compilati:
-                compat_neve = score_neve / len(parametri_compilati)
-            else:
-                compat_neve = 1.0
+                        if "Tutte" in prodotto_vals:
+                            quota = 1.0
+                        elif not prodotto_vals:
+                            # Campo non definito nello scenario: informazione neutra/incompleta,
+                            # non incompatibilità. Un match esplicito resta comunque premiato di più.
+                            quota = 0.55
+                        else:
+                            quota = len(richiesti & prodotto_vals) / max(1, len(richiesti))
+
+                        score_scenario += quota
+                        if prodotto_vals and quota > 0:
+                            dettagli_scenario.append(
+                                "Consistenza superficiale" if nome_gruppo == "Consistenza" else nome_gruppo
+                            )
+                    compat_scenario = score_scenario / len(parametri_compilati)
+
+                if compat_scenario > miglior_compat_neve:
+                    miglior_compat_neve = compat_scenario
+                    miglior_dettagli_match = dettagli_scenario
+                    miglior_scenario_ordine = int(scenario.get("ordine") or indice_scenario)
+
+            compat_neve = max(0.0, miglior_compat_neve)
+            dettagli_match = miglior_dettagli_match
 
             minimo, massimo, etichetta_intervallo, temperatura_usata = intervallo
 
@@ -5619,6 +5761,7 @@ def pagina_trova_prodotto_migliore():
                 "sim_test_max": round(sim_test_max, 3),
                 "sim_gara_max": round(sim_gara_max, 3),
                 "compat_neve": compat_neve,
+                "scenario_neve_match": miglior_scenario_ordine,
                 "intervallo_usato": intervallo_testo,
                 "tipo_intervallo": tipo_intervallo_risultato,
                 "temperatura_usata": temperatura_usata,
@@ -5840,11 +5983,12 @@ def pagina_trova_prodotto_migliore():
                 if tipo_intervallo_testo:
                     range_caption += f" · {tipo_intervallo_testo}"
 
-                match_caption = (
-                    "Match neve: " + " · ".join(prodotto["match"])
-                    if prodotto["match"]
-                    else "Match neve: nessun parametro specifico"
-                )
+                if prodotto["match"]:
+                    match_caption = "Match neve: " + " · ".join(prodotto["match"])
+                    if parametri_compilati:
+                        match_caption += f" · Scenario {int(prodotto.get('scenario_neve_match') or 1)}"
+                else:
+                    match_caption = "Match neve: nessun parametro specifico"
 
                 card_html = (
                     '<div class="best-product-card">'
@@ -6590,60 +6734,15 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         modalita_modifica and "Tutte" in legacy_snow_tags
                     )
 
-                    snow_selection_map = {
-                        "Origine": [],
-                        "Consistenza": [],
-                        "Fondo sottostante": [],
-                        "Umidità neve": [],
-                        "Forma grano": [],
-                        "Granulometria": [],
-                        "Caratteristiche": [],
-                    }
-
-                    origini_default = _default_snow_values(
-                        "snow_origine",
-                        snow_option_groups["Origine"],
-                        legacy_snow_tags,
-                    )
-                    consistenza_default = _default_snow_values(
-                        "snow_consistenza",
-                        snow_option_groups["Consistenza"],
-                        legacy_snow_tags,
-                    )
-                    fondo_default = _default_snow_values(
-                        "snow_fondo",
-                        snow_option_groups["Fondo sottostante"],
-                        legacy_snow_tags,
-                    )
-                    umidita_neve_default = _default_snow_values(
-                        "snow_umidita",
-                        snow_option_groups["Umidità neve"],
-                        legacy_snow_tags,
-                    )
-                    forma_grano_default = _default_snow_values(
-                        "snow_forma_grano",
-                        snow_option_groups["Forma grano"],
-                        legacy_snow_tags,
-                    )
-                    granulometria_default = _default_snow_values(
-                        "snow_granulometria",
-                        snow_option_groups["Granulometria"],
-                        legacy_snow_tags,
-                    )
-                    caratteristiche_default = _default_snow_values(
-                        "snow_caratteristiche",
-                        snow_option_groups["Caratteristiche"],
-                        legacy_snow_tags,
-                    )
-
-                    st.markdown("#### Classificazione neve target")
+                    st.markdown("#### Scenari neve alternativi")
                     st.markdown(
                         '<div class="snow-classification-card">'
-                        '<div class="snow-classification-title">Parametri indipendenti</div>'
+                        '<div class="snow-classification-title">Profili alternativi (OR)</div>'
                         '<div class="snow-classification-caption">'
-                        'Seleziona le qualità della neve per cui il prodotto risulta più adatto. '
-                        'I parametri sono indipendenti e seguono la stessa logica della pagina '
-                        '"Tipologie di neve".'
+                        'Ogni riga descrive uno scenario in cui il prodotto può funzionare. '
+                        'Le condizioni della stessa riga appartengono allo stesso scenario; '
+                        'righe diverse sono alternative tra loro. Nel ranking SnowDataPro userà '
+                        'lo scenario che corrisponde meglio alle condizioni cercate.'
                         '</div>'
                         '</div>',
                         unsafe_allow_html=True,
@@ -6652,72 +6751,124 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     compatibile_tutte_condizioni = st.checkbox(
                         "Compatibile con tutte le condizioni di neve",
                         value=compatibile_tutte_default,
-                        help="Utile per basi o prodotti molto trasversali.",
+                        help="Se attivo, gli scenari sotto vengono ignorati nel ranking.",
                     )
 
-                    c_snow_1, c_snow_2, c_snow_3, c_snow_4 = st.columns(4)
-                    with c_snow_1:
-                        snow_selection_map["Origine"] = st.multiselect(
-                            "Origine", snow_option_groups["Origine"], default=origini_default,
-                            placeholder="Seleziona origine", disabled=compatibile_tutte_condizioni,
-                        )
-                    with c_snow_2:
-                        snow_selection_map["Consistenza"] = st.multiselect(
-                            "Consistenza superficiale", snow_option_groups["Consistenza"], default=consistenza_default,
-                            placeholder="Seleziona consistenza", disabled=compatibile_tutte_condizioni,
-                        )
-                    with c_snow_3:
-                        snow_selection_map["Fondo sottostante"] = st.multiselect(
-                            "Fondo sottostante", snow_option_groups["Fondo sottostante"], default=fondo_default,
-                            placeholder="Seleziona fondo", disabled=compatibile_tutte_condizioni,
-                        )
-                    with c_snow_4:
-                        snow_selection_map["Umidità neve"] = st.multiselect(
-                            "Umidità neve", snow_option_groups["Umidità neve"], default=umidita_neve_default,
-                            placeholder="Seleziona umidità neve", disabled=compatibile_tutte_condizioni,
-                        )
+                    scenario_colonne = [
+                        "Origine", "Consistenza", "Fondo sottostante", "Umidità neve",
+                        "Forma grano", "Granulometria", "Caratteristiche",
+                    ]
+                    scenario_field_map = {
+                        "Origine": "snow_origine",
+                        "Consistenza": "snow_consistenza",
+                        "Fondo sottostante": "snow_fondo",
+                        "Umidità neve": "snow_umidita",
+                        "Forma grano": "snow_forma_grano",
+                        "Granulometria": "snow_granulometria",
+                        "Caratteristiche": "snow_caratteristiche",
+                    }
 
-                    c_snow_5, c_snow_6, c_snow_7 = st.columns(3)
-                    with c_snow_5:
-                        snow_selection_map["Forma grano"] = st.multiselect(
-                            "Forma grano", snow_option_groups["Forma grano"], default=forma_grano_default,
-                            placeholder="Seleziona forma grano", disabled=compatibile_tutte_condizioni,
-                        )
-                    with c_snow_6:
-                        snow_selection_map["Granulometria"] = st.multiselect(
-                            "Granulometria", snow_option_groups["Granulometria"], default=granulometria_default,
-                            placeholder="Seleziona granulometria", disabled=compatibile_tutte_condizioni,
-                        )
-                    with c_snow_7:
-                        snow_selection_map["Caratteristiche"] = st.multiselect(
-                            "Caratteristiche", snow_option_groups["Caratteristiche"], default=caratteristiche_default,
-                            placeholder="Seleziona caratteristiche", disabled=compatibile_tutte_condizioni,
-                        )
+                    scenari_db = _scenari_neve_prodotto_df(edit_id) if modalita_modifica else pd.DataFrame()
+                    righe_scenari_iniziali = []
+                    if not scenari_db.empty:
+                        for rec_scenario in scenari_db.to_dict("records"):
+                            riga_ui = {}
+                            for nome_gruppo in scenario_colonne:
+                                campo_db = scenario_field_map[nome_gruppo]
+                                opzioni = snow_option_groups[nome_gruppo]
+                                valori = _split_snow_db_values(rec_scenario.get(campo_db), nome_gruppo)
+                                if "Tutte" in valori:
+                                    valori = list(opzioni)
+                                riga_ui[nome_gruppo] = [v for v in valori if v in opzioni]
+                            righe_scenari_iniziali.append(riga_ui)
+                    elif modalita_modifica and not compatibile_tutte_default:
+                        # Retrocompatibilità: i vecchi campi diventano automaticamente Scenario 1.
+                        riga_legacy = {
+                            "Origine": _default_snow_values("snow_origine", snow_option_groups["Origine"], legacy_snow_tags),
+                            "Consistenza": _default_snow_values("snow_consistenza", snow_option_groups["Consistenza"], legacy_snow_tags),
+                            "Fondo sottostante": _default_snow_values("snow_fondo", snow_option_groups["Fondo sottostante"], legacy_snow_tags),
+                            "Umidità neve": _default_snow_values("snow_umidita", snow_option_groups["Umidità neve"], legacy_snow_tags),
+                            "Forma grano": _default_snow_values("snow_forma_grano", snow_option_groups["Forma grano"], legacy_snow_tags),
+                            "Granulometria": _default_snow_values("snow_granulometria", snow_option_groups["Granulometria"], legacy_snow_tags),
+                            "Caratteristiche": _default_snow_values("snow_caratteristiche", snow_option_groups["Caratteristiche"], legacy_snow_tags),
+                        }
+                        if any(riga_legacy.values()):
+                            righe_scenari_iniziali.append(riga_legacy)
 
-                    snow_origine_val = _snow_value_compact(
-                        "Origine", snow_selection_map["Origine"]
+                    if not righe_scenari_iniziali:
+                        righe_scenari_iniziali = [{nome: [] for nome in scenario_colonne}]
+
+                    df_scenari_iniziali = pd.DataFrame(righe_scenari_iniziali, columns=scenario_colonne)
+                    scenari_editor_key = f"snow_scenarios_{categoria}_{app_widget_suffix}"
+                    scenari_editor = st.data_editor(
+                        df_scenari_iniziali,
+                        hide_index=False,
+                        use_container_width=True,
+                        num_rows="dynamic",
+                        key=scenari_editor_key,
+                        column_config={
+                            "Origine": st.column_config.MultiselectColumn("Origine", options=snow_option_groups["Origine"], default=[]),
+                            "Consistenza": st.column_config.MultiselectColumn("Consistenza", options=snow_option_groups["Consistenza"], default=[]),
+                            "Fondo sottostante": st.column_config.MultiselectColumn("Fondo sottostante", options=snow_option_groups["Fondo sottostante"], default=[]),
+                            "Umidità neve": st.column_config.MultiselectColumn("Umidità neve", options=snow_option_groups["Umidità neve"], default=[]),
+                            "Forma grano": st.column_config.MultiselectColumn("Forma grano", options=snow_option_groups["Forma grano"], default=[]),
+                            "Granulometria": st.column_config.MultiselectColumn("Granulometria", options=snow_option_groups["Granulometria"], default=[]),
+                            "Caratteristiche": st.column_config.MultiselectColumn("Caratteristiche", options=snow_option_groups["Caratteristiche"], default=[]),
+                        },
                     )
-                    snow_consistenza_val = _snow_value_compact(
-                        "Consistenza", snow_selection_map["Consistenza"]
+                    st.caption(
+                        "Aggiungi una riga per ogni scenario alternativo. Esempio: Scenario 1 = Nuova + Fine; "
+                        "Scenario 2 = Trasformata + Vecchia."
                     )
-                    snow_fondo_val = _snow_value_compact(
-                        "Fondo sottostante", snow_selection_map["Fondo sottostante"]
-                    )
-                    snow_umidita_val = _snow_value_compact(
-                        "Umidità neve", snow_selection_map["Umidità neve"]
-                    )
-                    snow_forma_grano_val = _snow_value_compact(
-                        "Forma grano", snow_selection_map["Forma grano"]
-                    )
-                    snow_granulometria_val = _snow_value_compact(
-                        "Granulometria", snow_selection_map["Granulometria"]
-                    )
-                    snow_caratteristiche_val = _snow_value_compact(
-                        "Caratteristiche", snow_selection_map["Caratteristiche"]
-                    )
-                    tipo_neve_val = _build_snow_summary(
-                        snow_selection_map,
-                        tutte_condizioni=compatibile_tutte_condizioni,
+
+                    def _valori_scenario_ui(valore, gruppo):
+                        if isinstance(valore, (list, tuple, set)):
+                            valori = list(valore)
+                        elif valore is None:
+                            valori = []
+                        else:
+                            try:
+                                if pd.isna(valore):
+                                    valori = []
+                                else:
+                                    valori = [v.strip() for v in str(valore).split(",") if v.strip()]
+                            except Exception:
+                                valori = [v.strip() for v in str(valore).split(",") if v.strip()]
+                        if gruppo == "Forma grano":
+                            valori = _normalizza_forma_grano_valori(valori)
+                        if gruppo == "Umidità neve":
+                            valori = _normalizza_umidita_neve_valori(valori)
+                        opzioni = snow_option_groups[gruppo]
+                        return [v for v in valori if v in opzioni]
+
+                    scenari_neve_da_salvare = []
+                    unione_scenari = {nome: [] for nome in scenario_colonne}
+                    if not compatibile_tutte_condizioni:
+                        for rec_scenario in scenari_editor.to_dict("records"):
+                            scenario_db = {}
+                            scenario_ha_dati = False
+                            for nome_gruppo in scenario_colonne:
+                                valori = _valori_scenario_ui(rec_scenario.get(nome_gruppo), nome_gruppo)
+                                if valori:
+                                    scenario_ha_dati = True
+                                for valore in valori:
+                                    if valore not in unione_scenari[nome_gruppo]:
+                                        unione_scenari[nome_gruppo].append(valore)
+                                scenario_db[scenario_field_map[nome_gruppo]] = _snow_value_compact(nome_gruppo, valori)
+                            if scenario_ha_dati:
+                                scenari_neve_da_salvare.append(scenario_db)
+
+                    snow_origine_val = _snow_value_compact("Origine", unione_scenari["Origine"])
+                    snow_consistenza_val = _snow_value_compact("Consistenza", unione_scenari["Consistenza"])
+                    snow_fondo_val = _snow_value_compact("Fondo sottostante", unione_scenari["Fondo sottostante"])
+                    snow_umidita_val = _snow_value_compact("Umidità neve", unione_scenari["Umidità neve"])
+                    snow_forma_grano_val = _snow_value_compact("Forma grano", unione_scenari["Forma grano"])
+                    snow_granulometria_val = _snow_value_compact("Granulometria", unione_scenari["Granulometria"])
+                    snow_caratteristiche_val = _snow_value_compact("Caratteristiche", unione_scenari["Caratteristiche"])
+                    tipo_neve_val = (
+                        "Tutte"
+                        if compatibile_tutte_condizioni
+                        else _build_snow_summary(unione_scenari, tutte_condizioni=False)
                     )
 
                 st.markdown("#### Note")
@@ -7128,6 +7279,11 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                 int(edit_id),
                                 categoria,
                             ))
+                            if usa_condizioni:
+                                _salva_scenari_neve_prodotto(
+                                    int(edit_id),
+                                    [] if compatibile_tutte_condizioni else scenari_neve_da_salvare,
+                                )
                             st.session_state.pop(edit_state_key, None)
                             st.session_state.pop(expander_keep_key, None)
                             if categoria_tenuta:
@@ -7137,7 +7293,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                             st.rerun()
 
                         else:
-                            esegui("""
+                            nuovo_prodotto_id = _inserisci_e_restituisci_id("""
                                 INSERT INTO catalogo_prodotti (
                                     categoria, nome, marca, tipo,
                                     descrizione, note, creato_il,
@@ -7192,6 +7348,11 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                 larghezza_mm if categoria_rigatura else None,
                                 angolo_gradi if categoria_rigatura else None,
                             ))
+                            if usa_condizioni:
+                                _salva_scenari_neve_prodotto(
+                                    nuovo_prodotto_id,
+                                    [] if compatibile_tutte_condizioni else scenari_neve_da_salvare,
+                                )
                             st.session_state.pop(expander_keep_key, None)
                             if categoria_tenuta:
                                 for chiave_ui in tenuta_ui_keys:
@@ -7672,6 +7833,24 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
     righe = filtrato.to_dict("records")
     foto_catalogo = _foto_catalogo_ids(categoria, [riga["id"] for riga in righe])
 
+    # Carica gli scenari in una sola query per tutte le card visibili.
+    scenari_card_map = {}
+    if usa_condizioni and righe:
+        scenari_card_df = leggi_df(
+            """
+            SELECT s.prodotto_id, s.ordine, s.snow_origine, s.snow_consistenza, s.snow_fondo,
+                   s.snow_umidita, s.snow_forma_grano, s.snow_granulometria, s.snow_caratteristiche
+            FROM catalogo_prodotti_scenari_neve s
+            JOIN catalogo_prodotti p ON p.id = s.prodotto_id
+            WHERE p.categoria = ?
+            ORDER BY s.prodotto_id, s.ordine
+            """,
+            (categoria,),
+        )
+        if not scenari_card_df.empty:
+            for rec_scenario in scenari_card_df.to_dict("records"):
+                scenari_card_map.setdefault(int(rec_scenario["prodotto_id"]), []).append(rec_scenario)
+
     for start_idx in range(0, len(righe), 3):
         colonne = st.columns(3)
 
@@ -7984,50 +8163,78 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                         f"**Temperatura:** {temp_generica} · {riferimento_temp_scheda}"
                                     )
 
-                            neve_completa = str(
-                                prodotto.get("tipo_neve") or ""
-                            ).strip()
-                            campi_neve_card = [
-                                ("Origine", str(prodotto.get("snow_origine") or "").strip()),
-                                ("Consistenza superficiale", str(prodotto.get("snow_consistenza") or "").strip()),
-                                ("Fondo sottostante", str(prodotto.get("snow_fondo") or "").strip()),
-                                ("Umidità neve", str(prodotto.get("snow_umidita") or "").strip()),
-                                ("Forma grano", _normalizza_forma_grano_testo(prodotto.get("snow_forma_grano"))),
-                                ("Granulometria", str(prodotto.get("snow_granulometria") or "").strip()),
-                                ("Caratteristiche", str(prodotto.get("snow_caratteristiche") or "").strip()),
-                            ]
-                            dettagli_neve_presenti = any(
-                                valore for _, valore in campi_neve_card
-                            )
+                            neve_completa = str(prodotto.get("tipo_neve") or "").strip()
+                            scenari_scheda_records = scenari_card_map.get(prodotto_id, [])
 
-                            if dettagli_neve_presenti:
+                            if neve_completa == "Tutte":
+                                st.markdown(
+                                    '<div class="snow-detail-panel">'
+                                    '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve</div></div>'
+                                    '<div class="snow-detail-grid">'
+                                    '<div class="snow-detail-item"><div class="snow-detail-label">Compatibilità</div>'
+                                    '<div class="snow-detail-values"><span class="snow-detail-chip">Tutte le condizioni</span></div></div>'
+                                    '</div></div>',
+                                    unsafe_allow_html=True,
+                                )
+                            elif scenari_scheda_records:
+                                scenari_html = []
+                                etichette_scenario = [
+                                    ("Origine", "snow_origine"),
+                                    ("Consistenza superficiale", "snow_consistenza"),
+                                    ("Fondo sottostante", "snow_fondo"),
+                                    ("Umidità neve", "snow_umidita"),
+                                    ("Forma grano", "snow_forma_grano"),
+                                    ("Granulometria", "snow_granulometria"),
+                                    ("Caratteristiche", "snow_caratteristiche"),
+                                ]
+                                for idx_scenario, rec_scenario in enumerate(scenari_scheda_records, start=1):
+                                    elementi = []
+                                    for etichetta_campo, campo_db in etichette_scenario:
+                                        valore_campo = str(rec_scenario.get(campo_db) or "").strip()
+                                        if not valore_campo:
+                                            continue
+                                        if campo_db == "snow_forma_grano":
+                                            valore_campo = _normalizza_forma_grano_testo(valore_campo)
+                                        valori_singoli = [v.strip() for v in valore_campo.split(",") if v.strip()]
+                                        badge_html = "".join(
+                                            f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
+                                            for voce in valori_singoli
+                                        )
+                                        elementi.append(
+                                            f'<div class="snow-detail-item">'
+                                            f'<div class="snow-detail-label">{html_escape(etichetta_campo)}</div>'
+                                            f'<div class="snow-detail-values">{badge_html}</div>'
+                                            f'</div>'
+                                        )
+                                    if elementi:
+                                        ordine_scenario = int(rec_scenario.get("ordine") or idx_scenario)
+                                        scenari_html.append(
+                                            f'<div style="grid-column:1/-1;font-weight:800;color:#52616b;margin:.28rem 0 .05rem;">Scenario {ordine_scenario}</div>'
+                                            + "".join(elementi)
+                                        )
+                                if scenari_html:
+                                    st.markdown(
+                                        '<div class="snow-detail-panel">'
+                                        '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve alternativi</div></div>'
+                                        '<div class="snow-detail-grid">' + "".join(scenari_html) + '</div></div>',
+                                        unsafe_allow_html=True,
+                                    )
+                            else:
+                                # Fallback visuale per prodotti legacy non ancora modificati.
+                                campi_neve_card = [
+                                    ("Origine", str(prodotto.get("snow_origine") or "").strip()),
+                                    ("Consistenza superficiale", str(prodotto.get("snow_consistenza") or "").strip()),
+                                    ("Fondo sottostante", str(prodotto.get("snow_fondo") or "").strip()),
+                                    ("Umidità neve", str(prodotto.get("snow_umidita") or "").strip()),
+                                    ("Forma grano", _normalizza_forma_grano_testo(prodotto.get("snow_forma_grano"))),
+                                    ("Granulometria", str(prodotto.get("snow_granulometria") or "").strip()),
+                                    ("Caratteristiche", str(prodotto.get("snow_caratteristiche") or "").strip()),
+                                ]
                                 elementi_neve_html = []
-
                                 for etichetta_campo, valore_campo in campi_neve_card:
                                     if not valore_campo:
                                         continue
-
-                                    valori_singoli = [
-                                        voce.strip()
-                                        for voce in valore_campo.split(",")
-                                        if voce.strip()
-                                    ]
-
-                                    chiave_opzioni = {
-                                        "Consistenza superficiale": "Consistenza",
-                                    }.get(etichetta_campo, etichetta_campo)
-                                    opzioni_complete = snow_option_groups.get(
-                                        chiave_opzioni, []
-                                    )
-                                    if (
-                                        "Tutte" in valori_singoli
-                                        or (
-                                            opzioni_complete
-                                            and set(valori_singoli) == set(opzioni_complete)
-                                        )
-                                    ):
-                                        valori_singoli = ["Tutte"]
-
+                                    valori_singoli = [v.strip() for v in valore_campo.split(",") if v.strip()]
                                     badge_html = "".join(
                                         f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
                                         for voce in valori_singoli
@@ -8038,22 +8245,13 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                         f'<div class="snow-detail-values">{badge_html}</div>'
                                         f'</div>'
                                     )
-
-                                st.markdown(
-                                    '<div class="snow-detail-panel">'
-                                    '<div class="snow-detail-heading">'
-                                    '<div class="snow-detail-title">Classificazione neve</div>'
-                                    '</div>'
-                                    '<div class="snow-detail-grid">'
-                                    + "".join(elementi_neve_html)
-                                    + '</div>'
-                                    '</div>',
-                                    unsafe_allow_html=True,
-                                )
-                            elif neve_completa:
-                                st.markdown(
-                                    f"**Tipi di neve:** {neve_completa}"
-                                )
+                                if elementi_neve_html:
+                                    st.markdown(
+                                        '<div class="snow-detail-panel">'
+                                        '<div class="snow-detail-heading"><div class="snow-detail-title">Scenario 1 (legacy)</div></div>'
+                                        '<div class="snow-detail-grid">' + "".join(elementi_neve_html) + '</div></div>',
+                                        unsafe_allow_html=True,
+                                    )
 
                         # --------------------------------------------
                         # MODIFICA PRODOTTO
@@ -8114,6 +8312,10 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                 ),
                                 use_container_width=True,
                             ):
+                                esegui(
+                                    "DELETE FROM catalogo_prodotti_scenari_neve WHERE prodotto_id = ?",
+                                    (prodotto_id,),
+                                )
                                 esegui(
                                     "DELETE FROM catalogo_prodotti WHERE id = ?",
                                     (prodotto_id,),
