@@ -6734,24 +6734,78 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         modalita_modifica and "Tutte" in legacy_snow_tags
                     )
 
-                    st.markdown("#### Scenari neve alternativi")
+                    st.markdown("#### Scenari neve")
                     st.markdown(
-                        '<div class="snow-classification-card">'
-                        '<div class="snow-classification-title">Profili alternativi (OR)</div>'
-                        '<div class="snow-classification-caption">'
-                        'Ogni riga descrive uno scenario in cui il prodotto può funzionare. '
-                        'Le condizioni della stessa riga appartengono allo stesso scenario; '
-                        'righe diverse sono alternative tra loro. Nel ranking SnowDataPro userà '
-                        'lo scenario che corrisponde meglio alle condizioni cercate.'
-                        '</div>'
-                        '</div>',
+                        """
+                        <style>
+                        .snow-scenario-intro {
+                            border: 1px solid #d9e1e6;
+                            background: linear-gradient(180deg, #ffffff 0%, #f7f9fa 100%);
+                            border-radius: 14px;
+                            padding: 1rem 1.05rem .95rem 1.05rem;
+                            margin: .25rem 0 .75rem 0;
+                        }
+                        .snow-scenario-intro-title {
+                            color: #263238;
+                            font-size: 1rem;
+                            font-weight: 800;
+                            margin-bottom: .35rem;
+                        }
+                        .snow-scenario-intro-text {
+                            color: #657681;
+                            font-size: .86rem;
+                            line-height: 1.45;
+                            margin-bottom: .7rem;
+                        }
+                        .snow-scenario-rules {
+                            display: flex;
+                            flex-wrap: wrap;
+                            gap: .45rem;
+                        }
+                        .snow-scenario-rule {
+                            display: inline-flex;
+                            align-items: center;
+                            gap: .35rem;
+                            padding: .36rem .62rem;
+                            border-radius: 999px;
+                            background: #eef4f7;
+                            border: 1px solid #d6e0e5;
+                            color: #52616b;
+                            font-size: .76rem;
+                            font-weight: 700;
+                        }
+                        .snow-scenario-rule strong { color: #263238; }
+                        div[class*="st-key-snow_scenario_editor_wrap_"] {
+                            border: 1px solid #d9e1e6;
+                            border-radius: 14px;
+                            background: #ffffff;
+                            padding: .8rem .85rem .55rem .85rem;
+                            margin-top: .25rem;
+                            box-shadow: 0 5px 16px rgba(31, 41, 51, .04);
+                        }
+                        div[class*="st-key-snow_scenario_editor_wrap_"] [data-testid="stDataFrame"] {
+                            border-radius: 10px !important;
+                            overflow: hidden !important;
+                        }
+                        </style>
+                        <div class="snow-scenario-intro">
+                            <div class="snow-scenario-intro-title">Condizioni alternative di utilizzo</div>
+                            <div class="snow-scenario-intro-text">
+                                Crea una riga per ogni situazione diversa in cui il prodotto funziona. Compila solo i campi utili: quelli lasciati vuoti non penalizzano il ranking.
+                            </div>
+                            <div class="snow-scenario-rules">
+                                <span class="snow-scenario-rule"><strong>Stessa riga</strong> = condizioni abbinate</span>
+                                <span class="snow-scenario-rule"><strong>Righe diverse</strong> = alternative</span>
+                            </div>
+                        </div>
+                        """,
                         unsafe_allow_html=True,
                     )
 
                     compatibile_tutte_condizioni = st.checkbox(
-                        "Compatibile con tutte le condizioni di neve",
+                        "Valido con qualsiasi condizione di neve",
                         value=compatibile_tutte_default,
-                        help="Se attivo, gli scenari sotto vengono ignorati nel ranking.",
+                        help="Se attivo, SnowDataPro non applica filtri neve a questo prodotto e ignora gli scenari sottostanti nel ranking.",
                     )
 
                     scenario_colonne = [
@@ -6798,27 +6852,69 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     if not righe_scenari_iniziali:
                         righe_scenari_iniziali = [{nome: [] for nome in scenario_colonne}]
 
-                    df_scenari_iniziali = pd.DataFrame(righe_scenari_iniziali, columns=scenario_colonne)
-                    scenari_editor_key = f"snow_scenarios_{categoria}_{app_widget_suffix}"
-                    scenari_editor = st.data_editor(
-                        df_scenari_iniziali,
-                        hide_index=False,
-                        use_container_width=True,
-                        num_rows="dynamic",
-                        key=scenari_editor_key,
-                        column_config={
-                            "Origine": st.column_config.MultiselectColumn("Origine", options=snow_option_groups["Origine"], default=[]),
-                            "Consistenza": st.column_config.MultiselectColumn("Consistenza", options=snow_option_groups["Consistenza"], default=[]),
-                            "Fondo sottostante": st.column_config.MultiselectColumn("Fondo sottostante", options=snow_option_groups["Fondo sottostante"], default=[]),
-                            "Umidità neve": st.column_config.MultiselectColumn("Umidità neve", options=snow_option_groups["Umidità neve"], default=[]),
-                            "Forma grano": st.column_config.MultiselectColumn("Forma grano", options=snow_option_groups["Forma grano"], default=[]),
-                            "Granulometria": st.column_config.MultiselectColumn("Granulometria", options=snow_option_groups["Granulometria"], default=[]),
-                            "Caratteristiche": st.column_config.MultiselectColumn("Caratteristiche", options=snow_option_groups["Caratteristiche"], default=[]),
-                        },
+                    righe_scenari_editor = []
+                    for indice_scenario, riga_scenario in enumerate(righe_scenari_iniziali, start=1):
+                        riga_editor = {"Scenario": f"Scenario {indice_scenario}"}
+                        riga_editor.update(riga_scenario)
+                        righe_scenari_editor.append(riga_editor)
+
+                    df_scenari_iniziali = pd.DataFrame(
+                        righe_scenari_editor,
+                        columns=["Scenario"] + scenario_colonne,
                     )
+                    scenari_editor_key = f"snow_scenarios_{categoria}_{app_widget_suffix}"
+
                     st.caption(
-                        "Aggiungi una riga per ogni scenario alternativo. Esempio: Scenario 1 = Nuova + Fine; "
-                        "Scenario 2 = Trasformata + Vecchia."
+                        "Parti da Forma grano, Granulometria e Umidità: Origine, Consistenza e Fondo possono restare vuoti se non servono."
+                    )
+                    with st.container(key=f"snow_scenario_editor_wrap_{categoria}_{app_widget_suffix}"):
+                        scenari_editor = st.data_editor(
+                            df_scenari_iniziali,
+                            hide_index=True,
+                            use_container_width=True,
+                            num_rows="dynamic",
+                            row_height=54,
+                            height=min(420, 92 + max(2, len(df_scenari_iniziali)) * 62),
+                            key=scenari_editor_key,
+                            column_order=[
+                                "Scenario", "Forma grano", "Granulometria", "Umidità neve",
+                                "Caratteristiche", "Origine", "Consistenza", "Fondo sottostante",
+                            ],
+                            disabled=["Scenario"],
+                            column_config={
+                                "Scenario": st.column_config.TextColumn(
+                                    "Scenario",
+                                    width="small",
+                                    default="Nuovo scenario",
+                                    help="Ogni riga è un'alternativa indipendente alle altre.",
+                                ),
+                                "Forma grano": st.column_config.MultiselectColumn(
+                                    "Forma grano", options=snow_option_groups["Forma grano"], default=[], width="small",
+                                    help="Nuova, in trasformazione, trasformata o mista.",
+                                ),
+                                "Granulometria": st.column_config.MultiselectColumn(
+                                    "Granulometria", options=snow_option_groups["Granulometria"], default=[], width="small",
+                                ),
+                                "Umidità neve": st.column_config.MultiselectColumn(
+                                    "Umidità", options=snow_option_groups["Umidità neve"], default=[], width="small",
+                                ),
+                                "Caratteristiche": st.column_config.MultiselectColumn(
+                                    "Caratteristiche", options=snow_option_groups["Caratteristiche"], default=[], width="medium",
+                                ),
+                                "Origine": st.column_config.MultiselectColumn(
+                                    "Origine", options=snow_option_groups["Origine"], default=[], width="small",
+                                ),
+                                "Consistenza": st.column_config.MultiselectColumn(
+                                    "Consistenza", options=snow_option_groups["Consistenza"], default=[], width="small",
+                                ),
+                                "Fondo sottostante": st.column_config.MultiselectColumn(
+                                    "Fondo", options=snow_option_groups["Fondo sottostante"], default=[], width="small",
+                                ),
+                            },
+                        )
+
+                    st.caption(
+                        "＋ aggiunge un nuovo scenario alternativo. Per eliminare una riga usa il menu della tabella."
                     )
 
                     def _valori_scenario_ui(valore, gruppo):
