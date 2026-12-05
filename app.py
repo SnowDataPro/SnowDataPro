@@ -2774,6 +2774,85 @@ st.markdown(
     letter-spacing: 0.01em;
 }
 
+/* Scenari neve: una sola card compatta per scenario. */
+.snow-scenario-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+.snow-scenario-card {
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #dce3e7;
+    border-radius: 11px;
+    padding: 0.66rem 0.70rem 0.70rem 0.70rem;
+    box-shadow: 0 2px 8px rgba(31, 41, 51, 0.035);
+}
+
+.snow-scenario-title {
+    color: #34444f;
+    font-size: 0.79rem;
+    font-weight: 800;
+    line-height: 1.2;
+    margin-bottom: 0.48rem;
+}
+
+.snow-scenario-row {
+    display: grid;
+    grid-template-columns: minmax(76px, 0.42fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0.35rem 0.45rem;
+    padding: 0.25rem 0;
+    border-top: 1px solid #edf1f3;
+}
+
+.snow-scenario-row:first-of-type {
+    border-top: 0;
+    padding-top: 0;
+}
+
+.snow-scenario-label {
+    color: #8a98a3;
+    font-size: 0.61rem;
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: 0.045em;
+    text-transform: uppercase;
+    padding-top: 0.16rem;
+}
+
+.snow-scenario-values {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.24rem;
+    min-width: 0;
+}
+
+.snow-scenario-or {
+    align-self: center;
+    position: relative;
+    z-index: 1;
+    margin: -0.02rem 0;
+    padding: 0.22rem 0;
+    text-align: center;
+}
+
+.snow-scenario-or span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.18rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid #d7e1e6;
+    background: #f7f9fa;
+    color: #7a8a95;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.075em;
+}
+
 .snow-detail-grid {
     display: flex;
     flex-direction: column;
@@ -2810,14 +2889,14 @@ st.markdown(
     display: inline-flex;
     align-items: center;
     max-width: 100%;
-    padding: 0.23rem 0.46rem;
+    padding: 0.19rem 0.40rem;
     border: 1px solid #d6e0e5;
     border-radius: 999px;
     background: #eef3f5;
     color: #33434d;
-    font-size: 0.74rem;
+    font-size: 0.70rem;
     font-weight: 500;
-    line-height: 1.25;
+    line-height: 1.22;
     white-space: normal;
     overflow-wrap: anywhere;
 }
@@ -8274,17 +8353,19 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                 )
                             elif scenari_scheda_records:
                                 scenari_html = []
+                                # Prima i campi più utili nella scelta pratica; dettagli opzionali dopo.
                                 etichette_scenario = [
-                                    ("Origine", "snow_origine"),
-                                    ("Consistenza superficiale", "snow_consistenza"),
-                                    ("Fondo sottostante", "snow_fondo"),
-                                    ("Umidità neve", "snow_umidita"),
+                                    ("Umidità", "snow_umidita"),
                                     ("Forma grano", "snow_forma_grano"),
                                     ("Granulometria", "snow_granulometria"),
                                     ("Caratteristiche", "snow_caratteristiche"),
+                                    ("Origine", "snow_origine"),
+                                    ("Consistenza", "snow_consistenza"),
+                                    ("Fondo", "snow_fondo"),
                                 ]
+                                scenari_validi = []
                                 for idx_scenario, rec_scenario in enumerate(scenari_scheda_records, start=1):
-                                    elementi = []
+                                    righe_scenario = []
                                     for etichetta_campo, campo_db in etichette_scenario:
                                         valore_campo = str(rec_scenario.get(campo_db) or "").strip()
                                         if not valore_campo:
@@ -8292,27 +8373,35 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                         if campo_db == "snow_forma_grano":
                                             valore_campo = _normalizza_forma_grano_testo(valore_campo)
                                         valori_singoli = [v.strip() for v in valore_campo.split(",") if v.strip()]
+                                        if not valori_singoli:
+                                            continue
                                         badge_html = "".join(
                                             f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
                                             for voce in valori_singoli
                                         )
-                                        elementi.append(
-                                            f'<div class="snow-detail-item">'
-                                            f'<div class="snow-detail-label">{html_escape(etichetta_campo)}</div>'
-                                            f'<div class="snow-detail-values">{badge_html}</div>'
-                                            f'</div>'
+                                        righe_scenario.append(
+                                            '<div class="snow-scenario-row">'
+                                            f'<div class="snow-scenario-label">{html_escape(etichetta_campo)}</div>'
+                                            f'<div class="snow-scenario-values">{badge_html}</div>'
+                                            '</div>'
                                         )
-                                    if elementi:
+                                    if righe_scenario:
                                         ordine_scenario = int(rec_scenario.get("ordine") or idx_scenario)
-                                        scenari_html.append(
-                                            f'<div style="grid-column:1/-1;font-weight:800;color:#52616b;margin:.28rem 0 .05rem;">Scenario {ordine_scenario}</div>'
-                                            + "".join(elementi)
+                                        scenari_validi.append(
+                                            '<div class="snow-scenario-card">'
+                                            f'<div class="snow-scenario-title">Scenario {ordine_scenario}</div>'
+                                            + "".join(righe_scenario)
+                                            + '</div>'
                                         )
+                                for idx_html, scenario_html in enumerate(scenari_validi):
+                                    if idx_html > 0:
+                                        scenari_html.append('<div class="snow-scenario-or"><span>OPPURE</span></div>')
+                                    scenari_html.append(scenario_html)
                                 if scenari_html:
                                     st.markdown(
                                         '<div class="snow-detail-panel">'
                                         '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve alternativi</div></div>'
-                                        '<div class="snow-detail-grid">' + "".join(scenari_html) + '</div></div>',
+                                        '<div class="snow-scenario-list">' + "".join(scenari_html) + '</div></div>',
                                         unsafe_allow_html=True,
                                     )
                             else:
@@ -8342,12 +8431,41 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                         f'</div>'
                                     )
                                 if elementi_neve_html:
-                                    st.markdown(
-                                        '<div class="snow-detail-panel">'
-                                        '<div class="snow-detail-heading"><div class="snow-detail-title">Scenario 1 (legacy)</div></div>'
-                                        '<div class="snow-detail-grid">' + "".join(elementi_neve_html) + '</div></div>',
-                                        unsafe_allow_html=True,
-                                    )
+                                    # Prodotto precedente al sistema scenari: mostriamo comunque un normale Scenario 1.
+                                    righe_legacy = []
+                                    campi_legacy_compatti = [
+                                        ("Umidità", str(prodotto.get("snow_umidita") or "").strip()),
+                                        ("Forma grano", _normalizza_forma_grano_testo(prodotto.get("snow_forma_grano"))),
+                                        ("Granulometria", str(prodotto.get("snow_granulometria") or "").strip()),
+                                        ("Caratteristiche", str(prodotto.get("snow_caratteristiche") or "").strip()),
+                                        ("Origine", str(prodotto.get("snow_origine") or "").strip()),
+                                        ("Consistenza", str(prodotto.get("snow_consistenza") or "").strip()),
+                                        ("Fondo", str(prodotto.get("snow_fondo") or "").strip()),
+                                    ]
+                                    for etichetta_legacy, valore_legacy in campi_legacy_compatti:
+                                        if not valore_legacy:
+                                            continue
+                                        valori_legacy = [v.strip() for v in valore_legacy.split(",") if v.strip()]
+                                        chips_legacy = "".join(
+                                            f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
+                                            for voce in valori_legacy
+                                        )
+                                        righe_legacy.append(
+                                            '<div class="snow-scenario-row">'
+                                            f'<div class="snow-scenario-label">{html_escape(etichetta_legacy)}</div>'
+                                            f'<div class="snow-scenario-values">{chips_legacy}</div>'
+                                            '</div>'
+                                        )
+                                    if righe_legacy:
+                                        st.markdown(
+                                            '<div class="snow-detail-panel">'
+                                            '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve alternativi</div></div>'
+                                            '<div class="snow-scenario-list"><div class="snow-scenario-card">'
+                                            '<div class="snow-scenario-title">Scenario 1</div>'
+                                            + "".join(righe_legacy)
+                                            + '</div></div></div>',
+                                            unsafe_allow_html=True,
+                                        )
 
                         # --------------------------------------------
                         # MODIFICA PRODOTTO
