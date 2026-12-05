@@ -5668,8 +5668,13 @@ def pagina_trova_prodotto_migliore():
                 return (minimo, massimo, nome_temp, valore_temp)
 
         if categoria == "tenuta":
-            forma = set(selezioni.get("Forma grano", []))
-            caratteristiche = set(selezioni.get("Caratteristiche", []))
+            forma = set(_normalizza_forma_grano_valori(selezioni.get("Forma grano", [])))
+            caratteristiche = {str(v).strip() for v in (selezioni.get("Caratteristiche", []) or [])}
+
+            # La scelta del range temperatura deve seguire la condizione neve cercata.
+            # Un prodotto con range distinti per neve nuova e vecchia NON deve poter
+            # rientrare usando il range dell'altra famiglia solo perché il campo legacy
+            # temp_min/temp_max contiene l'unione dei due intervalli.
             nuova_richiesta = bool(
                 "Nuova" in forma
                 or "Cadente" in caratteristiche
@@ -5677,38 +5682,54 @@ def pagina_trova_prodotto_migliore():
             trasformata_richiesta = bool(
                 "Trasformata" in forma
                 or "In trasformazione" in forma
+                or "Vecchia" in caratteristiche
             )
 
-            intervalli = []
-            if nuova_richiesta or not trasformata_richiesta:
-                intervalli.append((
-                    riga.get("temp_nuova_min"),
-                    riga.get("temp_nuova_max"),
-                    "Neve nuova/fine",
-                ))
-            if trasformata_richiesta or not nuova_richiesta:
-                intervalli.append((
-                    riga.get("temp_trasformata_min"),
-                    riga.get("temp_trasformata_max"),
-                    "Neve vecchia/trasformata",
-                ))
+            nuova_min = riga.get("temp_nuova_min")
+            nuova_max = riga.get("temp_nuova_max")
+            trasformata_min = riga.get("temp_trasformata_min")
+            trasformata_max = riga.get("temp_trasformata_max")
 
-            match_validi = []
-            for minimo, massimo, etichetta_neve in intervalli:
-                match = _match_intervallo(minimo, massimo, etichetta_neve)
-                if match is not None:
-                    match_validi.append(match)
-            if match_validi:
-                # Se più intervalli sono validi, preferisce quello in cui la
-                # temperatura cade più vicino al centro del range.
-                def _dist_centro(match):
-                    minimo, massimo, _, valore_temp = match
-                    if pd.isna(minimo) or pd.isna(massimo):
-                        return float("inf")
-                    return abs(valore_temp - ((float(minimo) + float(massimo)) / 2.0))
-                return min(match_validi, key=_dist_centro)
+            ha_range_nuova = not (pd.isna(nuova_min) and pd.isna(nuova_max))
+            ha_range_trasformata = not (pd.isna(trasformata_min) and pd.isna(trasformata_max))
+            ha_range_specifici_neve = ha_range_nuova or ha_range_trasformata
 
-            # Compatibilità retroattiva con scioline vecchie a intervallo unico.
+            if ha_range_specifici_neve:
+                intervalli = []
+
+                # Se l'utente specifica la famiglia di neve, usa esclusivamente
+                # il relativo intervallo produttore. Se entrambe sono selezionate,
+                # vengono considerate entrambe come condizioni possibili.
+                if nuova_richiesta or (not nuova_richiesta and not trasformata_richiesta):
+                    if ha_range_nuova:
+                        intervalli.append((nuova_min, nuova_max, "Neve nuova/fine"))
+                if trasformata_richiesta or (not nuova_richiesta and not trasformata_richiesta):
+                    if ha_range_trasformata:
+                        intervalli.append((trasformata_min, trasformata_max, "Neve vecchia/trasformata"))
+
+                match_validi = []
+                for minimo, massimo, etichetta_neve in intervalli:
+                    match = _match_intervallo(minimo, massimo, etichetta_neve)
+                    if match is not None:
+                        match_validi.append(match)
+
+                if match_validi:
+                    # Se più intervalli sono validi (ad es. ricerca mista), preferisce
+                    # quello in cui la temperatura cade più vicino al centro del range.
+                    def _dist_centro(match):
+                        minimo, massimo, _, valore_temp = match
+                        if pd.isna(minimo) or pd.isna(massimo):
+                            return float("inf")
+                        return abs(valore_temp - ((float(minimo) + float(massimo)) / 2.0))
+                    return min(match_validi, key=_dist_centro)
+
+                # Importante: se esistono range specifici per tipo di neve non usare
+                # temp_min/temp_max come fallback, perché quel campo legacy può essere
+                # l'unione dei range nuova + trasformata e produrrebbe falsi positivi.
+                return None
+
+            # Prodotti con un solo range generico/non specificato: comportamento
+            # invariato rispetto a prima.
             return _match_intervallo(riga.get("temp_min"), riga.get("temp_max"), "Range produttore")
 
         return _match_intervallo(riga.get("temp_min"), riga.get("temp_max"))
@@ -5865,7 +5886,17 @@ def pagina_trova_prodotto_migliore():
                 "match": dettagli_match,
             })
 
-    risultati.sort(key=lambda x: (-x["score_ranking"], -x["score"], str(x.get("marca") or ""), str(x.get("nome") or "")))
+    # Ordine consigli: prima la coerenza teorica con condizioni/etichette,
+    # poi lo storico (test + gare) come criterio di affinamento.
+    risultati.sort(
+        key=lambda x: (
+            -float(x.get("score") or 0),
+            -float(x.get("score_ranking") or 0),
+            -float(x.get("compat_neve") or 0),
+            str(x.get("marca") or ""),
+            str(x.get("nome") or ""),
+        )
+    )
 
     titolo_risultati = "### Prodotti consigliati"
     if tipi_prodotto_selezionati:
@@ -5881,8 +5912,15 @@ def pagina_trova_prodotto_migliore():
             st.info("Nessun prodotto del catalogo rientra nelle condizioni inserite.")
         return
 
-    migliori = risultati[:6]
+    # Mostra l'intera rosa di prodotti compatibili: l'utente può così scegliere
+    # liberamente i 4, 6 o 8 prodotti da portare al test del giorno.
+    migliori = risultati
     foto = _foto_catalogo_ids(categoria, [prodotto["id"] for prodotto in migliori])
+
+    st.caption(
+        f"{len(migliori)} prodotti compatibili, ordinati per coerenza con le condizioni inserite "
+        "e poi per punteggio ranking storico."
+    )
 
     st.markdown(
         """
@@ -5899,6 +5937,26 @@ def pagina_trova_prodotto_migliore():
             overflow: hidden;
             box-shadow: 0 3px 12px rgba(31, 41, 51, .035);
         }
+        .best-product-rank {
+            position: absolute;
+            top: .82rem;
+            right: .82rem;
+            min-width: 34px;
+            height: 34px;
+            padding: 0 .45rem;
+            border-radius: 999px;
+            background: #f3f6f8;
+            border: 1px solid #dfe5ea;
+            color: #4f5d67;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: .78rem;
+            line-height: 1;
+            font-weight: 800;
+            box-sizing: border-box;
+        }
+        .best-product-card { position: relative; }
         .best-product-type {
             height: 24px;
             color: #8a98a3;
@@ -6036,6 +6094,7 @@ def pagina_trova_prodotto_migliore():
     for start_idx in range(0, len(migliori), 3):
         colonne = st.columns(3)
         for col_idx, prodotto in enumerate(migliori[start_idx:start_idx + 3]):
+            posizione_classifica = start_idx + col_idx + 1
             with colonne[col_idx]:
                 categoria_prod = str(prodotto.get("tipo") or "").strip()
                 marca = str(prodotto.get("marca") or "").strip()
@@ -6089,6 +6148,7 @@ def pagina_trova_prodotto_migliore():
 
                 card_html = (
                     '<div class="best-product-card">'
+                    f'<div class="best-product-rank">#{posizione_classifica}</div>'
                     f'<div class="best-product-type">{html_escape(categoria_prod.upper()) if categoria_prod else "&nbsp;"}</div>'
                     f'<div class="best-product-image-wrap">{immagine_html}</div>'
                     f'<div class="best-product-title">{html_escape(titolo)}</div>'
