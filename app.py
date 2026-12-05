@@ -2768,10 +2768,11 @@ st.markdown(
 }
 
 .snow-detail-title {
-    font-size: 0.84rem;
+    font-size: 0.78rem;
     font-weight: 700;
     color: var(--text-main);
-    letter-spacing: 0.01em;
+    letter-spacing: 0;
+    line-height: 1.2;
 }
 
 /* Scenari neve: una sola card compatta per scenario. */
@@ -2792,18 +2793,21 @@ st.markdown(
 
 .snow-scenario-title {
     color: #34444f;
-    font-size: 0.79rem;
-    font-weight: 800;
+    font-size: 0.72rem;
+    font-weight: 750;
     line-height: 1.2;
-    margin-bottom: 0.48rem;
+    margin-bottom: 0.42rem;
+    letter-spacing: 0;
+    white-space: nowrap;
 }
 
 .snow-scenario-row {
     display: grid;
-    grid-template-columns: minmax(76px, 0.42fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 0.35rem 0.45rem;
-    padding: 0.25rem 0;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.48rem;
+    row-gap: 0.20rem;
+    padding: 0.22rem 0;
     border-top: 1px solid #edf1f3;
 }
 
@@ -2813,20 +2817,23 @@ st.markdown(
 }
 
 .snow-scenario-label {
-    color: #8a98a3;
-    font-size: 0.61rem;
-    font-weight: 800;
-    line-height: 1.25;
-    letter-spacing: 0.045em;
+    color: #7d8b96;
+    font-size: 0.56rem;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
     text-transform: uppercase;
-    padding-top: 0.16rem;
+    padding-top: 0;
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
 }
 
 .snow-scenario-values {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.24rem;
+    gap: 0.20rem;
     min-width: 0;
 }
 
@@ -2843,14 +2850,15 @@ st.markdown(
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.18rem 0.48rem;
+    padding: 0.16rem 0.42rem;
     border-radius: 999px;
     border: 1px solid #d7e1e6;
     background: #f7f9fa;
     color: #7a8a95;
-    font-size: 0.58rem;
-    font-weight: 800;
-    letter-spacing: 0.075em;
+    font-size: 0.53rem;
+    font-weight: 750;
+    letter-spacing: 0.035em;
+    white-space: nowrap;
 }
 
 .snow-detail-grid {
@@ -2889,16 +2897,18 @@ st.markdown(
     display: inline-flex;
     align-items: center;
     max-width: 100%;
-    padding: 0.19rem 0.40rem;
+    padding: 0.16rem 0.34rem;
     border: 1px solid #d6e0e5;
     border-radius: 999px;
     background: #eef3f5;
     color: #33434d;
-    font-size: 0.70rem;
+    font-size: 0.64rem;
     font-weight: 500;
-    line-height: 1.22;
+    line-height: 1.18;
     white-space: normal;
-    overflow-wrap: anywhere;
+    word-break: normal;
+    overflow-wrap: normal;
+    hyphens: none;
 }
 
 @media (max-width: 900px) {
