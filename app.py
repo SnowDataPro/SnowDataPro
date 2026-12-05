@@ -5332,7 +5332,201 @@ def pagina_trova_prodotto_migliore():
         ]
         if nome_gruppo == "Forma grano":
             valori = _normalizza_forma_grano_valori(valori)
+        elif nome_gruppo == "Umidità neve":
+            valori = _normalizza_umidita_neve_valori(valori)
         return set(valori)
+
+    # ------------------------------------------------------------
+    # TENUTA · importanza tecnica delle singole etichette
+    # ------------------------------------------------------------
+    # I pesi seguono la tabella definita dall'utente:
+    # bassa=1, media=2, alta=4, molto alta=7.
+    # Il peso appartiene alla singola etichetta, non al reparto UI.
+    TENUTA_PESI_NEVE = {
+        "Origine": {
+            "Naturale": 4.0,
+            "Artificiale": 7.0,
+            "Mista": 2.0,
+        },
+        "Consistenza": {
+            "Soffice": 1.0,
+            "Sfarinata": 1.0,
+            "Compatta": 2.0,
+            "Sgranata": 4.0,
+            "Ghiacciata": 7.0,
+            "Molle": 1.0,
+        },
+        "Fondo sottostante": {
+            "Omogeneo / n.d.": 1.0,
+            "Omogeneo": 1.0,
+            "Compatto": 1.0,
+            "Ghiacciato": 2.0,
+        },
+        "Umidità neve": {
+            "Asciutta": 7.0,
+            "Umida": 7.0,
+            "Bagnata": 7.0,
+        },
+        "Forma grano": {
+            "Nuova": 4.0,
+            "In trasformazione": 2.0,
+            "Trasformata": 4.0,
+            "Mista": 2.0,
+        },
+        "Granulometria": {
+            "Fine": 2.0,
+            "Media": 2.0,
+            "Grossa": 2.0,
+            "Mista": 2.0,
+        },
+        "Caratteristiche": {
+            "Sporca": 1.0,
+            "Salata": 1.0,
+            "Ventata": 1.0,
+            "Cadente": 7.0,
+            "Pioggia": 2.0,
+            "Lucida": 7.0,
+            "Aggressiva": 7.0,
+            "Vecchia": 2.0,
+            "Variabile": 2.0,
+        },
+    }
+
+    def _peso_etichetta_tenuta(nome_gruppo, etichetta):
+        return float(TENUTA_PESI_NEVE.get(nome_gruppo, {}).get(str(etichetta), 2.0))
+
+    def _quota_informazione_mancante_tenuta(peso):
+        """Assenza di dato != incompatibilità.
+
+        Una voce molto importante mancante deve però lasciare più incertezza di
+        una voce secondaria. In questo modo una sciolina specifica per Cadente,
+        Ghiacciata, Bagnata, ecc. può superare una scheda molto generica anche se
+        non riporta tutte le etichette descrittive (es. Nuova/Fine).
+        """
+        if peso >= 7.0:
+            return 0.45
+        if peso >= 4.0:
+            return 0.70
+        if peso >= 2.0:
+            return 0.78
+        return 0.85
+
+    def _quota_etichetta_tenuta(nome_gruppo, richiesta, prodotto_vals):
+        """Compatibilità 0..1 di una singola etichetta richiesta.
+
+        - match esplicito: pieno;
+        - dato assente: penalità moderata, mai incompatibilità automatica;
+        - contraddizione esplicita nei gruppi realmente alternativi: penalità forte;
+        - Caratteristiche resta flessibile perché più condizioni possono coesistere.
+        """
+        richiesta = str(richiesta or "").strip()
+        peso = _peso_etichetta_tenuta(nome_gruppo, richiesta)
+        valori = {str(v).strip() for v in (prodotto_vals or set()) if str(v).strip()}
+
+        if richiesta in valori:
+            return 1.0, True
+        if "Tutte" in valori:
+            # Una dichiarazione universale è valida, ma meno specifica di un match esplicito.
+            return 0.72, False
+        if not valori:
+            return _quota_informazione_mancante_tenuta(peso), False
+
+        # Le caratteristiche non sono mutuamente esclusive: per esempio Cadente
+        # può convivere con Ventata, Sporca, Aggressiva, ecc. Se manca la voce
+        # richiesta non inventiamo una contraddizione, ma la specificità richiesta
+        # (soprattutto se molto alta) resta importante nel ranking.
+        if nome_gruppo == "Caratteristiche":
+            return _quota_informazione_mancante_tenuta(peso), False
+
+        # Origine: Naturale e Artificiale sono alternative forti; Mista è ponte.
+        if nome_gruppo == "Origine":
+            if richiesta == "Mista" or "Mista" in valori:
+                return 0.55, False
+            return 0.05, False
+
+        # Umidità: quando il produttore dichiara esplicitamente un'altra classe,
+        # la contraddizione è molto rilevante.
+        if nome_gruppo == "Umidità neve":
+            return 0.05, False
+
+        # Forma del grano: In trasformazione è uno stato intermedio; Mista è ponte.
+        if nome_gruppo == "Forma grano":
+            if richiesta == "Mista" or "Mista" in valori:
+                return 0.55, False
+            quote = []
+            for valore in valori:
+                coppia = {richiesta, valore}
+                if coppia == {"Nuova", "In trasformazione"}:
+                    quote.append(0.38)
+                elif coppia == {"In trasformazione", "Trasformata"}:
+                    quote.append(0.45)
+                elif coppia == {"Nuova", "Trasformata"}:
+                    quote.append(0.05)
+                else:
+                    quote.append(0.25)
+            return max(quote or [0.25]), False
+
+        # Granulometria: classi adiacenti conservano una compatibilità parziale.
+        if nome_gruppo == "Granulometria":
+            if richiesta == "Mista" or "Mista" in valori:
+                return 0.55, False
+            quote = []
+            for valore in valori:
+                coppia = {richiesta, valore}
+                if coppia in ({"Fine", "Media"}, {"Media", "Grossa"}):
+                    quote.append(0.45)
+                elif coppia == {"Fine", "Grossa"}:
+                    quote.append(0.15)
+                else:
+                    quote.append(0.30)
+            return max(quote or [0.30]), False
+
+        # Consistenza: Ghiacciata è una condizione molto specifica; le altre
+        # consistenze possono avere qualche sovrapposizione pratica.
+        if nome_gruppo == "Consistenza":
+            if richiesta == "Ghiacciata" or "Ghiacciata" in valori:
+                return 0.10, False
+            if richiesta == "Sgranata" or "Sgranata" in valori:
+                return 0.30, False
+            return 0.48, False
+
+        # Fondo sottostante: non è decisivo come superficie, ma un fondo
+        # esplicitamente ghiacciato non equivale a compatto/omogeneo.
+        if nome_gruppo == "Fondo sottostante":
+            if richiesta == "Ghiacciato" or "Ghiacciato" in valori:
+                return 0.25, False
+            return 0.50, False
+
+        return _quota_informazione_mancante_tenuta(peso), False
+
+    def _compatibilita_neve_tenuta(record):
+        """Compatibilità neve pesata 0..1 per una scheda/scenario/evento tenuta."""
+        peso_totale = 0.0
+        punti = 0.0
+        gruppi_match = []
+        dettagli_pesi = []
+
+        for nome_gruppo, richieste_raw in selezioni.items():
+            richieste = list(richieste_raw or [])
+            if not richieste:
+                continue
+            campo_db = snow_field_map[nome_gruppo]
+            prodotto_vals = _lista_valori(record.get(campo_db), nome_gruppo)
+
+            for richiesta in richieste:
+                peso = _peso_etichetta_tenuta(nome_gruppo, richiesta)
+                quota, match_esplicito = _quota_etichetta_tenuta(
+                    nome_gruppo, richiesta, prodotto_vals
+                )
+                peso_totale += peso
+                punti += peso * quota
+                dettagli_pesi.append((nome_gruppo, str(richiesta), peso, quota))
+                if match_esplicito and nome_gruppo not in gruppi_match:
+                    gruppi_match.append(nome_gruppo)
+
+        if peso_totale <= 0:
+            return 1.0, [], []
+        return max(0.0, min(1.0, punti / peso_totale)), gruppi_match, dettagli_pesi
 
 
     # ------------------------------------------------------------
@@ -5374,9 +5568,18 @@ def pagina_trova_prodotto_migliore():
         return max(0.0, min(1.0, media))
 
     def _similarita_neve_storico(record):
-        """Similarità 0..1 sulle sole caratteristiche neve compilate dall'utente."""
+        """Similarità 0..1 sulle caratteristiche neve compilate dall'utente."""
         if not parametri_compilati:
             return 1.0
+
+        # Per la tenuta usiamo la stessa gerarchia tecnica del ranking teorico:
+        # Cadente, umidità, Ghiacciata, Artificiale, ecc. devono contare anche
+        # quando decidiamo se un vecchio test/una gara è davvero comparabile.
+        if categoria == "tenuta":
+            compat, _, _ = _compatibilita_neve_tenuta(record)
+            return compat
+
+        # Scorrimento invariato: compatibilità media per gruppi come prima.
         quote = []
         for nome_gruppo in parametri_compilati:
             richiesti = set(selezioni.get(nome_gruppo) or [])
@@ -5775,16 +5978,30 @@ def pagina_trova_prodotto_migliore():
             miglior_scenario_ordine = 1
 
             for indice_scenario, scenario in enumerate(scenari_riga, start=1):
-                if tutte_condizioni_prodotto:
+                if not parametri_compilati:
+                    compat_scenario = 1.0
+                    dettagli_scenario = []
+                elif categoria == "tenuta":
+                    # Nuovo motore gerarchico: ogni singola etichetta pesa in base
+                    # alla sua importanza tecnica, indipendentemente dal reparto UI.
+                    compat_scenario, gruppi_match, _ = _compatibilita_neve_tenuta(scenario)
+                    dettagli_scenario = [
+                        "Consistenza superficiale" if g == "Consistenza" else g
+                        for g in gruppi_match
+                    ]
+                    if tutte_condizioni_prodotto:
+                        # "Tutte" resta un'indicazione valida ma generica: non deve
+                        # battere automaticamente uno scenario esplicitamente perfetto
+                        # per Cadente/Ghiacciata/Umidità/etc.
+                        compat_scenario = max(compat_scenario, 0.72)
+                elif tutte_condizioni_prodotto:
                     compat_scenario = 1.0
                     dettagli_scenario = [
                         "Consistenza superficiale" if g == "Consistenza" else g
                         for g in parametri_compilati
                     ]
-                elif not parametri_compilati:
-                    compat_scenario = 1.0
-                    dettagli_scenario = []
                 else:
+                    # Motore scorrimento invariato.
                     score_scenario = 0.0
                     dettagli_scenario = []
                     for nome_gruppo in parametri_compilati:
@@ -5850,8 +6067,15 @@ def pagina_trova_prodotto_migliore():
                 intervallo_testo = _testo_range(minimo, massimo, "°C")
                 tipo_intervallo_risultato = etichetta_intervallo
 
-            # Compatibilità teorica: temperatura + classificazione neve.
-            score_teorico = 70.0 + 20.0 * compat_neve + 10.0 * centralita
+            # Compatibilità teorica: per la tenuta la classificazione neve deve
+            # poter spostare molto di più la scelta. La temperatura rimane un filtro
+            # duro (il prodotto è già escluso se fuori range); fra i prodotti rimasti
+            # contano 35 punti le condizioni neve e 15 la centralità nel range.
+            if categoria == "tenuta":
+                score_teorico = 50.0 + 35.0 * compat_neve + 15.0 * centralita
+            else:
+                # Scorrimento invariato.
+                score_teorico = 70.0 + 20.0 * compat_neve + 10.0 * centralita
             (
                 bonus_test,
                 bonus_gara,
