@@ -6975,6 +6975,26 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     )
                     scenari_editor_key = f"snow_scenarios_{categoria}_{app_widget_suffix}"
 
+                    # st.data_editor con num_rows="dynamic" applica lo stesso valore
+                    # `default` a ogni nuova riga. Prima del rendering rinumeriamo quindi
+                    # direttamente le righe aggiunte conservate nello stato del widget,
+                    # così l'utente vede subito Scenario 3, Scenario 4, ... e non duplicati.
+                    stato_editor_scenari = st.session_state.get(scenari_editor_key)
+                    if isinstance(stato_editor_scenari, dict):
+                        righe_aggiunte = stato_editor_scenari.get("added_rows")
+                        righe_eliminate = stato_editor_scenari.get("deleted_rows") or []
+                        if isinstance(righe_aggiunte, list):
+                            try:
+                                n_base_visibili = max(
+                                    0,
+                                    len(df_scenari_iniziali) - len(set(int(i) for i in righe_eliminate))
+                                )
+                            except Exception:
+                                n_base_visibili = len(df_scenari_iniziali)
+                            for offset, riga_aggiunta in enumerate(righe_aggiunte, start=1):
+                                if isinstance(riga_aggiunta, dict):
+                                    riga_aggiunta["Scenario"] = f"Scenario {n_base_visibili + offset}"
+
                     st.caption(
                         "Parti da Forma grano, Granulometria e Umidità: Origine, Consistenza e Fondo possono restare vuoti se non servono."
                     )
@@ -6997,7 +7017,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                     "Scenario",
                                     width="small",
                                     default=f"Scenario {len(df_scenari_iniziali) + 1}",
-                                    help="Le nuove righe partono dal numero successivo; al salvataggio gli scenari vengono rinumerati in ordine.",
+                                    help="Le nuove righe vengono numerate automaticamente in ordine: Scenario 1, 2, 3, 4...",
                                 ),
                                 "Forma grano": st.column_config.MultiselectColumn(
                                     "Forma grano", options=snow_option_groups["Forma grano"], default=[], width="small",
