@@ -2787,27 +2787,27 @@ st.markdown(
     background: #ffffff;
     border: 1px solid #dce3e7;
     border-radius: 11px;
-    padding: 0.66rem 0.70rem 0.70rem 0.70rem;
+    padding: 0.58rem 0.66rem 0.62rem 0.66rem;
     box-shadow: 0 2px 8px rgba(31, 41, 51, 0.035);
 }
 
 .snow-scenario-title {
     color: #34444f;
-    font-size: 0.72rem;
-    font-weight: 750;
-    line-height: 1.2;
-    margin-bottom: 0.42rem;
+    font-size: 0.70rem;
+    font-weight: 700;
+    line-height: 1.18;
+    margin-bottom: 0.34rem;
     letter-spacing: 0;
     white-space: nowrap;
 }
 
 .snow-scenario-row {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: 6.35rem minmax(0, 1fr);
     align-items: center;
-    column-gap: 0.48rem;
-    row-gap: 0.20rem;
-    padding: 0.22rem 0;
+    column-gap: 0.34rem;
+    row-gap: 0.12rem;
+    padding: 0.16rem 0;
     border-top: 1px solid #edf1f3;
 }
 
@@ -2817,11 +2817,11 @@ st.markdown(
 }
 
 .snow-scenario-label {
-    color: #7d8b96;
-    font-size: 0.56rem;
-    font-weight: 700;
-    line-height: 1.15;
-    letter-spacing: 0.01em;
+    color: #87949e;
+    font-size: 0.53rem;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: 0;
     text-transform: uppercase;
     padding-top: 0;
     white-space: nowrap;
@@ -2833,32 +2833,40 @@ st.markdown(
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.20rem;
+    gap: 0.18rem;
     min-width: 0;
+}
+
+.snow-scenario-values .snow-detail-chip {
+    font-size: 0.61rem;
+    line-height: 1.12;
+    padding: 0.14rem 0.31rem;
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
 }
 
 .snow-scenario-or {
     align-self: center;
     position: relative;
     z-index: 1;
-    margin: -0.02rem 0;
-    padding: 0.22rem 0;
+    margin: 0;
+    padding: 0.18rem 0;
     text-align: center;
 }
 
 .snow-scenario-or span {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0.16rem 0.42rem;
-    border-radius: 999px;
-    border: 1px solid #d7e1e6;
-    background: #f7f9fa;
-    color: #7a8a95;
-    font-size: 0.53rem;
-    font-weight: 750;
-    letter-spacing: 0.035em;
+    display: inline;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #929da5;
+    font-size: 0.57rem;
+    font-weight: 500;
+    letter-spacing: 0;
     white-space: nowrap;
+    text-transform: lowercase;
 }
 
 .snow-detail-grid {
@@ -8405,7 +8413,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                         )
                                 for idx_html, scenario_html in enumerate(scenari_validi):
                                     if idx_html > 0:
-                                        scenari_html.append('<div class="snow-scenario-or"><span>OPPURE</span></div>')
+                                        scenari_html.append('<div class="snow-scenario-or"><span>oppure</span></div>')
                                     scenari_html.append(scenario_html)
                                 if scenari_html:
                                     st.markdown(
