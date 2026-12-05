@@ -6975,18 +6975,6 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     )
                     scenari_editor_key = f"snow_scenarios_{categoria}_{app_widget_suffix}"
 
-                    def _numera_nuovi_scenari():
-                        stato_editor = st.session_state.get(scenari_editor_key)
-                        if not isinstance(stato_editor, dict):
-                            return
-                        righe_aggiunte = stato_editor.get("added_rows", []) or []
-                        if not isinstance(righe_aggiunte, list):
-                            return
-                        numero_base = len(df_scenari_iniziali)
-                        for indice_aggiunto, riga_aggiunta in enumerate(righe_aggiunte, start=1):
-                            if isinstance(riga_aggiunta, dict):
-                                riga_aggiunta["Scenario"] = f"Scenario {numero_base + indice_aggiunto}"
-
                     st.caption(
                         "Parti da Forma grano, Granulometria e Umidità: Origine, Consistenza e Fondo possono restare vuoti se non servono."
                     )
@@ -6999,7 +6987,6 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                             row_height=54,
                             height=min(420, 92 + max(2, len(df_scenari_iniziali)) * 62),
                             key=scenari_editor_key,
-                            on_change=_numera_nuovi_scenari,
                             column_order=[
                                 "Scenario", "Forma grano", "Granulometria", "Umidità neve",
                                 "Caratteristiche", "Origine", "Consistenza", "Fondo sottostante",
@@ -7010,7 +6997,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                     "Scenario",
                                     width="small",
                                     default=f"Scenario {len(df_scenari_iniziali) + 1}",
-                                    help="Ogni riga è un'alternativa indipendente alle altre.",
+                                    help="Le nuove righe partono dal numero successivo; al salvataggio gli scenari vengono rinumerati in ordine.",
                                 ),
                                 "Forma grano": st.column_config.MultiselectColumn(
                                     "Forma grano", options=snow_option_groups["Forma grano"], default=[], width="small",
