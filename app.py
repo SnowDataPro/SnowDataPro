@@ -6366,13 +6366,13 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                 tutte_max_db = nuova_max_db
         else:
             if nuova_min_db or nuova_max_db:
-                condizioni_default.append("Neve nuova")
+                condizioni_default.append("Neve nuova/fine")
                 if nuova_min_db and nuova_max_db and nuova_min_db == nuova_max_db:
                     nuova_unica_db = nuova_min_db
                     nuova_min_db = ""
                     nuova_max_db = ""
             if trasf_min_db or trasf_max_db:
-                condizioni_default.append("Neve trasformata")
+                condizioni_default.append("Neve vecchia/trasformata")
                 if trasf_min_db and trasf_max_db and trasf_min_db == trasf_max_db:
                     trasf_unica_db = trasf_min_db
                     trasf_min_db = ""
@@ -6386,7 +6386,21 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                 tutte_min_db = generic_min_db
                 tutte_max_db = generic_max_db
 
-        if tenuta_condizioni_key not in st.session_state:
+        if tenuta_condizioni_key in st.session_state:
+            condizioni_stato = st.session_state.get(tenuta_condizioni_key) or []
+            mappa_condizioni_legacy = {
+                "Neve nuova": "Neve nuova/fine",
+                "Neve trasformata": "Neve vecchia/trasformata",
+            }
+            condizioni_stato = [mappa_condizioni_legacy.get(v, v) for v in condizioni_stato]
+            opzioni_condizioni_range = {
+                "Neve nuova/fine", "Neve vecchia/trasformata",
+                "Tutte le tipologie di neve", "Non specificato",
+            }
+            st.session_state[tenuta_condizioni_key] = [
+                v for v in condizioni_stato if v in opzioni_condizioni_range
+            ]
+        else:
             st.session_state[tenuta_condizioni_key] = condizioni_default
         if tenuta_temp_nuova_min_key not in st.session_state:
             st.session_state[tenuta_temp_nuova_min_key] = nuova_min_db
@@ -6961,6 +6975,18 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     )
                     scenari_editor_key = f"snow_scenarios_{categoria}_{app_widget_suffix}"
 
+                    def _numera_nuovi_scenari():
+                        stato_editor = st.session_state.get(scenari_editor_key)
+                        if not isinstance(stato_editor, dict):
+                            return
+                        righe_aggiunte = stato_editor.get("added_rows", []) or []
+                        if not isinstance(righe_aggiunte, list):
+                            return
+                        numero_base = len(df_scenari_iniziali)
+                        for indice_aggiunto, riga_aggiunta in enumerate(righe_aggiunte, start=1):
+                            if isinstance(riga_aggiunta, dict):
+                                riga_aggiunta["Scenario"] = f"Scenario {numero_base + indice_aggiunto}"
+
                     st.caption(
                         "Parti da Forma grano, Granulometria e Umidità: Origine, Consistenza e Fondo possono restare vuoti se non servono."
                     )
@@ -6973,6 +6999,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                             row_height=54,
                             height=min(420, 92 + max(2, len(df_scenari_iniziali)) * 62),
                             key=scenari_editor_key,
+                            on_change=_numera_nuovi_scenari,
                             column_order=[
                                 "Scenario", "Forma grano", "Granulometria", "Umidità neve",
                                 "Caratteristiche", "Origine", "Consistenza", "Fondo sottostante",
@@ -6982,7 +7009,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                 "Scenario": st.column_config.TextColumn(
                                     "Scenario",
                                     width="small",
-                                    default="Nuovo scenario",
+                                    default=f"Scenario {len(df_scenari_iniziali) + 1}",
                                     help="Ogni riga è un'alternativa indipendente alle altre.",
                                 ),
                                 "Forma grano": st.column_config.MultiselectColumn(
@@ -7009,6 +7036,14 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                 ),
                             },
                         )
+
+                    # Mantiene una numerazione leggibile anche per righe appena aggiunte.
+                    # Il nome dello scenario è solo descrittivo: il ranking usa l'ordine delle righe.
+                    if "Scenario" in scenari_editor.columns:
+                        scenari_editor = scenari_editor.copy()
+                        scenari_editor["Scenario"] = [
+                            f"Scenario {i}" for i in range(1, len(scenari_editor) + 1)
+                        ]
 
                     st.caption(
                         "＋ aggiunge un nuovo scenario alternativo. Per eliminare una riga usa il menu della tabella."
@@ -8493,6 +8528,25 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                             key=f"edit_product_{categoria}_{prodotto_id}",
                             use_container_width=True,
                         ):
+                            # Ricarica sempre dal database i valori salvati quando si apre una modifica,
+                            # evitando che campi vecchi rimasti in session_state (soprattutto i range
+                            # temperatura) sovrascrivano la scheda del prodotto.
+                            suffisso_edit = str(prodotto_id)
+                            prefissi_edit = (
+                                f"tipo_temperatura_ui_{categoria}_",
+                                "tenuta_nome_", "tenuta_marca_", "tenuta_tipo_",
+                                "tenuta_condizioni_range_",
+                                "tenuta_temp_nuova_min_", "tenuta_temp_nuova_max_", "tenuta_temp_nuova_unica_",
+                                "tenuta_temp_trasf_min_", "tenuta_temp_trasf_max_", "tenuta_temp_trasf_unica_",
+                                "tenuta_temp_tutte_min_", "tenuta_temp_tutte_max_", "tenuta_temp_tutte_unica_",
+                                f"snow_scenarios_{categoria}_",
+                            )
+                            for chiave_stato in list(st.session_state.keys()):
+                                testo_chiave = str(chiave_stato)
+                                if testo_chiave.endswith(suffisso_edit) and any(
+                                    testo_chiave.startswith(prefisso) for prefisso in prefissi_edit
+                                ):
+                                    st.session_state.pop(chiave_stato, None)
                             st.session_state[edit_state_key] = prodotto_id
                             # Chiude un'eventuale conferma eliminazione aperta
                             st.session_state.pop(
