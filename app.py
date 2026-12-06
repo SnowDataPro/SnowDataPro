@@ -6083,13 +6083,31 @@ def pagina_trova_prodotto_migliore():
                     centralita = max(0.0, 1.0 - abs(float(temperatura_usata) - centro) / ampiezza)
                 else:
                     centralita = 0.5
+
+                # Tenuta con aria >= 0 °C: una volta superato il requisito di
+                # ammissibilità (il range aria arriva almeno a 0 °C), NON viene
+                # applicata alcuna penalizzazione o bonus per la centralità della
+                # temperatura aria. Una 0…+3 °C e una 0…+10 °C sono quindi alla
+                # pari sul contributo T aria a +8 °C; a decidere restano neve,
+                # eventuale T neve e storico test/gare.
+                # La neutralizzazione si applica solo quando l'intervallo scelto
+                # è effettivamente riferito alla T aria: i range neve continuano
+                # ad essere valutati normalmente.
+                if (
+                    categoria == "tenuta"
+                    and float(temperatura_aria) >= 0.0
+                    and str(etichetta_intervallo or "").startswith("T aria")
+                ):
+                    centralita = 1.0
+
                 intervallo_testo = _testo_range(minimo, massimo, "°C")
                 tipo_intervallo_risultato = etichetta_intervallo
 
             # Compatibilità teorica: per la tenuta la classificazione neve deve
-            # poter spostare molto di più la scelta. La temperatura rimane un filtro
-            # duro (il prodotto è già escluso se fuori range); fra i prodotti rimasti
-            # contano 35 punti le condizioni neve e 15 la centralità nel range.
+            # poter spostare molto di più la scelta. Sotto 0 °C resta attiva la
+            # centralità del range aria; da 0 °C in su, per i range aria ammessi,
+            # il contributo temperatura è neutro e identico per tutti. La T neve
+            # continua invece ad essere valutata normalmente.
             if categoria == "tenuta":
                 score_teorico = 50.0 + 35.0 * compat_neve + 15.0 * centralita
             else:
