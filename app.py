@@ -5340,11 +5340,11 @@ def pagina_trova_prodotto_migliore():
     # TENUTA · importanza tecnica delle singole etichette
     # ------------------------------------------------------------
     # I pesi seguono la tabella definita dall'utente:
-    # bassa=1, media=2, alta=4, molto alta=7.
+    # molto bassa=0.5, bassa=1, media=2, alta=4, molto alta=7.
     # Il peso appartiene alla singola etichetta, non al reparto UI.
     TENUTA_PESI_NEVE = {
         "Origine": {
-            "Naturale": 4.0,
+            "Naturale": 7.0,
             "Artificiale": 7.0,
             "Mista": 2.0,
         },
@@ -5354,18 +5354,18 @@ def pagina_trova_prodotto_migliore():
             "Compatta": 2.0,
             "Sgranata": 4.0,
             "Ghiacciata": 7.0,
-            "Molle": 1.0,
+            "Molle": 0.5,
         },
         "Fondo sottostante": {
-            "Omogeneo / n.d.": 1.0,
-            "Omogeneo": 1.0,
+            "Omogeneo / n.d.": 0.5,
+            "Omogeneo": 0.5,
             "Compatto": 1.0,
             "Ghiacciato": 2.0,
         },
         "Umidità neve": {
-            "Asciutta": 7.0,
-            "Umida": 7.0,
-            "Bagnata": 7.0,
+            "Asciutta": 4.0,
+            "Umida": 4.0,
+            "Bagnata": 4.0,
         },
         "Forma grano": {
             "Nuova": 4.0,
@@ -5381,8 +5381,8 @@ def pagina_trova_prodotto_migliore():
         },
         "Caratteristiche": {
             "Sporca": 1.0,
-            "Salata": 1.0,
-            "Ventata": 1.0,
+            "Salata": 0.5,
+            "Ventata": 0.5,
             "Cadente": 7.0,
             "Pioggia": 2.0,
             "Lucida": 7.0,
@@ -5836,8 +5836,27 @@ def pagina_trova_prodotto_migliore():
 
             compatibili = []
             for nome_temp, valore_temp in temperature_candidate:
-                if min_eff <= valore_temp <= max_eff:
-                    distanza = abs(valore_temp - centro) if centro is not None else 0.0
+                match_esatto = min_eff <= valore_temp <= max_eff
+
+                # Regola temperature aria positive (tenuta): sopra/sullo 0 °C
+                # l'aria non deve diventare un filtro rigido. Se T aria >= 0 °C,
+                # resta candidato ogni prodotto il cui intervallo dichiarato
+                # contiene almeno una temperatura >= 0 °C (quindi max >= 0),
+                # anche quando il range non arriva fino alla T aria reale.
+                # Esempio: con T aria +7 °C, un prodotto -2…+5 °C resta valido;
+                # un prodotto -8…-1 °C resta invece escluso.
+                match_aria_positiva = (
+                    categoria == "tenuta"
+                    and nome_temp == "T aria"
+                    and float(temperatura_aria) >= 0.0
+                    and max_eff >= 0.0
+                )
+
+                if match_esatto or match_aria_positiva:
+                    if centro is not None:
+                        distanza = abs(valore_temp - centro)
+                    else:
+                        distanza = 0.0
                     compatibili.append((distanza, nome_temp, valore_temp))
             if not compatibili:
                 return None
