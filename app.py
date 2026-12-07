@@ -6208,6 +6208,21 @@ def pagina_trova_prodotto_migliore():
         )
     )
 
+    # Suggerimento tecnico per klister in condizioni fredde: quando l'utente
+    # seleziona esplicitamente Klister, con aria sotto 0 °C e neve <= -1 °C,
+    # ricorda di valutare anche una copertura con kick wax.
+    klister_selezionata = any(
+        str(tipo).strip().lower() == "klister"
+        for tipo in (tipi_prodotto_selezionati or [])
+    )
+    if (
+        categoria == "tenuta"
+        and klister_selezionata
+        and float(temperatura_aria) < 0.0
+        and float(temperatura_neve) <= -1.0
+    ):
+        st.info("Consigliato provare anche con copertura con kick wax")
+
     titolo_risultati = "### Prodotti consigliati"
     if tipi_prodotto_selezionati:
         titolo_risultati += " · " + " + ".join(tipi_prodotto_selezionati)
