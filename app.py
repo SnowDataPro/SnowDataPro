@@ -5836,7 +5836,15 @@ def pagina_trova_prodotto_migliore():
 
             compatibili = []
             for nome_temp, valore_temp in temperature_candidate:
-                match_esatto = min_eff <= valore_temp <= max_eff
+                # Tolleranza generale produttore: estendiamo di 2 °C entrambi i
+                # limiti del range SOLO per decidere se il prodotto resta candidato.
+                # Il punteggio di centralità continua a essere calcolato sul range
+                # originale, così un prodotto fuori range ma entro tolleranza resta
+                # utilizzabile senza diventare equivalente a uno perfettamente centrato.
+                tolleranza_c = 2.0
+                min_match = min_eff if math.isinf(min_eff) else min_eff - tolleranza_c
+                max_match = max_eff if math.isinf(max_eff) else max_eff + tolleranza_c
+                match_esatto = min_match <= valore_temp <= max_match
 
                 # Regola temperature aria positive (tenuta): sopra/sullo 0 °C
                 # l'aria non deve diventare un filtro rigido. Se T aria >= 0 °C,
@@ -5852,7 +5860,18 @@ def pagina_trova_prodotto_migliore():
                     and max_eff >= 0.0
                 )
 
-                if match_esatto or match_aria_positiva:
+                # Regola freddo estremo: quando la temperatura di riferimento
+                # scende a -7 °C o meno, non escludiamo rigidamente un prodotto
+                # solo perché la temperatura reale è più bassa del limite
+                # dichiarato. È sufficiente che il suo range entri nella fascia
+                # fredda (min <= -7 °C). Esempio: un -15…-5 °C resta candidato
+                # anche a -18/-20 °C, purché il profilo neve sia compatibile.
+                match_freddo_estremo = (
+                    valore_temp <= -7.0
+                    and min_eff <= -7.0
+                )
+
+                if match_esatto or match_aria_positiva or match_freddo_estremo:
                     if centro is not None:
                         distanza = abs(valore_temp - centro)
                     else:
@@ -5882,7 +5901,18 @@ def pagina_trova_prodotto_migliore():
                 for _, minimo, massimo, valore_temp in disponibili:
                     min_eff = float("-inf") if pd.isna(minimo) else float(minimo)
                     max_eff = float("inf") if pd.isna(massimo) else float(massimo)
-                    if not (min_eff <= valore_temp <= max_eff):
+                    # Anche per lo scorrimento vale la tolleranza generale ±2 °C.
+                    # Serve solo come finestra di ammissibilità; la centralità resta
+                    # riferita al range originale del produttore.
+                    tolleranza_c = 2.0
+                    min_match = min_eff if math.isinf(min_eff) else min_eff - tolleranza_c
+                    max_match = max_eff if math.isinf(max_eff) else max_eff + tolleranza_c
+                    match_esatto = min_match <= valore_temp <= max_match
+                    match_freddo_estremo = (
+                        valore_temp <= -7.0
+                        and min_eff <= -7.0
+                    )
+                    if not (match_esatto or match_freddo_estremo):
                         return None
                 # Manteniamo la firma della funzione usando il primo intervallo;
                 # centralita' e testo completo vengono ricalcolati subito dopo.
@@ -6068,9 +6098,15 @@ def pagina_trova_prodotto_migliore():
                         continue
                     intervalli_testo.append(f"{nome_temp} {_testo_range(mn, mx, '°C')}")
                     if not pd.isna(mn) and not pd.isna(mx):
-                        centro = (float(mn) + float(mx)) / 2.0
-                        ampiezza = max(1.0, abs(float(mx) - float(mn)))
-                        centralita_valori.append(max(0.0, 1.0 - abs(valore_temp - centro) / ampiezza))
+                        # In freddo estremo (<= -7 °C) il range resta un criterio
+                        # di ammissibilità, non una penalizzazione di centralità,
+                        # purché il prodotto entri nella fascia fredda (min <= -7).
+                        if valore_temp <= -7.0 and float(mn) <= -7.0:
+                            centralita_valori.append(1.0)
+                        else:
+                            centro = (float(mn) + float(mx)) / 2.0
+                            ampiezza = max(1.0, abs(float(mx) - float(mn)))
+                            centralita_valori.append(max(0.0, 1.0 - abs(valore_temp - centro) / ampiezza))
                     else:
                         centralita_valori.append(0.5)
                 centralita = sum(centralita_valori) / len(centralita_valori) if centralita_valori else 0.5
@@ -6100,14 +6136,27 @@ def pagina_trova_prodotto_migliore():
                 ):
                     centralita = 1.0
 
+                # Regola speculare per il freddo estremo: a -7 °C o meno,
+                # se il range del prodotto entra nella fascia fredda (limite
+                # inferiore <= -7 °C), non applichiamo penalizzazioni di
+                # centralità. A decidere restano soprattutto neve e storico.
+                if (
+                    float(temperatura_usata) <= -7.0
+                    and not pd.isna(minimo)
+                    and float(minimo) <= -7.0
+                ):
+                    centralita = 1.0
+
                 intervallo_testo = _testo_range(minimo, massimo, "°C")
                 tipo_intervallo_risultato = etichetta_intervallo
 
             # Compatibilità teorica: per la tenuta la classificazione neve deve
             # poter spostare molto di più la scelta. Sotto 0 °C resta attiva la
             # centralità del range aria; da 0 °C in su, per i range aria ammessi,
-            # il contributo temperatura è neutro e identico per tutti. La T neve
-            # continua invece ad essere valutata normalmente.
+            # il contributo temperatura è neutro e identico per tutti. Anche nel
+            # freddo estremo (<= -7 °C), per i range che entrano nella fascia fredda,
+            # la temperatura non penalizza la centralità: neve e storico restano
+            # i principali discriminanti.
             if categoria == "tenuta":
                 score_teorico = 50.0 + 35.0 * compat_neve + 15.0 * centralita
             else:
