@@ -5324,17 +5324,41 @@ def pagina_trova_prodotto_migliore():
             prodotti["tipo"].fillna("").astype(str).str.strip().str.lower().isin(tipi_richiesti)
         ].reset_index(drop=True)
 
+    # Cache locale di parsing: durante una singola ricerca le stesse etichette
+    # neve vengono lette molte volte (catalogo, scenari, test e gare). Evitiamo
+    # split/normalizzazioni ripetute senza cambiare in alcun modo il risultato.
+    _lista_valori_cache = {}
+
     def _lista_valori(valore, nome_gruppo=None):
+        chiave_cache = (str(valore or ""), nome_gruppo or "")
+        cached = _lista_valori_cache.get(chiave_cache)
+        if cached is not None:
+            return cached
+
         valori = [
             voce.strip()
-            for voce in str(valore or "").split(",")
+            for voce in chiave_cache[0].split(",")
             if voce.strip()
         ]
         if nome_gruppo == "Forma grano":
             valori = _normalizza_forma_grano_valori(valori)
         elif nome_gruppo == "Umidità neve":
             valori = _normalizza_umidita_neve_valori(valori)
-        return set(valori)
+
+        risultato = frozenset(valori)
+        _lista_valori_cache[chiave_cache] = risultato
+        return risultato
+
+    # Precalcolo delle selezioni correnti. Questi valori restano immutati per
+    # tutta la ricerca e prima venivano ricostruiti centinaia di volte.
+    selezioni_set = {
+        nome: frozenset(str(v).strip() for v in (valori or []) if str(v).strip())
+        for nome, valori in selezioni.items()
+    }
+    parametri_compilati = [nome for nome, valori in selezioni_set.items() if valori]
+    selezioni_items_compilate = [
+        (nome, selezioni_set[nome]) for nome in parametri_compilati
+    ]
 
     # ------------------------------------------------------------
     # TENUTA · importanza tecnica delle singole etichette
@@ -5417,6 +5441,15 @@ def pagina_trova_prodotto_migliore():
             return "Omogeneo"
         return valore
 
+    _richieste_contrasto_normalizzate = {
+        nome_gruppo: frozenset(
+            _normalizza_valore_contrasto(nome_gruppo, v)
+            for v in selezioni_set.get(nome_gruppo, frozenset())
+            if str(v or "").strip()
+        )
+        for nome_gruppo in snow_field_map
+    }
+
     def _malus_contrasti_scenario_tenuta(record):
         """Restituisce il malus 0..1 dei contrasti espliciti del singolo scenario.
 
@@ -5429,11 +5462,7 @@ def pagina_trova_prodotto_migliore():
         dettagli = []
 
         for nome_gruppo, lato_a, lato_b, penalita in TENUTA_CONTRASTI_NEVE:
-            richieste = {
-                _normalizza_valore_contrasto(nome_gruppo, v)
-                for v in (selezioni.get(nome_gruppo) or [])
-                if str(v or "").strip()
-            }
+            richieste = _richieste_contrasto_normalizzate.get(nome_gruppo, frozenset())
             if not richieste:
                 continue
 
@@ -5572,10 +5601,7 @@ def pagina_trova_prodotto_migliore():
         gruppi_match = []
         dettagli_pesi = []
 
-        for nome_gruppo, richieste_raw in selezioni.items():
-            richieste = list(richieste_raw or [])
-            if not richieste:
-                continue
+        for nome_gruppo, richieste in selezioni_items_compilate:
             campo_db = snow_field_map[nome_gruppo]
             prodotto_vals = _lista_valori(record.get(campo_db), nome_gruppo)
 
@@ -5657,8 +5683,7 @@ def pagina_trova_prodotto_migliore():
 
         # Scorrimento invariato: compatibilità media per gruppi come prima.
         quote = []
-        for nome_gruppo in parametri_compilati:
-            richiesti = set(selezioni.get(nome_gruppo) or [])
+        for nome_gruppo, richiesti in selezioni_items_compilate:
             storico = _lista_valori(record.get(snow_field_map[nome_gruppo]), nome_gruppo)
             if not storico:
                 # Campo storico assente: informazione incompleta, non incompatibilità.
@@ -5671,14 +5696,40 @@ def pagina_trova_prodotto_migliore():
             quote.append(quota)
         return sum(quote) / len(quote) if quote else 1.0
 
+    # Test e gare della stessa sessione condividono le stesse condizioni.
+    # Memoizziamo la similarità per evitare di ricalcolarla per ogni prodotto
+    # presente nello stesso evento. Il ranking resta matematicamente identico.
+    _similarita_evento_cache = {}
+
+    def _chiave_condizioni_storiche(record):
+        return (
+            _float_or_none(record.get("temperatura_aria")),
+            _float_or_none(record.get("temperatura_neve")),
+            str(record.get("snow_origine") or ""),
+            str(record.get("snow_consistenza") or ""),
+            str(record.get("snow_fondo") or ""),
+            str(record.get("snow_umidita") or ""),
+            str(record.get("snow_forma_grano") or ""),
+            str(record.get("snow_granulometria") or ""),
+            str(record.get("snow_caratteristiche") or ""),
+        )
+
     def _similarita_evento(record):
+        chiave = _chiave_condizioni_storiche(record)
+        if chiave in _similarita_evento_cache:
+            return _similarita_evento_cache[chiave]
+
         temp_sim = _similarita_temperatura(record)
         if not parametri_compilati:
-            return temp_sim
-        neve_sim = _similarita_neve_storico(record)
-        # La temperatura resta il discriminante principale; la neve rende
-        # specifico il confronto quando l'utente la compila.
-        return max(0.0, min(1.0, 0.58 * temp_sim + 0.42 * neve_sim))
+            risultato = temp_sim
+        else:
+            neve_sim = _similarita_neve_storico(record)
+            # La temperatura resta il discriminante principale; la neve rende
+            # specifico il confronto quando l'utente la compila.
+            risultato = max(0.0, min(1.0, 0.58 * temp_sim + 0.42 * neve_sim))
+
+        _similarita_evento_cache[chiave] = risultato
+        return risultato
 
     # Carichiamo lo storico una sola volta per renderlo veloce anche con un
     # catalogo ampio. Ogni evento viene indicizzato per ID prodotto.
@@ -6083,7 +6134,6 @@ def pagina_trova_prodotto_migliore():
         return _match_intervallo(riga.get("temp_min"), riga.get("temp_max"))
 
     risultati = []
-    parametri_compilati = [nome for nome, valori in selezioni.items() if valori]
 
     scenari_catalogo = leggi_df(
         """
@@ -6108,7 +6158,7 @@ def pagina_trova_prodotto_migliore():
                 continue
 
             prodotto_id_corrente = int(riga.get("id"))
-            scenari_riga = list(scenari_per_prodotto.get(prodotto_id_corrente, []))
+            scenari_riga = scenari_per_prodotto.get(prodotto_id_corrente)
 
             # Prodotti legacy: l'attuale classificazione diventa automaticamente Scenario 1.
             if not scenari_riga:
@@ -6150,7 +6200,7 @@ def pagina_trova_prodotto_migliore():
                     score_scenario = 0.0
                     dettagli_scenario = []
                     for nome_gruppo in parametri_compilati:
-                        richiesti = set(selezioni[nome_gruppo])
+                        richiesti = selezioni_set[nome_gruppo]
                         campo_db = snow_field_map[nome_gruppo]
                         prodotto_vals = _lista_valori(scenario.get(campo_db), nome_gruppo)
 
