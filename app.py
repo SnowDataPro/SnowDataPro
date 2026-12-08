@@ -5392,6 +5392,72 @@ def pagina_trova_prodotto_migliore():
         },
     }
 
+    # Contrasti neve forti: malus applicati SOLO all'interno del singolo
+    # scenario neve. Gli scenari alternativi di uno stesso prodotto restano
+    # completamente indipendenti: dopo il calcolo viene scelto lo scenario
+    # con il punteggio migliore (logica OR).
+    #
+    # Il malus scatta solo quando lo scenario dichiara esplicitamente
+    # l'opposto della condizione corrente SENZA includere anche la condizione
+    # corrente. In questo modo uno scenario ampio (es. Nuova + Trasformata)
+    # non viene penalizzato se comprende correttamente la neve della giornata.
+    TENUTA_CONTRASTI_NEVE = [
+        ("Caratteristiche", "Cadente", "Vecchia", 0.12),
+        ("Forma grano", "Nuova", "Trasformata", 0.08),
+        ("Consistenza", "Soffice", "Ghiacciata", 0.12),
+        ("Umidità neve", "Asciutta", "Bagnata", 0.12),
+        ("Granulometria", "Fine", "Grossa", 0.06),
+        ("Fondo sottostante", "Omogeneo", "Ghiacciato", 0.08),
+    ]
+    TENUTA_MALUS_CONTRASTI_MAX = 0.22
+
+    def _normalizza_valore_contrasto(nome_gruppo, valore):
+        valore = str(valore or "").strip()
+        if nome_gruppo == "Fondo sottostante" and valore == "Omogeneo / n.d.":
+            return "Omogeneo"
+        return valore
+
+    def _malus_contrasti_scenario_tenuta(record):
+        """Restituisce il malus 0..1 dei contrasti espliciti del singolo scenario.
+
+        Nessun dato di uno scenario alternativo entra in questo calcolo.
+        Se lo scenario contiene anche la caratteristica richiesta, il contrasto
+        non viene applicato: il profilo dichiara esplicitamente compatibilità
+        con la condizione della giornata.
+        """
+        malus = 0.0
+        dettagli = []
+
+        for nome_gruppo, lato_a, lato_b, penalita in TENUTA_CONTRASTI_NEVE:
+            richieste = {
+                _normalizza_valore_contrasto(nome_gruppo, v)
+                for v in (selezioni.get(nome_gruppo) or [])
+                if str(v or "").strip()
+            }
+            if not richieste:
+                continue
+
+            campo_db = snow_field_map[nome_gruppo]
+            valori_scenario = {
+                _normalizza_valore_contrasto(nome_gruppo, v)
+                for v in _lista_valori(record.get(campo_db), nome_gruppo)
+                if str(v or "").strip()
+            }
+            if not valori_scenario or "Tutte" in valori_scenario:
+                continue
+
+            # A richiesto, B dichiarato e A assente nello scenario.
+            if lato_a in richieste and lato_b in valori_scenario and lato_a not in valori_scenario:
+                malus += float(penalita)
+                dettagli.append((nome_gruppo, lato_a, lato_b, float(penalita)))
+
+            # B richiesto, A dichiarato e B assente nello scenario.
+            if lato_b in richieste and lato_a in valori_scenario and lato_b not in valori_scenario:
+                malus += float(penalita)
+                dettagli.append((nome_gruppo, lato_b, lato_a, float(penalita)))
+
+        return min(TENUTA_MALUS_CONTRASTI_MAX, malus), dettagli
+
     def _peso_etichetta_tenuta(nome_gruppo, etichetta):
         return float(TENUTA_PESI_NEVE.get(nome_gruppo, {}).get(str(etichetta), 2.0))
 
@@ -5526,7 +5592,17 @@ def pagina_trova_prodotto_migliore():
 
         if peso_totale <= 0:
             return 1.0, [], []
-        return max(0.0, min(1.0, punti / peso_totale)), gruppi_match, dettagli_pesi
+
+        compat_base = max(0.0, min(1.0, punti / peso_totale))
+        malus_contrasti, dettagli_contrasti = _malus_contrasti_scenario_tenuta(record)
+        compat_finale = max(0.0, compat_base - malus_contrasti)
+
+        # Manteniamo i dettagli dei contrasti nello stesso contenitore diagnostico
+        # senza cambiare la firma della funzione usata dal resto dell'app.
+        for gruppo, richiesta, opposta, penalita in dettagli_contrasti:
+            dettagli_pesi.append((f"Contrasto · {gruppo}", f"{richiesta} vs {opposta}", penalita, 0.0))
+
+        return compat_finale, gruppi_match, dettagli_pesi
 
 
     # ------------------------------------------------------------
