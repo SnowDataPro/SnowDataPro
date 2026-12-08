@@ -5860,15 +5860,35 @@ def pagina_trova_prodotto_migliore():
                     and max_eff >= 0.0
                 )
 
-                # Regola freddo estremo: quando la temperatura di riferimento
-                # scende a -7 °C o meno, non escludiamo rigidamente un prodotto
-                # solo perché la temperatura reale è più bassa del limite
-                # dichiarato. È sufficiente che il suo range entri nella fascia
-                # fredda (min <= -7 °C). Esempio: un -15…-5 °C resta candidato
-                # anche a -18/-20 °C, purché il profilo neve sia compatibile.
+                # Nuova logica Kick wax sul freddo.
+                #
+                # 1) Freddo normale (-15 °C < T < 0 °C): il range resta selettivo.
+                #    Sul lato caldo NON usiamo la tolleranza +2 °C per far entrare
+                #    una sciolina molto più fredda. Inoltre, se T coincide esattamente
+                #    con il limite caldo del prodotto (es. T=-10 e prodotto -30…-10),
+                #    il prodotto viene escluso: è una corrispondenza troppo "al pelo".
+                #    Sul lato freddo resta invece valida la tolleranza di 2 °C.
+                #
+                # 2) Freddo estremo (T <= -15 °C): allarghiamo volutamente la ricerca
+                #    verso scioline un po' più calde. Un prodotto resta candidato se
+                #    il suo limite freddo arriva almeno a -10 °C (es. -15…-7, -12…-6,
+                #    -30…-10), anche se la T reale è più bassa del range dichiarato.
+                is_kick_wax = (
+                    categoria == "tenuta"
+                    and str(riga.get("tipo") or "").strip().lower() == "kick wax"
+                )
+
+                if is_kick_wax and -15.0 < valore_temp < 0.0:
+                    # Ricostruisce il match normale con tolleranza asimmetrica:
+                    # +2 °C sul lato freddo, nessuna tolleranza sul lato caldo.
+                    min_match_kick = min_eff if math.isinf(min_eff) else min_eff - tolleranza_c
+                    max_match_kick = max_eff
+                    match_esatto = min_match_kick <= valore_temp < max_match_kick
+
                 match_freddo_estremo = (
-                    valore_temp <= -7.0
-                    and min_eff <= -7.0
+                    is_kick_wax
+                    and valore_temp <= -15.0
+                    and min_eff <= -10.0
                 )
 
                 if match_esatto or match_aria_positiva or match_freddo_estremo:
@@ -6136,27 +6156,34 @@ def pagina_trova_prodotto_migliore():
                 ):
                     centralita = 1.0
 
-                # Regola speculare per il freddo estremo: a -7 °C o meno,
-                # se il range del prodotto entra nella fascia fredda (limite
-                # inferiore <= -7 °C), non applichiamo penalizzazioni di
-                # centralità. A decidere restano soprattutto neve e storico.
-                if (
-                    float(temperatura_usata) <= -7.0
-                    and not pd.isna(minimo)
-                    and float(minimo) <= -7.0
-                ):
-                    centralita = 1.0
+                # Kick wax: centralità termica asimmetrica nel freddo estremo.
+                # - sopra -15 °C: centralità piena (comportamento normale);
+                # - da -15 a -18 °C: il contributo della centralità vale il 40%;
+                # - sotto -18 °C: vale solo il 15%.
+                #
+                # In questo modo una sciolina più fredda e perfettamente centrata
+                # mantiene un piccolo vantaggio, ma non domina automaticamente su
+                # una sciolina leggermente più calda che ha un profilo neve molto
+                # più adatto o uno storico migliore.
+                is_kick_wax = (
+                    categoria == "tenuta"
+                    and str(riga.get("tipo") or "").strip().lower() == "kick wax"
+                )
+                if is_kick_wax and float(temperatura_usata) <= -15.0:
+                    if float(temperatura_usata) >= -18.0:
+                        centralita *= 0.40
+                    else:
+                        centralita *= 0.15
 
                 intervallo_testo = _testo_range(minimo, massimo, "°C")
                 tipo_intervallo_risultato = etichetta_intervallo
 
             # Compatibilità teorica: per la tenuta la classificazione neve deve
-            # poter spostare molto di più la scelta. Sotto 0 °C resta attiva la
-            # centralità del range aria; da 0 °C in su, per i range aria ammessi,
-            # il contributo temperatura è neutro e identico per tutti. Anche nel
-            # freddo estremo (<= -7 °C), per i range che entrano nella fascia fredda,
-            # la temperatura non penalizza la centralità: neve e storico restano
-            # i principali discriminanti.
+            # poter spostare molto di più la scelta. Da 0 °C in su, per i range aria
+            # ammessi, il contributo temperatura è neutro e identico per tutti.
+            # Per le Kick wax sotto -15 °C la centralità non scompare, ma pesa molto
+            # meno (40% tra -15/-18 °C, 15% sotto -18 °C), così neve e storico
+            # diventano i principali discriminanti nel freddo estremo.
             if categoria == "tenuta":
                 score_teorico = 50.0 + 35.0 * compat_neve + 15.0 * centralita
             else:
