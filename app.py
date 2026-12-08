@@ -8156,305 +8156,50 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
         st.info("Nessuna riga ancora inserita in questo catalogo." if categoria_rigatura else "Nessun prodotto ancora inserito in questo catalogo.")
         return
 
-    with st.container(key=f"catalog_filter_panel_{categoria}"):
-        # -----------------------------------------------------
-        # Intestazione filtri + reset
-        # -----------------------------------------------------
-        h1, h2 = st.columns([4.2, 1], vertical_alignment="center")
-        with h1:
-            filtro_sottotitolo = (
-                "Affina rapidamente le righe visualizzate."
-                if categoria_rigatura
-                else "Affina rapidamente i prodotti visualizzati."
-            )
-            st.markdown(
-                '<div class="catalog-filter-title">Filtri catalogo</div>'
-                f'<div class="catalog-filter-subtitle">{filtro_sottotitolo}</div>',
-                unsafe_allow_html=True,
-            )
+    # -----------------------------------------------------
+    # Filtri catalogo essenziali
+    # Nei cataloghi manteniamo solo ricerca, marca e categoria/disegno.
+    # I filtri avanzati su temperatura e neve restano esclusivamente
+    # nella pagina "Trova prodotto migliore".
+    # -----------------------------------------------------
+    f1, f2, f3 = st.columns([2.05, 1.05, 1.05])
 
-        with h2:
-            if st.button(
-                "↺ Azzera filtri",
-                key=f"filter_reset_{categoria}",
-                use_container_width=True,
-            ):
-                chiavi_filtri = [
-                    f"cerca_catalogo_{categoria}",
-                    f"filtro_marca_{categoria}",
-                    f"filtro_tipo_{categoria}",
-                    f"usa_temp_aria_{categoria}",
-                    f"temp_aria_range_catalogo_{categoria}",
-                    f"usa_temp_neve_{categoria}",
-                    f"temp_neve_range_catalogo_{categoria}",
-                    f"usa_temp_produttore_{categoria}",
-                    f"temp_produttore_range_catalogo_{categoria}",
-                    f"usa_temp_nuova_{categoria}",
-                    f"temp_nuova_range_catalogo_{categoria}",
-                    f"usa_temp_trasformata_{categoria}",
-                    f"temp_trasformata_range_catalogo_{categoria}",
-                    f"filtro_neve_{categoria}",
-                ]
-                for chiave in chiavi_filtri:
-                    st.session_state.pop(chiave, None)
-                st.rerun()
-
-        st.markdown(
-            '<div style="height:0.45rem;"></div>',
-            unsafe_allow_html=True,
+    with f1:
+        cerca = st.text_input(
+            "Cerca",
+            key=f"cerca_catalogo_{categoria}",
+            placeholder="Nome, marca o descrizione...",
         )
 
-        # -----------------------------------------------------
-        # Ricerca / marca / categoria
-        # -----------------------------------------------------
-        f1, f2, f3 = st.columns([2.05, 1.05, 1.05])
-        with f1:
-            cerca = st.text_input(
-                "Cerca",
-                key=f"cerca_catalogo_{categoria}",
-                placeholder="Nome, marca o descrizione...",
-            )
+    with f2:
+        marche = ["Tutte"] + sorted(
+            [
+                x
+                for x in df["marca"].dropna().astype(str).unique()
+                if x.strip()
+            ],
+            key=str.lower,
+        )
+        filtro_marca = st.selectbox(
+            "Marca",
+            marche,
+            key=f"filtro_marca_{categoria}",
+        )
 
-        with f2:
-            marche = ["Tutte"] + sorted(
-                [
-                    x
-                    for x in df["marca"].dropna().astype(str).unique()
-                    if x.strip()
-                ],
-                key=str.lower,
-            )
-            filtro_marca = st.selectbox(
-                "Marca",
-                marche,
-                key=f"filtro_marca_{categoria}",
-            )
-
-        with f3:
-            tipi_presenti = ["Tutti"] + sorted(
-                [
-                    x
-                    for x in df["tipo"].dropna().astype(str).unique()
-                    if x.strip()
-                ],
-                key=str.lower,
-            )
-            filtro_tipo = st.selectbox(
-                label_filtro_tipo,
-                tipi_presenti,
-                key=f"filtro_tipo_{categoria}",
-            )
-
-        filtro_temp_aria_attivo = False
-        filtro_temp_aria_range = None
-        filtro_temp_neve_attivo = False
-        filtro_temp_neve_range = None
-        filtro_temp_produttore_attivo = False
-        filtro_temp_produttore_range = None
-        filtro_temp_nuova_attivo = False
-        filtro_temp_nuova_range = None
-        filtro_temp_trasformata_attivo = False
-        filtro_temp_trasformata_range = None
-        filtro_temp_neve_tipo = "Neve nuova"
-        filtro_neve = []
-
-        # -----------------------------------------------------
-        # Condizioni di utilizzo
-        # -----------------------------------------------------
-        if usa_condizioni:
-            tipo_temp_norm = (
-                df["tipo_temperatura"]
-                .fillna("")
-                .astype(str)
-                .str.strip()
-                .str.lower()
-            )
-
-            def _limiti_temperatura_per_riferimento(riferimento):
-                mask = tipo_temp_norm == riferimento.lower()
-                temp_min_ref = pd.to_numeric(
-                    df.loc[mask, "temp_min"], errors="coerce"
-                )
-                temp_max_ref = pd.to_numeric(
-                    df.loc[mask, "temp_max"], errors="coerce"
-                )
-                valori = pd.concat([temp_min_ref, temp_max_ref]).dropna()
-
-                if not valori.empty:
-                    minimo = math.floor(float(valori.min()) * 2) / 2
-                    massimo = math.ceil(float(valori.max()) * 2) / 2
-                else:
-                    minimo, massimo = -25.0, 20.0
-
-                if minimo == massimo:
-                    minimo -= 0.5
-                    massimo += 0.5
-
-                return float(minimo), float(massimo)
-
-            def _limiti_temperatura_colonne(col_min, col_max):
-                min_vals = pd.to_numeric(df[col_min], errors="coerce")
-                max_vals = pd.to_numeric(df[col_max], errors="coerce")
-                valori = pd.concat([min_vals, max_vals]).dropna()
-                if not valori.empty:
-                    minimo = math.floor(float(valori.min()) * 2) / 2
-                    massimo = math.ceil(float(valori.max()) * 2) / 2
-                else:
-                    minimo, massimo = -25.0, 20.0
-                if minimo == massimo:
-                    minimo -= 0.5
-                    massimo += 0.5
-                return float(minimo), float(massimo)
-
-            neve_presenti = set()
-            for valore in df["tipo_neve"].fillna("").astype(str):
-                for voce in valore.split(","):
-                    voce = voce.strip()
-                    voce = _normalizza_forma_grano_voce(voce)
-                    if voce and voce != "Tutte":
-                        neve_presenti.add(voce)
-
-            st.markdown(
-                '<div style="height:0.28rem;"></div>',
-                unsafe_allow_html=True,
-            )
-
-            st.markdown(
-                '<div class="catalog-filter-section-title">'
-                'Temperature di utilizzo'
-                '</div>',
-                unsafe_allow_html=True,
-            )
-
-            if categoria_tenuta:
-                aria_min, aria_max = _limiti_temperatura_per_riferimento("aria")
-                neve_min, neve_max = _limiti_temperatura_per_riferimento("neve")
-
-                c_aria_f, c_neve_f = st.columns(2)
-
-                with c_aria_f:
-                    with st.container(key=f"filter_temp_aria_group_{categoria}"):
-                        st.markdown(
-                            '<div class="catalog-temperature-card-title">'
-                            'Temperatura aria'
-                            '</div>'
-                            '<div class="catalog-temperature-card-subtitle">'
-                            'Filtra i prodotti con intervallo riferito all’aria. Se il riferimento generale non è specificato, il prodotto viene comunque mostrato.'
-                            '</div>',
-                            unsafe_allow_html=True,
-                        )
-                        filtro_temp_aria_attivo = st.toggle(
-                            "Attiva filtro aria",
-                            key=f"usa_temp_aria_{categoria}",
-                        )
-                        filtro_temp_aria_range = st.slider(
-                            "Intervallo aria (°C)",
-                            min_value=aria_min,
-                            max_value=aria_max,
-                            value=(aria_min, aria_max),
-                            step=0.5,
-                            format="%.1f °C",
-                            disabled=not filtro_temp_aria_attivo,
-                            key=f"temp_aria_range_catalogo_{categoria}",
-                        )
-
-                with c_neve_f:
-                    with st.container(key=f"filter_temp_neve_group_{categoria}"):
-                        st.markdown(
-                            '<div class="catalog-temperature-card-title">'
-                            'Temperatura neve'
-                            '</div>'
-                            '<div class="catalog-temperature-card-subtitle">'
-                            'Scegli neve nuova o trasformata. I prodotti validi per entrambe o non specificati per il tipo di neve vengono comunque mostrati.'
-                            '</div>',
-                            unsafe_allow_html=True,
-                        )
-                        filtro_temp_neve_attivo = st.toggle(
-                            "Attiva filtro neve",
-                            key=f"usa_temp_neve_{categoria}",
-                        )
-                        filtro_temp_neve_tipo = st.radio(
-                            "Tipo neve",
-                            ["Neve nuova", "Neve trasformata"],
-                            horizontal=True,
-                            disabled=not filtro_temp_neve_attivo,
-                            key=f"temp_neve_tipo_catalogo_{categoria}",
-                        )
-                        filtro_temp_neve_range = st.slider(
-                            "Intervallo neve (°C)",
-                            min_value=neve_min,
-                            max_value=neve_max,
-                            value=(neve_min, neve_max),
-                            step=0.5,
-                            format="%.1f °C",
-                            disabled=not filtro_temp_neve_attivo,
-                            key=f"temp_neve_range_catalogo_{categoria}",
-                        )
-            else:
-                aria_min, aria_max = _limiti_temperatura_colonne("temp_aria_min", "temp_aria_max")
-                neve_min, neve_max = _limiti_temperatura_colonne("temp_neve_min", "temp_neve_max")
-
-                c_aria, c_neve_temp = st.columns(2)
-
-                with c_aria:
-                    with st.container(key=f"filter_temp_aria_group_{categoria}"):
-                        st.markdown(
-                            '<div class="catalog-temperature-card-title">Temperatura aria</div>'
-                            '<div class="catalog-temperature-card-subtitle">Filtra usando il range aria dichiarato dal produttore.</div>',
-                            unsafe_allow_html=True,
-                        )
-                        filtro_temp_aria_attivo = st.toggle(
-                            "Attiva filtro aria",
-                            key=f"usa_temp_aria_{categoria}",
-                        )
-                        filtro_temp_aria_range = st.slider(
-                            "Intervallo aria (°C)",
-                            min_value=aria_min, max_value=aria_max, value=(aria_min, aria_max),
-                            step=0.5, format="%.1f °C", disabled=not filtro_temp_aria_attivo,
-                            key=f"temp_aria_range_catalogo_{categoria}",
-                        )
-
-                with c_neve_temp:
-                    with st.container(key=f"filter_temp_neve_group_{categoria}"):
-                        st.markdown(
-                            '<div class="catalog-temperature-card-title">Temperatura neve</div>'
-                            '<div class="catalog-temperature-card-subtitle">Filtra usando il range neve dichiarato dal produttore.</div>',
-                            unsafe_allow_html=True,
-                        )
-                        filtro_temp_neve_attivo = st.toggle(
-                            "Attiva filtro neve",
-                            key=f"usa_temp_neve_{categoria}",
-                        )
-                        filtro_temp_neve_range = st.slider(
-                            "Intervallo neve (°C)",
-                            min_value=neve_min, max_value=neve_max, value=(neve_min, neve_max),
-                            step=0.5, format="%.1f °C", disabled=not filtro_temp_neve_attivo,
-                            key=f"temp_neve_range_catalogo_{categoria}",
-                        )
-
-            st.markdown(
-                '<div style="height:0.35rem;"></div>',
-                unsafe_allow_html=True,
-            )
-
-            with st.container(key=f"filter_snow_group_{categoria}"):
-                st.markdown(
-                    '<div class="catalog-filter-section-title">'
-                    'Classificazione neve'
-                    '</div>',
-                    unsafe_allow_html=True,
-                )
-
-                filtro_neve = st.multiselect(
-                    "Seleziona una o più caratteristiche",
-                    sorted(neve_presenti, key=str.lower),
-                    placeholder="Tutte le caratteristiche",
-                    key=f"filtro_neve_{categoria}",
-                    help=(
-                        "Con più caratteristiche selezionate vengono mostrati "
-                        "i prodotti compatibili con almeno una di esse."
-                    ),
-                )
+    with f3:
+        tipi_presenti = ["Tutti"] + sorted(
+            [
+                x
+                for x in df["tipo"].dropna().astype(str).unique()
+                if x.strip()
+            ],
+            key=str.lower,
+        )
+        filtro_tipo = st.selectbox(
+            label_filtro_tipo,
+            tipi_presenti,
+            key=f"filtro_tipo_{categoria}",
+        )
 
 
     filtrato = df.copy()
@@ -8480,119 +8225,6 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
     if filtro_tipo != "Tutti":
         filtrato = filtrato[filtrato["tipo"] == filtro_tipo]
 
-    if usa_condizioni:
-        if categoria_tenuta and (filtro_temp_aria_attivo or filtro_temp_neve_attivo):
-            temp_min_prod = pd.to_numeric(filtrato["temp_min"], errors="coerce")
-            temp_max_prod = pd.to_numeric(filtrato["temp_max"], errors="coerce")
-            temp_nuova_min_prod = pd.to_numeric(
-                filtrato["temp_nuova_min"], errors="coerce"
-            )
-            temp_nuova_max_prod = pd.to_numeric(
-                filtrato["temp_nuova_max"], errors="coerce"
-            )
-            temp_trasf_min_prod = pd.to_numeric(
-                filtrato["temp_trasformata_min"], errors="coerce"
-            )
-            temp_trasf_max_prod = pd.to_numeric(
-                filtrato["temp_trasformata_max"], errors="coerce"
-            )
-            tipo_temp_prod = (
-                filtrato["tipo_temperatura"]
-                .fillna("")
-                .astype(str)
-                .str.strip()
-                .str.lower()
-            )
-
-            mask_temp_base = temp_min_prod.notna() | temp_max_prod.notna()
-            base_min_eff = temp_min_prod.fillna(float("-inf"))
-            base_max_eff = temp_max_prod.fillna(float("inf"))
-            mask_generico = tipo_temp_prod.isin(["non specificato", "range produttore", ""])
-            maschera_temperatura = pd.Series(False, index=filtrato.index)
-
-            if filtro_temp_aria_attivo and filtro_temp_aria_range is not None:
-                aria_sel_min, aria_sel_max = filtro_temp_aria_range
-                mask_aria = (
-                    ((tipo_temp_prod == "aria") | mask_generico)
-                    & mask_temp_base
-                    & (base_min_eff <= float(aria_sel_max))
-                    & (base_max_eff >= float(aria_sel_min))
-                )
-                maschera_temperatura = maschera_temperatura | mask_aria
-
-            if filtro_temp_neve_attivo and filtro_temp_neve_range is not None:
-                neve_sel_min, neve_sel_max = filtro_temp_neve_range
-                if str(filtro_temp_neve_tipo or "").strip().lower() == "neve trasformata":
-                    spec_min = temp_trasf_min_prod
-                    spec_max = temp_trasf_max_prod
-                else:
-                    spec_min = temp_nuova_min_prod
-                    spec_max = temp_nuova_max_prod
-
-                spec_min_eff = spec_min.fillna(float("-inf"))
-                spec_max_eff = spec_max.fillna(float("inf"))
-                mask_snow_specifica = (
-                    (tipo_temp_prod == "neve")
-                    & (spec_min.notna() | spec_max.notna())
-                    & (spec_min_eff <= float(neve_sel_max))
-                    & (spec_max_eff >= float(neve_sel_min))
-                )
-                mask_snow_generica = (
-                    (((tipo_temp_prod == "neve") & ~(spec_min.notna() | spec_max.notna())) | mask_generico)
-                    & mask_temp_base
-                    & (base_min_eff <= float(neve_sel_max))
-                    & (base_max_eff >= float(neve_sel_min))
-                )
-                maschera_temperatura = (
-                    maschera_temperatura | mask_snow_specifica | mask_snow_generica
-                )
-
-            filtrato = filtrato[maschera_temperatura]
-        elif categoria_scorrimento and (filtro_temp_aria_attivo or filtro_temp_neve_attivo):
-            maschera_temperatura = pd.Series(True, index=filtrato.index)
-
-            if filtro_temp_aria_attivo and filtro_temp_aria_range is not None:
-                aria_sel_min, aria_sel_max = filtro_temp_aria_range
-                aria_min_prod = pd.to_numeric(filtrato["temp_aria_min"], errors="coerce")
-                aria_max_prod = pd.to_numeric(filtrato["temp_aria_max"], errors="coerce")
-                aria_min_eff = aria_min_prod.fillna(float("-inf"))
-                aria_max_eff = aria_max_prod.fillna(float("inf"))
-                maschera_temperatura &= (
-                    (aria_min_prod.notna() | aria_max_prod.notna())
-                    & (aria_min_eff <= float(aria_sel_max))
-                    & (aria_max_eff >= float(aria_sel_min))
-                )
-
-            if filtro_temp_neve_attivo and filtro_temp_neve_range is not None:
-                neve_sel_min, neve_sel_max = filtro_temp_neve_range
-                neve_min_prod = pd.to_numeric(filtrato["temp_neve_min"], errors="coerce")
-                neve_max_prod = pd.to_numeric(filtrato["temp_neve_max"], errors="coerce")
-                neve_min_eff = neve_min_prod.fillna(float("-inf"))
-                neve_max_eff = neve_max_prod.fillna(float("inf"))
-                maschera_temperatura &= (
-                    (neve_min_prod.notna() | neve_max_prod.notna())
-                    & (neve_min_eff <= float(neve_sel_max))
-                    & (neve_max_eff >= float(neve_sel_min))
-                )
-
-            filtrato = filtrato[maschera_temperatura]
-
-    if usa_condizioni and filtro_neve:
-        neve_selezionate = set(filtro_neve)
-
-        def _compatibile_neve(valore):
-            tipi_prodotto = {
-                _normalizza_forma_grano_voce(voce.strip())
-                for voce in str(valore or "").split(",")
-                if voce.strip()
-            }
-            if "Tutte" in tipi_prodotto:
-                return True
-            return bool(tipi_prodotto & neve_selezionate)
-
-        filtrato = filtrato[
-            filtrato["tipo_neve"].apply(_compatibile_neve)
-        ]
 
     st.caption(f"{len(filtrato)} righe visualizzate su {len(df)}" if categoria_rigatura else f"{len(filtrato)} prodotti visualizzati su {len(df)}")
 
