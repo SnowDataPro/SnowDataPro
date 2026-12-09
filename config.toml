@@ -1,0 +1,8 @@
+# SnowDataPro Premium Cyan - tema nativo Streamlit
+[theme]
+base = "dark"
+primaryColor = "#00D4E8"
+backgroundColor = "#080B0F"
+secondaryBackgroundColor = "#182129"
+textColor = "#F2F5F8"
+font = "sans serif"
