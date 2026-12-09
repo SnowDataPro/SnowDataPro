@@ -17203,3 +17203,229 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# ============================================================
+# SNOWDATAPRO — DARK PREMIUM REFINEMENT v9
+# Catalogo e controlli rifiniti per il tema scuro.
+# ============================================================
+st.markdown(
+    """
+    <style>
+    /* Palette di rifinitura */
+    :root {
+        --premium-bg: #07111c;
+        --premium-panel: #0e1b29;
+        --premium-card: #101f2e;
+        --premium-card-2: #0c1926;
+        --premium-border: #263d52;
+        --premium-border-soft: rgba(130,170,205,.18);
+        --premium-text: #f3f7fb;
+        --premium-muted: #93a6b8;
+        --premium-accent: #14aaf5;
+        --premium-accent-soft: rgba(20,170,245,.13);
+    }
+
+    /* ----------------------
+       FILTRI / CONTROLLI
+       ---------------------- */
+    [data-testid="stTextInput"] div[data-baseweb="input"],
+    [data-testid="stTextInput"] div[data-baseweb="base-input"],
+    [data-testid="stSelectbox"] div[data-baseweb="select"] > div,
+    [data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
+    div[data-baseweb="input"],
+    div[data-baseweb="base-input"] {
+        background: #0d1a27 !important;
+        background-color: #0d1a27 !important;
+        border: 1px solid #2b4257 !important;
+        border-radius: 12px !important;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.025) !important;
+    }
+
+    [data-testid="stTextInput"] input,
+    [data-testid="stSelectbox"] input,
+    [data-testid="stMultiSelect"] input,
+    div[data-baseweb="input"] input,
+    div[data-baseweb="base-input"] input {
+        color: #eef5fb !important;
+        -webkit-text-fill-color: #eef5fb !important;
+        background: transparent !important;
+    }
+
+    [data-testid="stTextInput"] input::placeholder,
+    div[data-baseweb="input"] input::placeholder,
+    div[data-baseweb="base-input"] input::placeholder {
+        color: #71879a !important;
+        -webkit-text-fill-color: #71879a !important;
+    }
+
+    [data-testid="stSelectbox"] [data-baseweb="select"] span,
+    [data-testid="stMultiSelect"] [data-baseweb="select"] span {
+        color: #eef5fb !important;
+        -webkit-text-fill-color: #eef5fb !important;
+    }
+
+    /* label sopra Cerca / Marca / Categoria */
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stWidgetLabel"] label,
+    [data-testid="stWidgetLabel"] * {
+        color: #b7c5d2 !important;
+    }
+
+    /* ----------------------
+       CARD CATALOGO
+       ---------------------- */
+    div[class*="st-key-catalog_card_"] {
+        background:
+            linear-gradient(180deg, rgba(17,34,50,.98) 0%, rgba(12,25,38,.98) 100%) !important;
+        border: 1px solid #294258 !important;
+        border-radius: 18px !important;
+        padding: 1rem 1rem .9rem 1rem !important;
+        box-shadow:
+            0 16px 38px rgba(0,0,0,.24),
+            inset 0 1px 0 rgba(255,255,255,.025) !important;
+        color: var(--premium-text) !important;
+        transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease !important;
+    }
+
+    div[class*="st-key-catalog_card_"]:hover {
+        transform: translateY(-2px);
+        border-color: rgba(20,170,245,.48) !important;
+        box-shadow:
+            0 20px 46px rgba(0,0,0,.31),
+            0 0 0 1px rgba(20,170,245,.06) !important;
+    }
+
+    /* categoria come piccolo badge, non semplice testo */
+    div[class*="st-key-catalog_card_"] .catalog-product-category {
+        display: inline-flex !important;
+        width: fit-content !important;
+        align-items: center !important;
+        height: 25px !important;
+        min-height: 25px !important;
+        max-height: 25px !important;
+        padding: 0 .58rem !important;
+        border-radius: 999px !important;
+        background: rgba(20,170,245,.11) !important;
+        border: 1px solid rgba(20,170,245,.24) !important;
+        color: #86d8ff !important;
+        font-size: .71rem !important;
+        line-height: 23px !important;
+        letter-spacing: .035em !important;
+        margin-bottom: .65rem !important;
+    }
+
+    /* area fotografia: chiara e separata dalla card dark */
+    div[class*="st-key-catalog_card_"] [data-testid="stImage"] {
+        background: #f7f9fb !important;
+        border: 1px solid rgba(255,255,255,.08) !important;
+        border-radius: 13px !important;
+        min-height: 150px !important;
+        max-height: 150px !important;
+        padding: .5rem !important;
+        margin-bottom: .72rem !important;
+        overflow: hidden !important;
+    }
+
+    div[class*="st-key-catalog_card_"] [data-testid="stImage"] img {
+        height: 134px !important;
+        max-height: 134px !important;
+        width: 100% !important;
+        object-fit: contain !important;
+        border-radius: 8px !important;
+    }
+
+    div[class*="st-key-catalog_card_"] .catalog-image-placeholder {
+        background: #f5f8fa !important;
+        color: #657789 !important;
+        border: 1px dashed #b9c5cf !important;
+        border-radius: 13px !important;
+    }
+
+    /* titolo prodotto */
+    div[class*="st-key-catalog_card_"] h3,
+    div[class*="st-key-catalog_card_"] h3 * {
+        color: #f4f8fc !important;
+        -webkit-text-fill-color: #f4f8fc !important;
+        font-weight: 720 !important;
+    }
+
+    div[class*="st-key-catalog_card_"] [data-testid="stCaptionContainer"],
+    div[class*="st-key-catalog_card_"] [data-testid="stCaptionContainer"] p,
+    div[class*="st-key-catalog_card_"] [data-testid="stMarkdownContainer"] p {
+        color: #93a6b8 !important;
+        -webkit-text-fill-color: #93a6b8 !important;
+    }
+
+    /* temperatura: niente rettangolone scuro, solo contenuto pulito */
+    div[class*="st-key-catalog_card_"] .catalog-card-temperature-slot {
+        background: transparent !important;
+        border: 0 !important;
+        min-height: 5.0rem !important;
+        height: 5.0rem !important;
+        max-height: 5.0rem !important;
+        padding: .18rem 0 0 0 !important;
+        margin-top: .12rem !important;
+    }
+
+    div[class*="st-key-catalog_card_"] .catalog-temp-block-title {
+        color: #6f8599 !important;
+    }
+
+    div[class*="st-key-catalog_card_"] .catalog-temp-reference,
+    div[class*="st-key-catalog_card_"] .catalog-temperature-line,
+    div[class*="st-key-catalog_card_"] .catalog-temperature-text,
+    div[class*="st-key-catalog_card_"] .catalog-temperature-label {
+        color: #a7b7c5 !important;
+    }
+
+    div[class*="st-key-catalog_card_"] .catalog-temperature-icon,
+    div[class*="st-key-catalog_card_"] .catalog-temperature-icon svg {
+        color: #45c2ff !important;
+        stroke: #45c2ff !important;
+    }
+
+    div[class*="st-key-catalog_card_"] .catalog-temp-detail {
+        background: rgba(255,255,255,.025) !important;
+        border: 1px solid #263d52 !important;
+        color: #a7b7c5 !important;
+    }
+
+    /* expander Scheda completa */
+    div[class*="st-key-catalog_card_"] [data-testid="stExpander"] > details {
+        background: rgba(255,255,255,.018) !important;
+        border: 1px solid #2b4359 !important;
+        border-radius: 12px !important;
+        box-shadow: none !important;
+    }
+
+    div[class*="st-key-catalog_card_"] [data-testid="stExpander"] summary,
+    div[class*="st-key-catalog_card_"] [data-testid="stExpander"] summary * {
+        color: #d7e3ed !important;
+        -webkit-text-fill-color: #d7e3ed !important;
+    }
+
+    div[class*="st-key-catalog_card_"] [data-testid="stExpander"] > details:hover {
+        border-color: rgba(20,170,245,.42) !important;
+        background: rgba(20,170,245,.045) !important;
+    }
+
+    /* contatore prodotti, adesso troppo scuro */
+    [data-testid="stCaptionContainer"] p,
+    .stCaption {
+        color: #91a5b8 !important;
+    }
+
+    /* linee e separatori catalogo */
+    div[class*="st-key-catalog_card_"] hr {
+        border-color: #24394d !important;
+    }
+
+    /* evita che wrapper interni tornino bianchi */
+    div[class*="st-key-catalog_card_"] > div,
+    div[class*="st-key-catalog_card_"] [data-testid="stVerticalBlock"] {
+        background-color: transparent !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
