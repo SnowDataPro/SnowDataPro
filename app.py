@@ -5139,7 +5139,7 @@ def _render_foto_test_storico(sessione_id):
     st.markdown('<div class="test-photo-gallery">' + ''.join(items) + '</div>', unsafe_allow_html=True)
 
 
-def _normalizza_foto_catalogo_display(dati_in, canvas=(720, 520), fill_ratio=0.82):
+def _normalizza_foto_catalogo_display(dati_in, canvas=(980, 560), fill_ratio=0.90):
     """Prepara una miniatura uniforme per le card senza alterare la foto nel DB.
 
     - elimina, quando possibile, i margini chiari/trasparenti attorno al prodotto;
@@ -17362,7 +17362,7 @@ st.markdown(
             linear-gradient(180deg, rgba(17,34,50,.98) 0%, rgba(12,25,38,.98) 100%) !important;
         border: 1px solid #294258 !important;
         border-radius: 18px !important;
-        padding: 1rem 1rem .9rem 1rem !important;
+        padding: .95rem .85rem .9rem .85rem !important;
         box-shadow:
             0 16px 38px rgba(0,0,0,.24),
             inset 0 1px 0 rgba(255,255,255,.025) !important;
@@ -17522,16 +17522,20 @@ st.markdown(
     <style>
     div[class*="st-key-catalog_card_"] [data-testid="stImage"] {
         width: 100% !important;
-        height: 190px !important;
-        min-height: 190px !important;
-        max-height: 190px !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
+        height: 220px !important;
+        min-height: 220px !important;
+        max-height: 220px !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
-        padding: 0 !important;
+        padding: .35rem !important;
         overflow: hidden !important;
         background: #f8fafc !important;
-        border-radius: 14px !important;
+        border-radius: 16px !important;
+        margin: 0 0 .85rem 0 !important;
+        box-sizing: border-box !important;
     }
 
     div[class*="st-key-catalog_card_"] [data-testid="stImage"] > div,
@@ -17539,10 +17543,12 @@ st.markdown(
         width: 100% !important;
         height: 100% !important;
         min-height: 100% !important;
+        max-height: 100% !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
         margin: 0 !important;
+        padding: 0 !important;
     }
 
     div[class*="st-key-catalog_card_"] [data-testid="stImage"] img {
@@ -17558,13 +17564,16 @@ st.markdown(
     }
 
     div[class*="st-key-catalog_card_"] .catalog-image-placeholder {
-        height: 190px !important;
-        min-height: 190px !important;
-        max-height: 190px !important;
+        height: 220px !important;
+        min-height: 220px !important;
+        max-height: 220px !important;
         width: 100% !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
+        box-sizing: border-box !important;
     }
     </style>
     """,
