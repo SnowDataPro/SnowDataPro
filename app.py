@@ -5167,6 +5167,8 @@ def _normalizza_foto_catalogo_display(dati_in, canvas=(980, 560), fill_ratio=0.9
             img = img.convert("RGB")
 
         w, h = img.size
+        if (w, h) == (1000, 1000) and raw[:2] == b"\xff\xd8":
+            return raw
         if w < 2 or h < 2:
             return raw
 
@@ -5235,8 +5237,8 @@ def _mostra_foto_catalogo_card(foto_data, alt="Prodotto"):
         encoded = base64.b64encode(dati).decode("ascii")
         alt_txt = html_escape(str(alt or "Prodotto"))
         html_img = (
-            '<div class="catalog-product-image-stage">'
-            f'<img src="data:image/jpeg;base64,{encoded}" alt="{alt_txt}">'
+            '<div class="catalog-product-image-stage" style="width:100%;height:224px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#ffffff;border-radius:14px;padding:8px;">'
+            f'<img src="data:image/jpeg;base64,{encoded}" alt="{alt_txt}" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;margin:0;padding:0;">'
             '</div>'
         )
         st.markdown(html_img, unsafe_allow_html=True)
@@ -6756,6 +6758,219 @@ def pagina_trova_prodotto_migliore():
     )
 
 
+# ============================================================
+# AGGIORNAMENTO MASSIVO FOTO — TUTTI I CATALOGHI
+# ============================================================
+
+def _massivo_foto_nome(valore):
+    import unicodedata
+    if valore is None:
+        return ""
+    return unicodedata.normalize("NFC", str(valore).strip().replace("\\", "/").rsplit("/", 1)[-1]).casefold()
+
+
+def _massivo_foto_stem(valore):
+    return os.path.splitext(_massivo_foto_nome(valore))[0]
+
+
+def _massivo_foto_leggi_zip(raw):
+    """Valida tutto lo ZIP in memoria: non estrae file sul disco."""
+    import io
+    import zipfile
+    from PIL import Image
+    if len(raw) > 100 * 1024 * 1024:
+        raise ValueError("Lo ZIP supera 100 MB. Suddividilo in più archivi.")
+    files = {}
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        entries = [e for e in z.infolist() if not e.is_dir()]
+        if len(entries) > 2000 or sum(e.file_size for e in entries) > 150 * 1024 * 1024:
+            raise ValueError("Archivio troppo grande: usa più ZIP.")
+        manifest_entries = [e for e in entries if _massivo_foto_nome(e.filename) == 'snowdatapro_manifest.json']
+        if len(manifest_entries) > 1:
+            raise ValueError("Archivio con più manifest: importazione bloccata.")
+        manifest = None
+        if manifest_entries:
+            m = manifest_entries[0]
+            if m.file_size > 1024 * 1024:
+                raise ValueError("Manifest troppo grande.")
+            info = json.loads(z.read(m).decode('utf-8'))
+            manifest = info.get('original_names')
+            if info.get('version') != 1 or not isinstance(manifest, dict):
+                raise ValueError("Manifest delle immagini non valido.")
+        for entry in entries:
+            name = entry.filename.replace('\\', '/').rsplit('/', 1)[-1]
+            if os.path.splitext(name)[1].lower() not in {'.jpg', '.jpeg'}:
+                continue
+            if entry.file_size > 5 * 1024 * 1024:
+                raise ValueError(f"Foto troppo grande: {name}")
+            if _massivo_foto_nome(name) in files:
+                raise ValueError(f"Nome JPG duplicato nello ZIP: {name}")
+            data = z.read(entry)
+            with Image.open(io.BytesIO(data)) as im:
+                if im.format != 'JPEG' or im.size != (1000, 1000):
+                    raise ValueError(f"{name}: serve una foto JPG di 1000 × 1000 px.")
+                im.load()
+            orig = manifest.get(name) if manifest is not None else name
+            if not isinstance(orig, str) or not orig.strip() or '/' in orig or '\\' in orig:
+                raise ValueError(f"Nome originale mancante o non valido: {name}")
+            files[_massivo_foto_nome(name)] = {'file': name, 'originale': orig, 'data': data}
+        if manifest is not None and set(manifest) != {f['file'] for f in files.values()}:
+            raise ValueError("Il manifest non corrisponde esattamente alle foto dello ZIP.")
+    if not files:
+        raise ValueError("Nessun JPG trovato nello ZIP.")
+    return files, manifest is not None
+
+
+def _massivo_foto_db():
+    # Lettura non in cache: verifica lo stato effettivo prima della sostituzione.
+    conn = apri_connessione_database()
+    try:
+        return pd.read_sql_query("""SELECT id, categoria, marca, nome, COALESCE(foto_nome, '') AS foto_nome
+                                    FROM catalogo_prodotti ORDER BY categoria, marca, nome, id""", conn).to_dict('records')
+    finally:
+        conn.close()
+
+
+def _massivo_foto_piano(files, has_manifest, records):
+    from collections import Counter, defaultdict
+    db_stems = Counter(_massivo_foto_stem(r['foto_nome']) for r in records if _massivo_foto_nome(r['foto_nome']))
+    orig_stems = defaultdict(list)
+    exact = defaultdict(set)
+    for key, f in files.items():
+        orig_stems[_massivo_foto_stem(f['originale'])].append(key)
+        exact[_massivo_foto_nome(f['originale'])].add(key)
+        exact[key].add(key)
+    candidates = []
+    unmatched = []
+    for r in records:
+        old = r['foto_nome'] or ''
+        name = _massivo_foto_nome(old)
+        stem = _massivo_foto_stem(old)
+        opts = set(exact.get(name, set())) if has_manifest and name else set()
+        if not opts and name and db_stems[stem] == 1:
+            opts = set(orig_stems.get(stem, []))
+        if len(opts) != 1:
+            reason = ('Nome foto non presente' if not name else
+                      'Nome ambiguo / duplicato' if len(opts) > 1 or db_stems[stem] > 1 or len(orig_stems.get(stem, [])) > 1 else 'Nessuna corrispondenza')
+            unmatched.append({'Categoria': r['categoria'], 'Marca': r['marca'], 'Prodotto': r['nome'], 'Foto attuale': old, 'Motivo': reason})
+            continue
+        key = next(iter(opts))
+        candidates.append({'id': int(r['id']), 'categoria': r['categoria'], 'marca': r['marca'], 'nome': r['nome'], 'old': old, 'key': key, 'new': files[key]['file']})
+    uses = Counter(c['key'] for c in candidates)
+    plan = []
+    for c in candidates:
+        if uses[c['key']] > 1:
+            unmatched.append({'Categoria': c['categoria'], 'Marca': c['marca'], 'Prodotto': c['nome'], 'Foto attuale': c['old'], 'Motivo': 'Stessa foto associabile a più prodotti: verifica manuale'})
+        else:
+            plan.append(c)
+    used = {c['key'] for c in plan}
+    unused = [{'File nello ZIP': f['file'], 'Nome originale': f['originale']} for key, f in files.items() if key not in used]
+    return plan, unmatched, unused
+
+
+def _massivo_foto_scrivi(plan, files, progress=None):
+    """Aggiorna esclusivamente i 3 campi foto. Su Turso usa blocchi piccoli."""
+    done = 0
+    batch_size = 12 if USA_DATABASE_TURSO else max(1, len(plan))
+    for start in range(0, len(plan), batch_size):
+        batch = plan[start:start + batch_size]
+        conn = apri_connessione_database()
+        try:
+            # Transazione per blocco; in caso di errore il blocco corrente viene annullato.
+            conn.execute('BEGIN')
+            for c in batch:
+                f = files[c['key']]
+                cur = conn.execute("""UPDATE catalogo_prodotti SET foto_data=?, foto_mime=?, foto_nome=?
+                                      WHERE id=? AND categoria=? AND COALESCE(foto_nome, '')=?""",
+                                   (base64.b64encode(f['data']).decode('ascii'), 'image/jpeg', f['file'], c['id'], c['categoria'], c['old']))
+                if getattr(cur, 'rowcount', -1) == 0:
+                    raise RuntimeError(f"Prodotto {c['id']} modificato dopo l'anteprima.")
+            conn.commit()
+            done += len(batch)
+        except Exception as exc:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            return done, str(exc)
+        finally:
+            conn.close()
+        if progress:
+            progress(done, len(plan))
+    return done, None
+
+
+def _pannello_aggiornamento_massivo_foto(categoria):
+    import hashlib
+    prefix = f"massivo_foto_{categoria}"
+    notice = st.session_state.pop('massivo_foto_notice', None)
+    if notice:
+        st.success(notice)
+    with st.expander("Aggiornamento massivo foto prodotti", expanded=False, icon=":material/photo_library:"):
+        st.caption("Carica lo ZIP JPG 1000 × 1000. L'operazione riguarda tutti e tre i cataloghi, indipendentemente da questa pagina. Le foto vengono abbinate per nome originale, non per somiglianza del nome prodotto.")
+        st.caption("I nomi mancanti o ambigui vengono esclusi. Prima di procedere controlla l'anteprima e conserva una copia delle foto originali.")
+        upload = st.file_uploader("Archivio ZIP delle foto", type=['zip'], key=prefix+'_zip')
+        if upload is None:
+            st.session_state.pop(prefix+'_preview', None)
+            return
+        raw = upload.getvalue()
+        digest = hashlib.sha256(raw).hexdigest()
+        preview = st.session_state.get(prefix+'_preview')
+        if preview and preview['digest'] != digest:
+            st.session_state.pop(prefix+'_preview', None)
+            preview = None
+        if st.button("Analizza corrispondenze", key=prefix+'_analyze', type='primary'):
+            try:
+                with st.spinner('Controllo foto e nomi dei prodotti…'):
+                    files, manifest = _massivo_foto_leggi_zip(raw)
+                    plan, unmatched, unused = _massivo_foto_piano(files, manifest, _massivo_foto_db())
+                preview = {'digest': digest, 'plan': plan, 'unmatched': unmatched, 'unused': unused, 'total': len(files), 'nonce': datetime.now().isoformat()}
+                st.session_state[prefix+'_preview'] = preview
+            except Exception as exc:
+                st.session_state.pop(prefix+'_preview', None)
+                st.error(f"Impossibile analizzare lo ZIP: {exc}")
+                return
+        if not preview:
+            return
+        plan = preview['plan']
+        a, b, c = st.columns(3)
+        a.metric('Foto nello ZIP', preview['total'])
+        b.metric('Prodotti abbinati', len(plan))
+        c.metric('Foto non abbinate', len(preview['unused']))
+        if plan:
+            st.markdown('**Anteprima sostituzioni**')
+            st.dataframe(pd.DataFrame([{'Catalogo': x['categoria'], 'Marca': x['marca'], 'Prodotto': x['nome'], 'Foto attuale': x['old'], 'Nuova foto': x['new']} for x in plan]), hide_index=True, use_container_width=True, height=300)
+        if preview['unused']:
+            st.markdown('**Foto dello ZIP non utilizzate**')
+            st.dataframe(pd.DataFrame(preview['unused']), hide_index=True, use_container_width=True, height=160)
+        if preview['unmatched']:
+            st.markdown(f"**Prodotti non modificati: {len(preview['unmatched'])}**")
+            st.dataframe(pd.DataFrame(preview['unmatched']), hide_index=True, use_container_width=True, height=180)
+        if not plan:
+            st.info('Nessuna corrispondenza sicura: non verrà modificata alcuna foto.')
+            return
+        confirm = st.checkbox(f"Confermo la sostituzione delle {len(plan)} foto abbinate in tutti i cataloghi", key=prefix+'_confirm_'+preview['nonce'])
+        if st.button(f"Aggiorna {len(plan)} foto", key=prefix+'_apply', type='primary', disabled=not confirm):
+            try:
+                files, manifest = _massivo_foto_leggi_zip(raw)
+                fresh, _, _ = _massivo_foto_piano(files, manifest, _massivo_foto_db())
+                if fresh != plan:
+                    st.session_state.pop(prefix+'_preview', None)
+                    st.warning('Il catalogo è cambiato dopo l’anteprima. Analizza nuovamente lo ZIP.')
+                    return
+                bar = st.progress(0, text='Aggiornamento foto…')
+                done, error = _massivo_foto_scrivi(plan, files, lambda n, tot: bar.progress(n/tot, text=f'{n}/{tot} foto aggiornate'))
+                _invalida_cache_dati()
+                st.session_state.pop(prefix+'_preview', None)
+                if error:
+                    st.error(f'Aggiornamento interrotto. {done} foto salvate in blocchi confermati su {len(plan)}. Controlla il catalogo prima di riprovare. Dettaglio: {error}')
+                else:
+                    st.session_state['massivo_foto_notice'] = f'{done} foto aggiornate correttamente in tutti i cataloghi.'
+                    st.rerun()
+            except Exception as exc:
+                st.error(f'Aggiornamento non completato: {exc}')
+
+
 @st.fragment
 def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
     mostra_banner(titolo, sottotitolo)
@@ -8239,6 +8454,8 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                     st.session_state.pop(chiave_ui, None)
                             st.success("Riga salvata." if categoria_rigatura else "Prodotto salvato.")
                             st.rerun()
+
+    _pannello_aggiornamento_massivo_foto(categoria)
 
     st.markdown("### Catalogo righe" if categoria_rigatura else "### Catalogo prodotti")
 
