@@ -5139,6 +5139,88 @@ def _render_foto_test_storico(sessione_id):
     st.markdown('<div class="test-photo-gallery">' + ''.join(items) + '</div>', unsafe_allow_html=True)
 
 
+def _normalizza_foto_catalogo_display(dati_in, canvas=(720, 520), fill_ratio=0.82):
+    """Prepara una miniatura uniforme per le card senza alterare la foto nel DB.
+
+    - elimina, quando possibile, i margini chiari/trasparenti attorno al prodotto;
+    - centra il soggetto su un canvas bianco con dimensioni identiche;
+    - mantiene le proporzioni senza deformare il prodotto.
+    """
+    if not dati_in:
+        return dati_in
+    try:
+        from PIL import Image, ImageChops, ImageOps, ImageStat
+        from io import BytesIO
+
+        raw = bytes(dati_in)
+        img = Image.open(BytesIO(raw))
+        img.load()
+        img = ImageOps.exif_transpose(img)
+
+        # Trasparenza -> fondo bianco, così PNG e JPG vengono trattati allo stesso modo.
+        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+            rgba = img.convert("RGBA")
+            bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            bg.alpha_composite(rgba)
+            img = bg.convert("RGB")
+        else:
+            img = img.convert("RGB")
+
+        w, h = img.size
+        if w < 2 or h < 2:
+            return raw
+
+        # Stima il colore di sfondo dai quattro angoli. È più robusto del puro bianco
+        # per immagini con fondo leggermente grigio o compresso in JPEG.
+        p = max(1, min(w, h) // 18)
+        corners = [
+            img.crop((0, 0, p, p)),
+            img.crop((w-p, 0, w, p)),
+            img.crop((0, h-p, p, h)),
+            img.crop((w-p, h-p, w, h)),
+        ]
+        samples = []
+        for c in corners:
+            stat = ImageStat.Stat(c)
+            samples.append(tuple(int(v) for v in stat.mean[:3]))
+        bg_rgb = tuple(sum(v[i] for v in samples)//len(samples) for i in range(3))
+        bg_img = Image.new("RGB", img.size, bg_rgb)
+        diff = ImageChops.difference(img, bg_img).convert("L")
+
+        # Ignora piccole variazioni/compressioni del fondo.
+        # Soglia volutamente prudente per non mangiare prodotti bianchi.
+        mask = diff.point(lambda x: 255 if x > 18 else 0)
+        bbox = mask.getbbox()
+
+        if bbox:
+            x0, y0, x1, y1 = bbox
+            bw, bh = x1-x0, y1-y0
+            # Padding generoso per non tagliare bordi/ombre del prodotto.
+            padx = max(8, int(bw * 0.10))
+            pady = max(8, int(bh * 0.10))
+            x0 = max(0, x0-padx); y0 = max(0, y0-pady)
+            x1 = min(w, x1+padx); y1 = min(h, y1+pady)
+            # Evita crop patologici dovuti a artefatti isolati.
+            if (x1-x0) >= max(20, int(w*0.08)) and (y1-y0) >= max(20, int(h*0.08)):
+                img = img.crop((x0, y0, x1, y1))
+
+        cw, ch = map(int, canvas)
+        max_w = max(1, int(cw * fill_ratio))
+        max_h = max(1, int(ch * fill_ratio))
+        img.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+
+        out = Image.new("RGB", (cw, ch), (248, 250, 252))
+        x = (cw - img.width) // 2
+        y = (ch - img.height) // 2
+        out.paste(img, (x, y))
+
+        buf = BytesIO()
+        out.save(buf, format="JPEG", quality=90, optimize=True, progressive=True)
+        return buf.getvalue()
+    except Exception:
+        return bytes(dati_in)
+
+
 def _foto_catalogo_ids(categoria, ids):
     """Recupera/decodifica solo le foto necessarie e le conserva nella sessione."""
     ids_puliti = []
@@ -5174,7 +5256,8 @@ def _foto_catalogo_ids(categoria, ids):
             valore = str(record.get("foto_data") or "").strip()
             if valore:
                 try:
-                    cache[ident] = base64.b64decode(valore)
+                    dati_raw = base64.b64decode(valore)
+                    cache[ident] = _normalizza_foto_catalogo_display(dati_raw)
                 except Exception:
                     cache[ident] = None
             else:
@@ -17424,6 +17507,64 @@ st.markdown(
     div[class*="st-key-catalog_card_"] > div,
     div[class*="st-key-catalog_card_"] [data-testid="stVerticalBlock"] {
         background-color: transparent !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# ============================================================
+# SNOWDATAPRO — UNIFORM PRODUCT PHOTOS v10
+# ============================================================
+st.markdown(
+    """
+    <style>
+    div[class*="st-key-catalog_card_"] [data-testid="stImage"] {
+        width: 100% !important;
+        height: 190px !important;
+        min-height: 190px !important;
+        max-height: 190px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background: #f8fafc !important;
+        border-radius: 14px !important;
+    }
+
+    div[class*="st-key-catalog_card_"] [data-testid="stImage"] > div,
+    div[class*="st-key-catalog_card_"] [data-testid="stImage"] figure {
+        width: 100% !important;
+        height: 100% !important;
+        min-height: 100% !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        margin: 0 !important;
+    }
+
+    div[class*="st-key-catalog_card_"] [data-testid="stImage"] img {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100% !important;
+        max-height: 100% !important;
+        object-fit: contain !important;
+        object-position: center center !important;
+        display: block !important;
+        margin: 0 auto !important;
+        border-radius: 12px !important;
+    }
+
+    div[class*="st-key-catalog_card_"] .catalog-image-placeholder {
+        height: 190px !important;
+        min-height: 190px !important;
+        max-height: 190px !important;
+        width: 100% !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
     }
     </style>
     """,
