@@ -3737,6 +3737,225 @@ st.markdown(
 )
 
 
+st.markdown(
+    """
+    <style>
+    /* ======================================================
+       SNOWDATAPRO — DARK APP BACKGROUND (v7)
+       Primo step: applicazione di uno sfondo scuro premium
+       senza toccare la logica dell'app.
+       ====================================================== */
+
+    :root {
+        --bg-main: #0b1420;
+        --bg-sidebar: #09121c;
+        --surface: #111b29;
+        --surface-soft: #162233;
+
+        --text-main: #eef4fb;
+        --text-secondary: #b8c5d3;
+        --text-light: #8ea1b5;
+
+        --border: #233447;
+        --border-strong: #2c4057;
+
+        --accent: #1ea7ff;
+        --accent-dark: #1188d5;
+        --accent-soft: rgba(30, 167, 255, 0.10);
+
+        --shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.20);
+        --shadow-card: 0 16px 36px rgba(0, 0, 0, 0.24);
+    }
+
+    html,
+    body,
+    :root,
+    [data-testid="stAppViewContainer"],
+    [data-testid="stApp"] {
+        --primary-color: #1ea7ff !important;
+        --background-color: #0b1420 !important;
+        --secondary-background-color: #111b29 !important;
+        --text-color: #eef4fb !important;
+        color-scheme: dark !important;
+        background-color: #0b1420 !important;
+        color: #eef4fb !important;
+    }
+
+    .stApp {
+        background:
+            radial-gradient(circle at top right, rgba(33, 110, 173, 0.20), transparent 24%),
+            linear-gradient(180deg, #0c1521 0px, #0b1420 260px, #09111a 100%) !important;
+        color: var(--text-main) !important;
+    }
+
+    div[class*="st-key-sector_page_content"] {
+        background:
+            radial-gradient(circle at top right, rgba(33, 110, 173, 0.18), transparent 24%),
+            linear-gradient(180deg, #0c1521 0px, #0b1420 260px, #09111a 100%) !important;
+    }
+
+    h1, h2, h3, h4, h5, h6,
+    p, label, span, small,
+    .stCaption, [data-testid="stCaptionContainer"] {
+        color: inherit;
+    }
+
+    p, label, .stCaption, [data-testid="stCaptionContainer"] {
+        color: var(--text-secondary) !important;
+    }
+
+    .stMarkdown, .stMarkdown p, .stMarkdown div, .stMarkdown li {
+        color: var(--text-secondary);
+    }
+
+    [data-testid="stVerticalBlockBorderWrapper"],
+    [data-testid="stForm"],
+    [data-testid="stExpander"] > details,
+    [data-testid="stMetric"],
+    div[class*="st-key-catalog_form_panel_"],
+    div[class*="st-key-catalog_filter_panel_"],
+    div[class*="st-key-sector_card"],
+    .element-container .stAlert {
+        background: rgba(17, 27, 41, 0.88) !important;
+        border: 1px solid var(--border) !important;
+        box-shadow: var(--shadow-soft) !important;
+        color: var(--text-main) !important;
+    }
+
+    /* Controlli */
+    [data-testid="stTextInput"] [data-baseweb="input"],
+    [data-testid="stNumberInput"] [data-baseweb="input"],
+    [data-testid="stDateInput"] [data-baseweb="input"],
+    [data-testid="stTimeInput"] [data-baseweb="input"],
+    [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+    [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+    [data-testid="stTextArea"] textarea,
+    [data-testid="stFileUploaderDropzone"] {
+        background: #111c29 !important;
+        background-color: #111c29 !important;
+        color: #eef4fb !important;
+        border: 1px solid #2a3d52 !important;
+        box-shadow: none !important;
+        color-scheme: dark !important;
+    }
+
+    [data-testid="stTextInput"] input,
+    [data-testid="stNumberInput"] input,
+    [data-testid="stDateInput"] input,
+    [data-testid="stTimeInput"] input,
+    [data-testid="stSelectbox"] input,
+    [data-testid="stMultiSelect"] input,
+    [data-testid="stTextArea"] textarea,
+    [data-testid="stSelectbox"] [data-baseweb="select"] span,
+    [data-testid="stMultiSelect"] [data-baseweb="select"] span,
+    [data-testid="stFileUploaderDropzone"] * {
+        color: #eef4fb !important;
+        -webkit-text-fill-color: #eef4fb !important;
+        caret-color: #eef4fb !important;
+    }
+
+    [data-testid="stTextInput"] input::placeholder,
+    [data-testid="stNumberInput"] input::placeholder,
+    [data-testid="stDateInput"] input::placeholder,
+    [data-testid="stTimeInput"] input::placeholder,
+    [data-testid="stSelectbox"] input::placeholder,
+    [data-testid="stMultiSelect"] input::placeholder,
+    [data-testid="stTextArea"] textarea::placeholder {
+        color: #8ea1b5 !important;
+        -webkit-text-fill-color: #8ea1b5 !important;
+        opacity: 1 !important;
+    }
+
+    [data-testid="stSelectbox"] svg,
+    [data-testid="stMultiSelect"] svg,
+    [data-testid="stDateInput"] svg,
+    [data-testid="stTimeInput"] svg,
+    [data-testid="stNumberInput"] svg {
+        color: #9eb0c2 !important;
+        fill: #9eb0c2 !important;
+    }
+
+    /* Menu popup */
+    div[data-baseweb="popover"],
+    div[data-baseweb="popover"] > div,
+    div[data-baseweb="popover"] ul,
+    div[role="listbox"],
+    div[role="option"] {
+        background: #111b29 !important;
+        background-color: #111b29 !important;
+        color: #eef4fb !important;
+        border-color: #233447 !important;
+        color-scheme: dark !important;
+    }
+
+    div[role="option"] *,
+    div[data-baseweb="popover"] * {
+        color: #eef4fb !important;
+        -webkit-text-fill-color: #eef4fb !important;
+    }
+
+    div[role="option"]:hover,
+    div[role="option"][aria-selected="true"] {
+        background: #17314a !important;
+        background-color: #17314a !important;
+    }
+
+    /* Tabs e chips */
+    button[role="tab"] {
+        background: rgba(17, 27, 41, 0.92) !important;
+        border: 1px solid var(--border) !important;
+        color: var(--text-secondary) !important;
+    }
+
+    button[role="tab"][aria-selected="true"] {
+        background: rgba(30, 167, 255, 0.14) !important;
+        border-color: rgba(30, 167, 255, 0.45) !important;
+        color: #eef4fb !important;
+    }
+
+    [data-testid="stMetric"] label,
+    [data-testid="stMetric"] [data-testid="stMetricLabel"],
+    [data-testid="stMetric"] [data-testid="stMetricValue"] {
+        color: #eef4fb !important;
+    }
+
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary * {
+        color: #eef4fb !important;
+    }
+
+    /* Tabelle / dataframe */
+    [data-testid="stDataFrame"],
+    [data-testid="stTable"] {
+        background: rgba(17, 27, 41, 0.92) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 14px !important;
+    }
+
+    /* Bottone apri sidebar coerente col dark */
+    button[aria-label="Open sidebar"],
+    button[title="Open sidebar"] {
+        background: #111c29 !important;
+        color: #eef4fb !important;
+        border: 1px solid #2a3d52 !important;
+    }
+
+    button[aria-label="Open sidebar"] svg,
+    button[title="Open sidebar"] svg {
+        color: #eef4fb !important;
+        fill: #eef4fb !important;
+    }
+
+    /* Divider e testo secondario */
+    hr {
+        border-color: #233447 !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
+
 
 # ============================================================
 # SNOWDATAPRO — POLISH GRAFICO GLOBALE
