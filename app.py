@@ -9199,7 +9199,7 @@ def _crea_pdf_gara(gara, df_prodotti, df_rigature):
 
     cond = [
         [Paragraph("Ora",label_style), para(str(gara.get("ora") or "—")[:5]), Paragraph("T aria",label_style), para(f"{float(gara.get('temperatura_aria') or 0):.1f} °C"), Paragraph("T neve",label_style), para(f"{float(gara.get('temperatura_neve') or 0):.1f} °C")],
-        [Paragraph("UR",label_style), para(f"{int(gara.get('umidita') or 0)} %"), Paragraph("Meteo",label_style), para(gara.get("meteo")), Paragraph("Modello sci",label_style), para(gara.get("modello_sci"))],
+        [Paragraph("UR",label_style), para(f"{int(gara.get('umidita') or 0)} %"), Paragraph("Meteo",label_style), para(gara.get("meteo")), Paragraph("",label_style), para("")],
     ]
     tc = Table(cond, colWidths=[24*mm,35*mm,24*mm,35*mm,24*mm,70*mm], hAlign="LEFT")
     tc.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#f7f9fa")),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#e3e7eb")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),5),("RIGHTPADDING",(0,0),(-1,-1),5),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
@@ -9760,18 +9760,18 @@ def pagina_gare():
                 key="gara_tipologia",
             )
 
-        c1, c2, c3 = st.columns([1.2, 1, 1])
+        c1, c2 = st.columns([1.25, 1])
         with c1:
             luogo = st.text_input("Luogo *", placeholder="es. Davos (SUI)", key="gara_luogo")
         with c2:
-            modello_sci = st.text_input("Modello sci", placeholder="es. Speedmax 3D", key="gara_modello_sci")
-        with c3:
             meteo = st.multiselect(
                 "Meteo",
                 METEO_OPZIONI,
                 key="gara_meteo",
                 placeholder="Seleziona una o più condizioni",
             )
+        # Il modello sci non viene più gestito a livello gara: ogni atleta può utilizzare sci diversi.
+        modello_sci = ""
 
         c1, c2, c3 = st.columns(3)
         with c1:
@@ -10054,13 +10054,37 @@ def pagina_gare():
         gid = int(gara["id"])
         title = f"{gara.get('data','')} · {gara.get('luogo','')} · {gara.get('tecnica','')} · {gara.get('tipologia_gara','')}"
         with st.expander(title):
-            a, b, c, d = st.columns(4)
-            a.metric("T aria", f"{float(gara.get('temperatura_aria') or 0):.1f} °C")
-            b.metric("T neve", f"{float(gara.get('temperatura_neve') or 0):.1f} °C")
-            c.metric("UR", f"{int(gara.get('umidita') or 0)} %")
-            d.metric("Meteo", _testo_pulito(gara.get("meteo")) or "—")
-            st.markdown(f"**Modello sci:** {_testo_pulito(gara.get('modello_sci')) or '—'}")
-            snow_parts = []
+            st.markdown(
+                """
+                <style>
+                .gara-summary-bar{display:flex;flex-wrap:wrap;gap:.55rem;margin:.15rem 0 .75rem 0}
+                .gara-summary-pill{display:inline-flex;align-items:center;gap:.35rem;padding:.48rem .7rem;border:1px solid #dfe6eb;border-radius:999px;background:#f8fafb;color:#334955;font-size:.86rem;font-weight:650}
+                .gara-summary-pill strong{color:#17242d;font-weight:800}
+                .gara-snow-wrap{display:flex;flex-wrap:wrap;gap:.42rem;margin:.15rem 0 .85rem 0}
+                .gara-snow-chip{display:inline-flex;align-items:center;padding:.34rem .58rem;border-radius:999px;background:#eef5f8;border:1px solid #dbe8ee;color:#365362;font-size:.78rem;font-weight:700}
+                .gara-section-caption{margin:.25rem 0 .5rem;color:#6d7f89;font-size:.82rem;font-weight:650}
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            temp_aria_txt = f"{float(gara.get('temperatura_aria') or 0):.1f} °C"
+            temp_neve_txt = f"{float(gara.get('temperatura_neve') or 0):.1f} °C"
+            ur_txt = f"{int(gara.get('umidita') or 0)} %"
+            meteo_txt = _testo_pulito(gara.get("meteo")) or "—"
+            ora_txt = str(gara.get("ora") or "—")[:5]
+            st.markdown(
+                f"""<div class="gara-summary-bar">
+                    <span class="gara-summary-pill">🕒 <strong>{ora_txt}</strong></span>
+                    <span class="gara-summary-pill">🌡️ Aria <strong>{temp_aria_txt}</strong></span>
+                    <span class="gara-summary-pill">❄️ Neve <strong>{temp_neve_txt}</strong></span>
+                    <span class="gara-summary-pill">💧 UR <strong>{ur_txt}</strong></span>
+                    <span class="gara-summary-pill">☀️ <strong>{meteo_txt}</strong></span>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+
+            snow_chips = []
             for label, field in [
                 ("Origine", "snow_origine"), ("Consistenza", "snow_consistenza"), ("Fondo", "snow_fondo"),
                 ("Umidità", "snow_umidita"), ("Forma grano", "snow_forma_grano"),
@@ -10068,11 +10092,11 @@ def pagina_gare():
             ]:
                 val = _testo_pulito(gara.get(field))
                 if val:
-                    snow_parts.append(f"**{label}:** {val}")
-            if snow_parts:
-                st.markdown("  \n".join(snow_parts))
+                    snow_chips.append(f'<span class="gara-snow-chip">{label}: {val}</span>')
+            if snow_chips:
+                st.markdown('<div class="gara-snow-wrap">' + ''.join(snow_chips) + '</div>', unsafe_allow_html=True)
             if _testo_pulito(gara.get("note_clima")):
-                st.info(f"Note meteo/clima: {gara.get('note_clima')}")
+                st.caption(f"Note meteo/clima: {gara.get('note_clima')}")
 
             prod = leggi_df(
                 """SELECT gp.id, gp.famiglia, gp.ordine, gp.ruolo, gp.note,
@@ -10082,16 +10106,6 @@ def pagina_gare():
                    FROM gara_prodotti gp LEFT JOIN catalogo_prodotti p ON p.id = gp.prodotto_id
                    WHERE gp.gara_id = ? ORDER BY gp.famiglia, gp.ordine, gp.id""", (gid,)
             )
-            if not prod.empty:
-                for famiglia, titolo in [("scorrimento", "Prodotti di scorrimento"), ("tenuta", "Scioline di tenuta")]:
-                    sub = prod[prod["famiglia"] == famiglia].copy()
-                    if not sub.empty:
-                        st.markdown(f"#### {titolo}")
-                        _render_gara_preparazione_visuale(sub, famiglia)
-                        tabella_gara = _gara_prodotti_tabella_visuale(sub, famiglia)
-                        if not tabella_gara.empty:
-                            st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
-
             rig = leggi_df(
                 """SELECT gr.ordine, gr.direzione, gr.hand_drive, gr.zona_da, gr.zona_a, gr.note,
                           p1.nome AS nome1, p1.foto_data AS foto_data_1, p1.foto_mime AS foto_mime_1,
@@ -10101,22 +10115,63 @@ def pagina_gare():
                    LEFT JOIN catalogo_prodotti p2 ON p2.id = gr.rigatura_prodotto_id_2
                    WHERE gr.gara_id = ? ORDER BY gr.ordine""", (gid,)
             )
-            if not rig.empty:
-                st.markdown("#### Rigature")
-                _render_gara_rigature_visuale(rig, _testo_pulito(gara.get("tecnica")) or "Skating")
-                rigshow = []
-                for rr in rig.to_dict("records"):
-                    n1, n2 = _testo_pulito(rr.get("nome1")), _testo_pulito(rr.get("nome2"))
-                    rigshow.append({
-                        "Rigatura": f"{n1}/{n2}" if n2 else n1,
-                        "Direzione": _testo_pulito(rr.get("direzione")) or "—",
-                        "Hand drive": "Sì" if rr.get("hand_drive") else "—",
-                        "Zona": f"{_testo_pulito(rr.get('zona_da'))} → {_testo_pulito(rr.get('zona_a'))}",
-                        "Note": _testo_pulito(rr.get("note")),
-                    })
-                st.dataframe(pd.DataFrame(rigshow), hide_index=True, use_container_width=True)
-            if _testo_pulito(gara.get("note")):
-                st.caption(f"Note preparazione: {gara.get('note')}")
+
+            tecnica_gara = (_testo_pulito(gara.get("tecnica")) or "Skating").lower()
+            if tecnica_gara == "classico":
+                tab_overview, tab_scroll, tab_tenuta, tab_rig = st.tabs(["Panoramica", "Scorrimento", "Tenuta", "Rigature"])
+            else:
+                tab_overview, tab_scroll, tab_rig = st.tabs(["Panoramica", "Scorrimento", "Rigature"])
+                tab_tenuta = None
+
+            with tab_overview:
+                st.markdown('<div class="gara-section-caption">Riepilogo rapido della preparazione registrata.</div>', unsafe_allow_html=True)
+                n_scroll = 0 if prod.empty else int((prod["famiglia"] == "scorrimento").sum())
+                n_tenuta = 0 if prod.empty else int((prod["famiglia"] == "tenuta").sum())
+                n_rig = 0 if rig.empty else len(rig)
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Scorrimento", n_scroll)
+                c2.metric("Tenuta", n_tenuta if tecnica_gara == "classico" else "—")
+                c3.metric("Rigature", n_rig)
+                if _testo_pulito(gara.get("note")):
+                    st.caption(f"Note preparazione: {gara.get('note')}")
+
+            with tab_scroll:
+                sub = prod[prod["famiglia"] == "scorrimento"].copy() if not prod.empty else pd.DataFrame()
+                if sub.empty:
+                    st.caption("Nessun prodotto di scorrimento registrato.")
+                else:
+                    _render_gara_preparazione_visuale(sub, "scorrimento")
+                    tabella_gara = _gara_prodotti_tabella_visuale(sub, "scorrimento")
+                    if not tabella_gara.empty:
+                        st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
+
+            if tab_tenuta is not None:
+                with tab_tenuta:
+                    sub = prod[prod["famiglia"] == "tenuta"].copy() if not prod.empty else pd.DataFrame()
+                    if sub.empty:
+                        st.caption("Nessuna sciolina di tenuta registrata.")
+                    else:
+                        _render_gara_preparazione_visuale(sub, "tenuta")
+                        tabella_gara = _gara_prodotti_tabella_visuale(sub, "tenuta")
+                        if not tabella_gara.empty:
+                            st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
+
+            with tab_rig:
+                if rig.empty:
+                    st.caption("Nessuna rigatura registrata.")
+                else:
+                    _render_gara_rigature_visuale(rig, _testo_pulito(gara.get("tecnica")) or "Skating")
+                    rigshow = []
+                    for rr in rig.to_dict("records"):
+                        n1, n2 = _testo_pulito(rr.get("nome1")), _testo_pulito(rr.get("nome2"))
+                        rigshow.append({
+                            "Rigatura": f"{n1}/{n2}" if n2 else n1,
+                            "Direzione": _testo_pulito(rr.get("direzione")) or "—",
+                            "Hand drive": "Sì" if rr.get("hand_drive") else "—",
+                            "Zona": f"{_testo_pulito(rr.get('zona_da'))} → {_testo_pulito(rr.get('zona_a'))}",
+                            "Note": _testo_pulito(rr.get("note")),
+                        })
+                    st.dataframe(pd.DataFrame(rigshow), hide_index=True, use_container_width=True)
 
             try:
                 pdf_gara = _crea_pdf_gara(gara, prod, rig)
