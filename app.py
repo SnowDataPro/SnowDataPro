@@ -5221,6 +5221,30 @@ def _normalizza_foto_catalogo_display(dati_in, canvas=(980, 560), fill_ratio=0.9
         return bytes(dati_in)
 
 
+def _mostra_foto_catalogo_card(foto_data, alt="Prodotto"):
+    """Renderizza la foto del catalogo in un pannello HTML full-width."""
+    if not foto_data:
+        return False
+    try:
+        if isinstance(foto_data, (bytes, bytearray, memoryview)):
+            dati = bytes(foto_data)
+        else:
+            dati = base64.b64decode(str(foto_data))
+        if not dati:
+            return False
+        encoded = base64.b64encode(dati).decode("ascii")
+        alt_txt = html_escape(str(alt or "Prodotto"))
+        html_img = (
+            '<div class="catalog-product-image-stage">'
+            f'<img src="data:image/jpeg;base64,{encoded}" alt="{alt_txt}">'
+            '</div>'
+        )
+        st.markdown(html_img, unsafe_allow_html=True)
+        return True
+    except Exception:
+        return False
+
+
 def _foto_catalogo_ids(categoria, ids):
     """Recupera/decodifica solo le foto necessarie e le conserva nella sessione."""
     ids_puliti = []
@@ -8376,7 +8400,10 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     foto_data = foto_catalogo.get(prodotto_id)
 
                     if foto_data:
-                        _mostra_foto_db(foto_data)
+                        _mostra_foto_catalogo_card(
+                            foto_data,
+                            alt=f"{marca_prodotto} {nome_prodotto}".strip(),
+                        )
                     else:
                         st.markdown(
                             '<div class="catalog-image-placeholder">'
@@ -17574,6 +17601,58 @@ st.markdown(
         align-items: center !important;
         justify-content: center !important;
         box-sizing: border-box !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# ============================================================
+# SNOWDATAPRO — FULL-WIDTH PRODUCT IMAGE STAGE v12
+# ============================================================
+st.markdown(
+    """
+    <style>
+    div[class*="st-key-catalog_card_"] .catalog-product-image-stage {
+        width: 100% !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
+        height: 224px !important;
+        min-height: 224px !important;
+        max-height: 224px !important;
+        box-sizing: border-box !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        overflow: hidden !important;
+        margin: 0 0 .85rem 0 !important;
+        padding: .38rem !important;
+        background: #f8fafc !important;
+        border: 1px solid rgba(255,255,255,.10) !important;
+        border-radius: 16px !important;
+    }
+
+    div[class*="st-key-catalog_card_"] .catalog-product-image-stage img {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100% !important;
+        max-height: 100% !important;
+        display: block !important;
+        object-fit: contain !important;
+        object-position: center center !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border-radius: 11px !important;
+    }
+
+    div[class*="st-key-catalog_card_"] .catalog-image-placeholder {
+        width: 100% !important;
+        height: 224px !important;
+        min-height: 224px !important;
+        max-height: 224px !important;
+        box-sizing: border-box !important;
+        margin-bottom: .85rem !important;
     }
     </style>
     """,
