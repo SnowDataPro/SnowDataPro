@@ -3737,225 +3737,6 @@ st.markdown(
 )
 
 
-st.markdown(
-    """
-    <style>
-    /* ======================================================
-       SNOWDATAPRO — DARK APP BACKGROUND (v7)
-       Primo step: applicazione di uno sfondo scuro premium
-       senza toccare la logica dell'app.
-       ====================================================== */
-
-    :root {
-        --bg-main: #0b1420;
-        --bg-sidebar: #09121c;
-        --surface: #111b29;
-        --surface-soft: #162233;
-
-        --text-main: #eef4fb;
-        --text-secondary: #b8c5d3;
-        --text-light: #8ea1b5;
-
-        --border: #233447;
-        --border-strong: #2c4057;
-
-        --accent: #1ea7ff;
-        --accent-dark: #1188d5;
-        --accent-soft: rgba(30, 167, 255, 0.10);
-
-        --shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.20);
-        --shadow-card: 0 16px 36px rgba(0, 0, 0, 0.24);
-    }
-
-    html,
-    body,
-    :root,
-    [data-testid="stAppViewContainer"],
-    [data-testid="stApp"] {
-        --primary-color: #1ea7ff !important;
-        --background-color: #0b1420 !important;
-        --secondary-background-color: #111b29 !important;
-        --text-color: #eef4fb !important;
-        color-scheme: dark !important;
-        background-color: #0b1420 !important;
-        color: #eef4fb !important;
-    }
-
-    .stApp {
-        background:
-            radial-gradient(circle at top right, rgba(33, 110, 173, 0.20), transparent 24%),
-            linear-gradient(180deg, #0c1521 0px, #0b1420 260px, #09111a 100%) !important;
-        color: var(--text-main) !important;
-    }
-
-    div[class*="st-key-sector_page_content"] {
-        background:
-            radial-gradient(circle at top right, rgba(33, 110, 173, 0.18), transparent 24%),
-            linear-gradient(180deg, #0c1521 0px, #0b1420 260px, #09111a 100%) !important;
-    }
-
-    h1, h2, h3, h4, h5, h6,
-    p, label, span, small,
-    .stCaption, [data-testid="stCaptionContainer"] {
-        color: inherit;
-    }
-
-    p, label, .stCaption, [data-testid="stCaptionContainer"] {
-        color: var(--text-secondary) !important;
-    }
-
-    .stMarkdown, .stMarkdown p, .stMarkdown div, .stMarkdown li {
-        color: var(--text-secondary);
-    }
-
-    [data-testid="stVerticalBlockBorderWrapper"],
-    [data-testid="stForm"],
-    [data-testid="stExpander"] > details,
-    [data-testid="stMetric"],
-    div[class*="st-key-catalog_form_panel_"],
-    div[class*="st-key-catalog_filter_panel_"],
-    div[class*="st-key-sector_card"],
-    .element-container .stAlert {
-        background: rgba(17, 27, 41, 0.88) !important;
-        border: 1px solid var(--border) !important;
-        box-shadow: var(--shadow-soft) !important;
-        color: var(--text-main) !important;
-    }
-
-    /* Controlli */
-    [data-testid="stTextInput"] [data-baseweb="input"],
-    [data-testid="stNumberInput"] [data-baseweb="input"],
-    [data-testid="stDateInput"] [data-baseweb="input"],
-    [data-testid="stTimeInput"] [data-baseweb="input"],
-    [data-testid="stSelectbox"] [data-baseweb="select"] > div,
-    [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
-    [data-testid="stTextArea"] textarea,
-    [data-testid="stFileUploaderDropzone"] {
-        background: #111c29 !important;
-        background-color: #111c29 !important;
-        color: #eef4fb !important;
-        border: 1px solid #2a3d52 !important;
-        box-shadow: none !important;
-        color-scheme: dark !important;
-    }
-
-    [data-testid="stTextInput"] input,
-    [data-testid="stNumberInput"] input,
-    [data-testid="stDateInput"] input,
-    [data-testid="stTimeInput"] input,
-    [data-testid="stSelectbox"] input,
-    [data-testid="stMultiSelect"] input,
-    [data-testid="stTextArea"] textarea,
-    [data-testid="stSelectbox"] [data-baseweb="select"] span,
-    [data-testid="stMultiSelect"] [data-baseweb="select"] span,
-    [data-testid="stFileUploaderDropzone"] * {
-        color: #eef4fb !important;
-        -webkit-text-fill-color: #eef4fb !important;
-        caret-color: #eef4fb !important;
-    }
-
-    [data-testid="stTextInput"] input::placeholder,
-    [data-testid="stNumberInput"] input::placeholder,
-    [data-testid="stDateInput"] input::placeholder,
-    [data-testid="stTimeInput"] input::placeholder,
-    [data-testid="stSelectbox"] input::placeholder,
-    [data-testid="stMultiSelect"] input::placeholder,
-    [data-testid="stTextArea"] textarea::placeholder {
-        color: #8ea1b5 !important;
-        -webkit-text-fill-color: #8ea1b5 !important;
-        opacity: 1 !important;
-    }
-
-    [data-testid="stSelectbox"] svg,
-    [data-testid="stMultiSelect"] svg,
-    [data-testid="stDateInput"] svg,
-    [data-testid="stTimeInput"] svg,
-    [data-testid="stNumberInput"] svg {
-        color: #9eb0c2 !important;
-        fill: #9eb0c2 !important;
-    }
-
-    /* Menu popup */
-    div[data-baseweb="popover"],
-    div[data-baseweb="popover"] > div,
-    div[data-baseweb="popover"] ul,
-    div[role="listbox"],
-    div[role="option"] {
-        background: #111b29 !important;
-        background-color: #111b29 !important;
-        color: #eef4fb !important;
-        border-color: #233447 !important;
-        color-scheme: dark !important;
-    }
-
-    div[role="option"] *,
-    div[data-baseweb="popover"] * {
-        color: #eef4fb !important;
-        -webkit-text-fill-color: #eef4fb !important;
-    }
-
-    div[role="option"]:hover,
-    div[role="option"][aria-selected="true"] {
-        background: #17314a !important;
-        background-color: #17314a !important;
-    }
-
-    /* Tabs e chips */
-    button[role="tab"] {
-        background: rgba(17, 27, 41, 0.92) !important;
-        border: 1px solid var(--border) !important;
-        color: var(--text-secondary) !important;
-    }
-
-    button[role="tab"][aria-selected="true"] {
-        background: rgba(30, 167, 255, 0.14) !important;
-        border-color: rgba(30, 167, 255, 0.45) !important;
-        color: #eef4fb !important;
-    }
-
-    [data-testid="stMetric"] label,
-    [data-testid="stMetric"] [data-testid="stMetricLabel"],
-    [data-testid="stMetric"] [data-testid="stMetricValue"] {
-        color: #eef4fb !important;
-    }
-
-    [data-testid="stExpander"] summary,
-    [data-testid="stExpander"] summary * {
-        color: #eef4fb !important;
-    }
-
-    /* Tabelle / dataframe */
-    [data-testid="stDataFrame"],
-    [data-testid="stTable"] {
-        background: rgba(17, 27, 41, 0.92) !important;
-        border: 1px solid var(--border) !important;
-        border-radius: 14px !important;
-    }
-
-    /* Bottone apri sidebar coerente col dark */
-    button[aria-label="Open sidebar"],
-    button[title="Open sidebar"] {
-        background: #111c29 !important;
-        color: #eef4fb !important;
-        border: 1px solid #2a3d52 !important;
-    }
-
-    button[aria-label="Open sidebar"] svg,
-    button[title="Open sidebar"] svg {
-        color: #eef4fb !important;
-        fill: #eef4fb !important;
-    }
-
-    /* Divider e testo secondario */
-    hr {
-        border-color: #233447 !important;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True
-)
-
-
 
 # ============================================================
 # SNOWDATAPRO — POLISH GRAFICO GLOBALE
@@ -17136,3 +16917,289 @@ with st.container(key="sector_page_content"):
             "In questa prima versione il backup è solo in esportazione. "
             "L'importazione verrà aggiunta dopo aver stabilizzato la struttura del database."
         )
+
+# ============================================================
+# SNOWDATAPRO — PREMIUM DARK THEME FINAL OVERRIDE
+# Deve restare in fondo al file: viene emesso dopo tutte le pagine e
+# prevale sui CSS locali generati dai singoli componenti.
+# ============================================================
+st.markdown(
+    """
+    <style>
+    :root {
+        --dark-bg-0: #07101a;
+        --dark-bg-1: #0a1420;
+        --dark-bg-2: #0e1a28;
+        --dark-surface: #111f2f;
+        --dark-surface-2: #162638;
+        --dark-border: #263b50;
+        --dark-border-soft: #1d3043;
+        --dark-text: #f2f6fb;
+        --dark-text-2: #b7c5d3;
+        --dark-text-3: #8194a7;
+        --dark-accent: #12a8f4;
+        --dark-accent-soft: rgba(18,168,244,.14);
+    }
+
+    /* Fondo app reale */
+    html, body,
+    [data-testid="stApp"],
+    [data-testid="stAppViewContainer"],
+    [data-testid="stMain"],
+    .stApp,
+    .main {
+        background: #07101a !important;
+        background-color: #07101a !important;
+        color: var(--dark-text) !important;
+        color-scheme: dark !important;
+    }
+
+    [data-testid="stAppViewContainer"] {
+        background:
+            radial-gradient(circle at 82% 4%, rgba(24,118,184,.22) 0%, rgba(24,118,184,0) 28%),
+            radial-gradient(circle at 14% 82%, rgba(0,84,150,.13) 0%, rgba(0,84,150,0) 30%),
+            linear-gradient(180deg, #0b1623 0%, #08121d 55%, #07101a 100%) !important;
+    }
+
+    /* Il contenuto centrale aveva un background chiaro proprio */
+    div[class*="st-key-sector_page_content"] {
+        background:
+            radial-gradient(circle at 90% 0%, rgba(24,118,184,.16) 0%, rgba(24,118,184,0) 28%),
+            linear-gradient(180deg, #0b1623 0%, #08121d 55%, #07101a 100%) !important;
+        color: var(--dark-text) !important;
+    }
+
+    .block-container {
+        background: transparent !important;
+    }
+
+    /* Tipografia */
+    h1, h2, h3, h4, h5, h6,
+    [data-testid="stMarkdownContainer"] h1,
+    [data-testid="stMarkdownContainer"] h2,
+    [data-testid="stMarkdownContainer"] h3,
+    [data-testid="stMarkdownContainer"] h4 {
+        color: var(--dark-text) !important;
+    }
+
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stCaptionContainer"],
+    .stCaption,
+    label {
+        color: var(--dark-text-2) !important;
+    }
+
+    /* Expander / card / pannelli Streamlit */
+    [data-testid="stExpander"] > details,
+    [data-testid="stExpander"] > details[open],
+    [data-testid="stForm"],
+    [data-testid="stMetric"],
+    [data-testid="stVerticalBlockBorderWrapper"],
+    div[class*="st-key-catalog_form_panel_"],
+    div[class*="st-key-catalog_filter_panel_"] {
+        background: linear-gradient(180deg, rgba(18,32,48,.96), rgba(13,25,38,.96)) !important;
+        border: 1px solid var(--dark-border) !important;
+        box-shadow: 0 14px 36px rgba(0,0,0,.24) !important;
+        color: var(--dark-text) !important;
+    }
+
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary *,
+    [data-testid="stMetric"] *,
+    [data-testid="stMetricLabel"],
+    [data-testid="stMetricValue"] {
+        color: var(--dark-text) !important;
+    }
+
+    /* Input e select */
+    [data-testid="stTextInput"] [data-baseweb="input"],
+    [data-testid="stNumberInput"] [data-baseweb="input"],
+    [data-testid="stDateInput"] [data-baseweb="input"],
+    [data-testid="stTimeInput"] [data-baseweb="input"],
+    [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+    [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+    [data-testid="stTextArea"] textarea,
+    [data-testid="stFileUploaderDropzone"] {
+        background: #0e1b29 !important;
+        background-color: #0e1b29 !important;
+        border-color: #2b4359 !important;
+        color: var(--dark-text) !important;
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,.015) !important;
+        color-scheme: dark !important;
+    }
+
+    [data-testid="stTextInput"] [data-baseweb="input"] > *,
+    [data-testid="stNumberInput"] [data-baseweb="input"] > *,
+    [data-testid="stDateInput"] [data-baseweb="input"] > *,
+    [data-testid="stTimeInput"] [data-baseweb="input"] > *,
+    [data-testid="stSelectbox"] [data-baseweb="select"] > div > *,
+    [data-testid="stMultiSelect"] [data-baseweb="select"] > div > * {
+        background: transparent !important;
+        background-color: transparent !important;
+    }
+
+    input, textarea,
+    [data-baseweb="select"] span,
+    [data-baseweb="input"] span,
+    [data-testid="stFileUploaderDropzone"] * {
+        color: var(--dark-text) !important;
+        -webkit-text-fill-color: var(--dark-text) !important;
+    }
+
+    input::placeholder, textarea::placeholder {
+        color: #788da1 !important;
+        -webkit-text-fill-color: #788da1 !important;
+        opacity: 1 !important;
+    }
+
+    [data-baseweb="select"] svg,
+    [data-testid="stNumberInput"] svg,
+    [data-testid="stDateInput"] svg,
+    [data-testid="stTimeInput"] svg {
+        color: #9fb1c2 !important;
+        fill: #9fb1c2 !important;
+    }
+
+    /* Dropdown */
+    div[data-baseweb="popover"],
+    div[data-baseweb="popover"] > div,
+    div[data-baseweb="popover"] ul,
+    div[role="listbox"],
+    div[role="option"] {
+        background: #111f2f !important;
+        background-color: #111f2f !important;
+        color: var(--dark-text) !important;
+        border-color: var(--dark-border) !important;
+    }
+    div[role="option"] *, div[data-baseweb="popover"] * {
+        color: var(--dark-text) !important;
+        -webkit-text-fill-color: var(--dark-text) !important;
+    }
+    div[role="option"]:hover,
+    div[role="option"][aria-selected="true"] {
+        background: #193550 !important;
+        background-color: #193550 !important;
+    }
+
+    /* Tabs */
+    [data-baseweb="tab-list"] {
+        border-bottom-color: var(--dark-border-soft) !important;
+    }
+    [data-baseweb="tab"] {
+        color: #8fa2b5 !important;
+    }
+    [data-baseweb="tab"][aria-selected="true"] {
+        color: var(--dark-text) !important;
+    }
+
+    /* Gare: componenti custom che prima restavano bianchi */
+    .gara-summary-pill {
+        background: #122335 !important;
+        border-color: #29445c !important;
+        color: #c9d6e2 !important;
+        box-shadow: none !important;
+    }
+    .gara-summary-pill strong { color: #f4f8fc !important; }
+    .gara-snow-chip {
+        background: rgba(18,168,244,.10) !important;
+        border-color: rgba(18,168,244,.24) !important;
+        color: #bfe7fb !important;
+    }
+    .gara-section-caption { color: #91a4b7 !important; }
+
+    .gara-prep-wrap,
+    .gara-rig-wrap {
+        background: linear-gradient(180deg,#111f2f 0%,#0d1926 100%) !important;
+        border-color: #263b50 !important;
+        box-shadow: 0 12px 30px rgba(0,0,0,.22) !important;
+    }
+    .gara-prep-name,
+    .gara-rig-work-name,
+    .gara-rig-work-plus,
+    .gara-prep-plus,
+    .gara-tenuta-group-name-cell,
+    .gara-tenuta-group-role {
+        color: #e8f0f7 !important;
+    }
+    .gara-prep-role,
+    .gara-prep-note,
+    .gara-rig-note { color: #8fa2b5 !important; }
+
+    /* Tooltip custom: dark premium */
+    .gara-product-tooltip,
+    .gara-rig-work-tooltip {
+        background: #122131 !important;
+        color: var(--dark-text) !important;
+        border-color: #2a4359 !important;
+        box-shadow: 0 24px 64px rgba(0,0,0,.42) !important;
+    }
+    .gara-product-tooltip-title,
+    .gara-rig-tooltip-title,
+    .gara-rig-tooltip-handdrive-text,
+    .gara-scroll-tech-value,
+    .gara-hover-note-text { color: #eef4fb !important; }
+    .gara-scroll-tech-label,
+    .gara-hover-note-label { color: #8fa2b5 !important; }
+    .gara-rig-tooltip-ski,
+    .gara-rig-tooltip-direction-img {
+        background: #f7f9fb !important;
+    }
+
+    /* Catalogo / card prodotto: contenitore dark, immagine resta leggibile */
+    .product-card,
+    .catalog-card,
+    div[class*="product-card"],
+    div[class*="catalog-card"] {
+        background: linear-gradient(180deg,#122131,#0d1926) !important;
+        border-color: #263b50 !important;
+        color: var(--dark-text) !important;
+    }
+
+    /* Tabelle */
+    [data-testid="stDataFrame"],
+    [data-testid="stTable"],
+    [data-testid="stDataEditor"] {
+        background: #101d2b !important;
+        border-color: #263b50 !important;
+        color: var(--dark-text) !important;
+    }
+
+    table, thead, tbody, tr, th, td {
+        border-color: #263b50 !important;
+    }
+    th { background: #142638 !important; color: #dce7f1 !important; }
+    td { background: #0f1c29 !important; color: #bac8d5 !important; }
+
+    /* Alert / info */
+    [data-testid="stAlert"] {
+        background: #102335 !important;
+        border-color: #28465e !important;
+        color: #d9e7f2 !important;
+    }
+    [data-testid="stAlert"] * { color: inherit !important; }
+
+    /* Separatori */
+    hr { border-color: #23384c !important; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: #08121c; }
+    ::-webkit-scrollbar-thumb { background: #2b4155; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #38536c; }
+
+    /* Pulsante di riapertura sidebar */
+    button[aria-label="Open sidebar"],
+    button[title="Open sidebar"] {
+        background: #101d2b !important;
+        color: #eef4fb !important;
+        border-color: #2a4056 !important;
+    }
+    button[aria-label="Open sidebar"] svg,
+    button[title="Open sidebar"] svg {
+        color: #eef4fb !important;
+        fill: #eef4fb !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
