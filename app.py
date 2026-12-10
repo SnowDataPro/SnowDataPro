@@ -6949,6 +6949,135 @@ def _pannello_aggiornamento_massivo_foto(categoria):
                 st.error(f'Aggiornamento non completato: {exc}')
 
 
+def _catalog_performance_index(categoria):
+    """Statistiche descrittive per catalogo, indipendenti dal motore di ricerca.
+    Una presenza per sessione/gara; una posizione media per confronto.
+    Non si attribuiscono vittorie ai componenti comuni a tutte le preparazioni.
+    """
+    from collections import defaultdict
+    from statistics import mean, pstdev
+
+    def pid_set(*values):
+        ids = set()
+        for value in values:
+            try:
+                if value is not None and not pd.isna(value):
+                    ids.add(int(value))
+            except (TypeError, ValueError, OverflowError):
+                pass
+        return ids
+
+    def rank_of(value):
+        try:
+            v = float(value)
+            if math.isfinite(v) and v >= 1 and v.is_integer():
+                return int(v)
+        except (TypeError, ValueError, OverflowError):
+            pass
+        return None
+
+    sessions = defaultdict(list)
+    if categoria == "scorrimento":
+        fields = ("base_prodotto_id", "paraffina_prodotto_id", "top_coating_prodotto_id", "liquido_prodotto_id")
+        focus = {"Test basi": fields[0], "Test paraffine": fields[1],
+                 "Test top coating": fields[2], "Test liquidi": fields[3]}
+        rows = leggi_df("""SELECT a.sessione_id, a.posizione, a.base_prodotto_id,
+            a.paraffina_prodotto_id, a.top_coating_prodotto_id, a.liquido_prodotto_id,
+            s.categoria_test_scorrimento FROM test_scorrimento_aste a
+            JOIN sessioni s ON s.id=a.sessione_id""").to_dict("records")
+        for r in rows:
+            all_ids = pid_set(*(r.get(f) for f in fields))
+            field = focus.get(r.get("categoria_test_scorrimento"))
+            relevant = pid_set(r.get(field)) if field else all_ids
+            sessions[int(r["sessione_id"])].append((rank_of(r.get("posizione")), all_ids, relevant))
+    elif categoria == "tenuta":
+        rows = leggi_df("""SELECT p.sessione_id, p.posizione, p.base_prodotto_id,
+            p.sciolina_prodotto_id, p.copertura_prodotto_id, p.base_prodotti_ids,
+            p.sciolina_prodotti_ids, p.copertura_prodotti_ids FROM test_tenuta_preparazioni p
+            JOIN sessioni s ON s.id=p.sessione_id""").to_dict("records")
+        for r in rows:
+            ids = set()
+            for role in ("base", "sciolina", "copertura"):
+                ids.update(_tenuta_ids_da_json(r.get(role+"_prodotti_ids"), r.get(role+"_prodotto_id")))
+            sessions[int(r["sessione_id"])].append((rank_of(r.get("posizione")), ids, ids))
+    elif categoria == "rigatura":
+        rows = leggi_df("""SELECT a.id AS asta_id,a.sessione_id,a.posizione,
+            c.rigatura_prodotto_id,c.rigatura_prodotto_id_2 FROM test_rigature_aste a
+            JOIN sessioni s ON s.id=a.sessione_id LEFT JOIN test_rigature_componenti c
+            ON c.test_rigatura_asta_id=a.id""").to_dict("records")
+        aste = {}
+        for r in rows:
+            a = aste.setdefault(int(r["asta_id"]), [int(r["sessione_id"]), rank_of(r.get("posizione")), set()])
+            a[2].update(pid_set(r.get("rigatura_prodotto_id"), r.get("rigatura_prodotto_id_2")))
+        for sid, rank, ids in aste.values():
+            sessions[sid].append((rank, ids, ids))
+
+    records = defaultdict(lambda: {"test": 0, "gare": 0, "vittorie": 0, "posizioni": [], "relative": []})
+    for entries in sessions.values():
+        all_ids = set().union(*(e[1] for e in entries))
+        for pid in all_ids:
+            records[pid]["test"] += 1
+        valid = [e for e in entries if e[0] is not None]
+        # Una classifica incompleta o priva di almeno due posizioni distinte non è confrontabile.
+        if len(valid) != len(entries) or len(valid) < 2 or len({e[0] for e in valid}) < 2 or min(e[0] for e in valid) != 1:
+            continue
+        n = len(valid)
+        by_product = defaultdict(list)
+        # Per prodotti ripetuti in più preparazioni si media il piazzamento nel singolo test.
+        for rank, _, relevant in valid:
+            for pid in relevant:
+                by_product[pid].append(rank)
+        all_ranks = [e[0] for e in valid]
+        score_by_rank = {rank: (sum(p > rank for p in all_ranks) + .5*(sum(p == rank for p in all_ranks)-1))/(n-1) for rank in set(all_ranks)}
+        for pid, ranks in by_product.items():
+            if len(ranks) == n:
+                continue
+            rec = records[pid]
+            rec["posizioni"].append(mean(ranks))
+            # Percentile empirico: quota delle altre preparazioni battute (pari merito = mezzo punto).
+            scores = [score_by_rank[rank] for rank in ranks]
+            rec["relative"].append(mean(scores))
+            rec["vittorie"] += int(1 in ranks)
+
+    if categoria == "rigatura":
+        race_rows = leggi_df("""SELECT r.gara_id,r.rigatura_prodotto_id,r.rigatura_prodotto_id_2
+            FROM gara_rigature r JOIN gare g ON g.id=r.gara_id""").to_dict("records")
+        races = {(int(r["gara_id"]), p) for r in race_rows for p in pid_set(r.get("rigatura_prodotto_id"),r.get("rigatura_prodotto_id_2"))}
+    else:
+        race_rows = leggi_df("""SELECT DISTINCT gp.gara_id,gp.prodotto_id FROM gara_prodotti gp
+            JOIN gare g ON g.id=gp.gara_id WHERE gp.famiglia=? AND gp.prodotto_id IS NOT NULL""", (categoria,)).to_dict("records")
+        races = {(int(r["gara_id"]), p) for r in race_rows for p in pid_set(r.get("prodotto_id"))}
+    for _, pid in races:
+        records[pid]["gare"] += 1
+    result = {}
+    for pid, r in records.items():
+        n = len(r["posizioni"])
+        relative = mean(r["relative"]) if n else None
+        spread = pstdev(r["relative"]) if n >= 3 else None
+        result[pid] = dict(test=r["test"], gare=r["gare"], vittorie=r["vittorie"], valutabili=n,
+                           media=mean(r["posizioni"]) if n else None,
+                           relative=relative, spread=spread,
+                           top=bool(n >= 5 and r["vittorie"]/n >= .4 and relative >= .7))
+    return result
+
+
+def _catalog_performance_html(stats):
+    test, gare = stats.get("test",0), stats.get("gare",0)
+    n, wins = stats.get("valutabili",0), stats.get("vittorie",0)
+    media, relative, spread = stats.get("media"), stats.get("relative"), stats.get("spread")
+    def fmt(x):
+        return f"{x:.1f}".replace(".", ",") if x is not None else "—"
+    cells = [("Gare",str(gare)), ("Test",str(test)), ("Vittorie",str(wins)),
+             ("Pos. media",fmt(media)), ("% vittorie",f"{wins/n:.0%}" if n else "—"),
+             ("Indice relativo",f"{relative:.0%}" if relative is not None else "—")]
+    items = "".join(f'<div class="sdp-perf-cell"><span>{html_escape(k)}</span><b>{html_escape(v)}</b></div>' for k,v in cells)
+    reg = "Dati insufficienti" if spread is None else ("Alta" if spread <= .15 else "Media" if spread <= .30 else "Bassa")
+    extra = f'{n} confronti valutabili · Costanza: {reg}'
+    star = '<span class="sdp-top-star">★ Top storico</span>' if stats.get("top") else ""
+    return ('<div class="sdp-perf-panel"><div class="sdp-perf-heading">Performance '+star+'</div>'
+            '<div class="sdp-perf-grid">'+items+'</div><div class="sdp-perf-note">'+extra+'</div></div>')
+
+
 @st.fragment
 def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
     mostra_banner(titolo, sottotitolo)
@@ -8558,11 +8687,14 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
             for rec_scenario in scenari_card_df.to_dict("records"):
                 scenari_card_map.setdefault(int(rec_scenario["prodotto_id"]), []).append(rec_scenario)
 
+    performance_map = _catalog_performance_index(categoria)
+
     for start_idx in range(0, len(righe), 3):
         colonne = st.columns(3)
 
         for col_idx, prodotto in enumerate(righe[start_idx:start_idx + 3]):
             prodotto_id = int(prodotto["id"])
+            performance = performance_map.get(prodotto_id, {})
 
             with colonne[col_idx]:
                 with st.container(
@@ -8579,18 +8711,12 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         prodotto.get("tipo") or ""
                     ).strip()
 
-                    if tipo_prodotto:
-                        st.markdown(
-                            f'<div class="catalog-product-category">'
-                            f'{tipo_prodotto}'
-                            f'</div>',
-                            unsafe_allow_html=True,
-                        )
-                    else:
-                        st.markdown(
-                            '<div class="catalog-product-category">&nbsp;</div>',
-                            unsafe_allow_html=True,
-                        )
+                    star_html = ('<span class="sdp-top-star" title="Top storico: almeno 5 confronti, 40% vittorie e indice relativo almeno 70%">★ Top</span>' if performance.get("top") else "")
+                    st.markdown(
+                        '<div class="sdp-catalog-card-head"><div class="catalog-product-category">'
+                        + (html_escape(tipo_prodotto) if tipo_prodotto else "&nbsp;")
+                        + '</div>' + star_html + '</div>', unsafe_allow_html=True,
+                    )
 
                     foto_data = foto_catalogo.get(prodotto_id)
 
@@ -8754,7 +8880,19 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         prodotto.get("descrizione") or ""
                     ).strip()
 
-                    with st.expander("Scheda completa"):
+                    media_hover = performance.get("media")
+                    media_hover_txt = f"{media_hover:.1f}".replace(".", ",") if media_hover is not None else "—"
+                    anteprima_hover = (f"**{titolo_card}**\n\n"
+                                       f"Gare: {performance.get('gare',0)} · Test: {performance.get('test',0)} · "
+                                       f"Vittorie: {performance.get('vittorie',0)} · Posizione media: {media_hover_txt}\n\n"
+                                       "Clicca su Dettagli per la scheda completa.")
+                    with st.popover("Dettagli", use_container_width=True, help=anteprima_hover):
+                        st.markdown(f"### {titolo_card}")
+                        if categoria_tenuta and temp_card_html:
+                            st.markdown(temp_card_html, unsafe_allow_html=True)
+                        st.markdown(_catalog_performance_html(performance), unsafe_allow_html=True)
+                        st.caption("Test e gare: presenze distinte. Vittorie e posizione media: solo confronti classificati, escludendo componenti comuni e, nello scorrimento, quelli fuori dal focus. La posizione media pesa ogni test una sola volta. Indice relativo: quota di avversari superati, pari merito a metà. Costanza: variabilità dell'indice fra test (da 3 confronti). La stella richiede almeno 5 confronti, 40% di vittorie e indice relativo ≥70%. I risultati delle combinazioni non isolano l'effetto del singolo prodotto.")
+                        st.divider()
                         if descrizione_prodotto:
                             st.markdown("**Descrizione tecnica**")
                             st.write(descrizione_prodotto)
@@ -17862,3 +18000,27 @@ if hasattr(st, "html"):
     st.html(_SDP_V16_WIDGET_CSS)
 else:
     st.markdown(_SDP_V16_WIDGET_CSS, unsafe_allow_html=True)
+
+
+# SnowDataPro v17 - scheda flottante e statistiche catalogo.
+st.markdown("""<style>
+.sdp-catalog-card-head {display:flex;align-items:flex-start;justify-content:space-between;gap:.45rem;min-height:26px;}
+.sdp-top-star {display:inline-flex;align-items:center;color:#f2c56a !important;font-size:.78rem;font-weight:700;white-space:nowrap;letter-spacing:.01em;}
+.sdp-perf-panel {margin:.3rem 0 .45rem;padding:.8rem;border:1px solid #26323b;border-radius:12px;background:#121920;color:#f2f5f8;}
+.sdp-perf-heading {display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-weight:700;margin-bottom:.65rem;color:#f2f5f8 !important;}
+.sdp-perf-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;}
+.sdp-perf-cell {border:1px solid #26323b;border-radius:8px;padding:.5rem .65rem;background:#182129;display:flex;flex-direction:column;gap:.15rem;}
+.sdp-perf-cell span,.sdp-perf-note {color:#b4c0c9 !important;font-size:.75rem;}
+.sdp-perf-cell b {color:#00d4e8 !important;font-size:1.13rem;font-variant-numeric:tabular-nums;}
+.sdp-perf-note {margin-top:.65rem;}
+[data-testid="stPopoverBody"] {background:#121920 !important;color:#f2f5f8 !important;max-height:min(75vh,720px);overflow-y:auto !important;}
+[data-testid="stPopoverBody"] h3,[data-testid="stPopoverBody"] p,[data-testid="stPopoverBody"] label {color:#f2f5f8 !important;}
+[data-testid="stPopoverBody"] .snow-detail-panel,[data-testid="stPopoverBody"] .snow-scenario-card {background:#182129 !important;border-color:#26323b !important;color:#f2f5f8 !important;}
+[data-testid="stPopoverBody"] .snow-detail-chip {background:#12303a !important;color:#86e6ed !important;border-color:#27515c !important;}
+[data-testid="stPopoverBody"] .snow-detail-title,[data-testid="stPopoverBody"] .snow-scenario-title,[data-testid="stPopoverBody"] .snow-scenario-label,[data-testid="stPopoverBody"] .snow-detail-label {color:#b4c0c9 !important;}
+[class*="st-key-catalog_card_"] [data-testid="stPopoverButton"] {border:1px solid #28717d !important;background:#121920 !important;border-radius:9px !important;min-height:2.5rem !important;color:#00d4e8 !important;}
+[class*="st-key-catalog_card_"] [data-testid="stPopoverButton"] * {color:#00d4e8 !important;-webkit-text-fill-color:#00d4e8 !important;}
+[class*="st-key-catalog_card_"] .catalog-card-temperature-slot {height:auto !important;min-height:3.5rem !important;max-height:none !important;}
+[class*="st-key-catalog_card_"] .catalog-product-image-stage {margin-bottom:.2rem !important;}
+[class*="st-key-catalog_card_"] .catalog-product-category {margin-bottom:0 !important;}
+</style>""", unsafe_allow_html=True)
