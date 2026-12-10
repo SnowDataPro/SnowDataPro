@@ -4219,7 +4219,12 @@ def _invalida_cache_dati():
 
     # Funzioni che trasformano il catalogo in opzioni UI: vanno invalidate
     # soltanto quando avviene una modifica reale al database.
-    for nome_funzione in ("_gara_catalog_options", "_gara_rigature_options"):
+    for nome_funzione in (
+        "_gara_catalog_options", "_gara_rigature_options",
+        "_catalog_performance_index", "_catalog_scenari_index",
+        "_crea_pdf_gara", "_crea_pdf_test_tenuta",
+        "_crea_pdf_test_rigature", "_crea_pdf_test_scorrimento",
+    ):
         funzione = globals().get(nome_funzione)
         if funzione is not None and hasattr(funzione, "clear"):
             try:
@@ -4308,8 +4313,16 @@ def _inserisci_e_restituisci_id(query, params=()):
 
 
 def sessioni_df():
+    # Le foto dei test sono richieste separatamente quando necessarie.
     return leggi_df("""
-        SELECT *
+        SELECT id, data, ora, luogo, temperatura_aria, temperatura_neve,
+               umidita, meteo, tipo_neve, condizione_pista, note,
+               snow_origine, snow_consistenza, snow_fondo, snow_umidita,
+               snow_forma_grano, snow_granulometria, snow_caratteristiche,
+               zero_batteria, zero_modello_sci, tipo_test,
+               categoria_test_scorrimento, zero_riferimento_id,
+               note_clima, creato_il, foto_pista_mime, foto_pista_nome,
+               foto_neve_mime, foto_neve_nome
         FROM sessioni
         ORDER BY data DESC, id DESC
     """)
@@ -5132,6 +5145,11 @@ def _normalizza_foto_catalogo_display(dati_in, canvas=(980, 560), fill_ratio=0.9
 
         raw = bytes(dati_in)
         img = Image.open(BytesIO(raw))
+        # Il JPEG 1000x1000 era già restituito identico nella v19:
+        # non decodificare un milione di pixel solo per leggere le dimensioni.
+        if img.size == (1000, 1000) and raw[:2] == b"\xff\xd8":
+            img.close()
+            return raw
         img.load()
         img = ImageOps.exif_transpose(img)
 
@@ -5216,7 +5234,7 @@ def _mostra_foto_catalogo_card(foto_data, alt="Prodotto"):
         alt_txt = html_escape(str(alt or "Prodotto"))
         html_img = (
             '<div class="catalog-product-image-stage" style="width:100%;height:224px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#ffffff;border-radius:14px;padding:8px;">'
-            f'<img src="data:image/jpeg;base64,{encoded}" alt="{alt_txt}" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;margin:0;padding:0;">'
+            f'<img src="data:image/jpeg;base64,{encoded}" alt="{alt_txt}" loading="lazy" decoding="async" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;margin:0;padding:0;">'
             '</div>'
         )
         st.markdown(html_img, unsafe_allow_html=True)
@@ -6973,6 +6991,7 @@ def _pannello_aggiornamento_massivo_foto(categoria):
                 st.error(f'Aggiornamento non completato: {exc}')
 
 
+@st.cache_data(ttl=600, max_entries=8, show_spinner=False)
 def _catalog_performance_index(categoria):
     """Statistiche descrittive per catalogo, indipendenti dal motore di ricerca.
     Una presenza per sessione/gara; una posizione media per confronto.
@@ -7100,6 +7119,26 @@ def _catalog_performance_html(stats):
     star = '<span class="sdp-top-star">★ Top storico</span>' if stats.get("top") else ""
     return ('<div class="sdp-perf-panel"><div class="sdp-perf-heading">Performance '+star+'</div>'
             '<div class="sdp-perf-grid">'+items+'</div><div class="sdp-perf-note">'+extra+'</div></div>')
+
+
+@st.cache_data(ttl=600, max_entries=8, show_spinner=False)
+def _catalog_scenari_index(categoria):
+    scenari_card_map = {}
+    scenari_card_df = leggi_df(
+        """
+        SELECT s.prodotto_id, s.ordine, s.snow_origine, s.snow_consistenza, s.snow_fondo,
+               s.snow_umidita, s.snow_forma_grano, s.snow_granulometria, s.snow_caratteristiche
+        FROM catalogo_prodotti_scenari_neve s
+        JOIN catalogo_prodotti p ON p.id = s.prodotto_id
+        WHERE p.categoria = ?
+        ORDER BY s.prodotto_id, s.ordine
+        """,
+        (categoria,),
+    )
+    if not scenari_card_df.empty:
+        for rec_scenario in scenari_card_df.to_dict("records"):
+            scenari_card_map.setdefault(int(rec_scenario["prodotto_id"]), []).append(rec_scenario)
+    return scenari_card_map
 
 
 @st.fragment
@@ -8693,23 +8732,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
     righe = filtrato.to_dict("records")
     foto_catalogo = _foto_catalogo_ids(categoria, [riga["id"] for riga in righe])
 
-    # Carica gli scenari in una sola query per tutte le card visibili.
-    scenari_card_map = {}
-    if usa_condizioni and righe:
-        scenari_card_df = leggi_df(
-            """
-            SELECT s.prodotto_id, s.ordine, s.snow_origine, s.snow_consistenza, s.snow_fondo,
-                   s.snow_umidita, s.snow_forma_grano, s.snow_granulometria, s.snow_caratteristiche
-            FROM catalogo_prodotti_scenari_neve s
-            JOIN catalogo_prodotti p ON p.id = s.prodotto_id
-            WHERE p.categoria = ?
-            ORDER BY s.prodotto_id, s.ordine
-            """,
-            (categoria,),
-        )
-        if not scenari_card_df.empty:
-            for rec_scenario in scenari_card_df.to_dict("records"):
-                scenari_card_map.setdefault(int(rec_scenario["prodotto_id"]), []).append(rec_scenario)
+    scenari_card_map = _catalog_scenari_index(categoria) if usa_condizioni and righe else {}
 
     performance_map = _catalog_performance_index(categoria)
 
@@ -9638,6 +9661,7 @@ def _nome_file_pdf_gara(gara):
     return "_".join(parti) + ".pdf"
 
 
+@st.cache_data(ttl=600, max_entries=64, show_spinner=False)
 def _crea_pdf_gara(gara, df_prodotti, df_rigature):
     """PDF sintetico della preparazione gara, coerente con i download dei test."""
     from io import BytesIO
@@ -10663,7 +10687,11 @@ def pagina_gare():
                     st.dataframe(pd.DataFrame(rigshow), hide_index=True, use_container_width=True)
 
             try:
-                pdf_gara = _crea_pdf_gara(gara, prod, rig)
+                pdf_gara = _crea_pdf_gara(
+                    gara,
+                    prod.drop(columns=["foto_data", "foto_mime"], errors="ignore"),
+                    rig.drop(columns=["foto_data_1", "foto_mime_1", "foto_data_2", "foto_mime_2"], errors="ignore"),
+                )
                 pdf_gara_err = None
             except Exception as exc:
                 pdf_gara = b""
@@ -14037,6 +14065,7 @@ def _nome_file_pdf_test_tenuta(test):
     return "_".join(parti) + ".pdf"
 
 
+@st.cache_data(ttl=600, max_entries=64, show_spinner=False)
 def _crea_pdf_test_tenuta(test, df_righe):
     """PDF compatto e professionale del Test scioline di tenuta."""
     from io import BytesIO
@@ -14144,6 +14173,7 @@ def _nome_file_pdf_test_rigature(test):
     return f"SnowDataPro_test_rigature_{data}" + (f"_{luogo}" if luogo else "") + ".pdf"
 
 
+@st.cache_data(ttl=600, max_entries=64, show_spinner=False)
 def _crea_pdf_test_rigature(test, df_rows, df_comp):
     from io import BytesIO
     from reportlab.lib import colors
@@ -14191,7 +14221,7 @@ def render_form_zero_test():
     edit_zero_session_id = st.session_state.get("zero_edit_session_id")
     # 2. DATI SESSIONE ZERO TEST
     # ------------------------------------------------------------
-    df_sessioni_corrente = sessioni_df()
+    df_sessioni_corrente = sessioni_df() if edit_zero_session_id is not None else pd.DataFrame()
     riga_sessione = None
     if edit_zero_session_id is not None and not df_sessioni_corrente.empty:
         match_sessione = df_sessioni_corrente[
@@ -14806,6 +14836,7 @@ def _nome_file_pdf_test_scorrimento(test):
     return "_".join(parti) + ".pdf"
 
 
+@st.cache_data(ttl=600, max_entries=64, show_spinner=False)
 def _crea_pdf_test_scorrimento(test, df_righe):
     """Crea un PDF professionale del test prodotti scorrimento."""
     from io import BytesIO
@@ -16715,7 +16746,9 @@ with st.container(key="sector_page_content"):
                     )
 
                     try:
-                        pdf_test_scorrimento = _crea_pdf_test_scorrimento(test, df_righe)
+                        pdf_test_scorrimento = _crea_pdf_test_scorrimento(
+                            test, df_righe.drop(columns=["base_foto", "base_mime", "paraffina_foto", "paraffina_mime", "top_foto", "top_mime", "liquido_foto", "liquido_mime"], errors="ignore")
+                        )
                         errore_pdf_test = None
                     except Exception as exc:
                         pdf_test_scorrimento = b""
@@ -16916,7 +16949,7 @@ with st.container(key="sector_page_content"):
                     )
 
                     try:
-                        pdf_rig=_crea_pdf_test_rigature(test,df_rows,df_comp); pdf_err=None
+                        pdf_rig=_crea_pdf_test_rigature(test,df_rows,df_comp.drop(columns=["foto_data", "foto_mime", "foto_data_2", "foto_mime_2"], errors="ignore")); pdf_err=None
                     except Exception as exc:
                         pdf_rig=b""; pdf_err=str(exc)
                     st.markdown('<div style="height:0.45rem"></div>',unsafe_allow_html=True)
@@ -16982,6 +17015,7 @@ with st.container(key="sector_page_content"):
         if df_tenuta_storico.empty:
             st.info("Non ci sono ancora test scioline di tenuta registrati.")
         else:
+            catalogo_tenuta_map = None
             for _, sess in df_tenuta_storico.iterrows():
                 sid = int(sess["id"])
                 test = sess.to_dict()
@@ -17052,22 +17086,23 @@ with st.container(key="sector_page_content"):
                     )
                     # Ricostruisce tutte le scioline presenti in ciascuna singola casella.
                     if not df_det.empty:
-                        df_cat_tenuta_det = leggi_df(
-                            """SELECT id, nome, marca, foto_data, foto_mime
-                               FROM catalogo_prodotti WHERE categoria='tenuta'"""
-                        )
-                        catalogo_tenuta_map = {}
+                        if catalogo_tenuta_map is None:
+                            df_cat_tenuta_det = leggi_df(
+                                """SELECT id, nome, marca, foto_data, foto_mime
+                                   FROM catalogo_prodotti WHERE categoria='tenuta'"""
+                            )
+                            catalogo_tenuta_map = {}
+                            for _, _p in df_cat_tenuta_det.iterrows():
+                                _pid = int(_p["id"])
+                                _marca = str(_p.get("marca") or "").strip()
+                                _nome = str(_p.get("nome") or "").strip()
+                                catalogo_tenuta_map[_pid] = {
+                                    "nome_label": f"{_marca} - {_nome}" if _marca else _nome,
+                                    "foto_data": _p.get("foto_data"),
+                                    "foto_mime": _p.get("foto_mime"),
+                                }
                         for _col_info in ["base_prodotti_info", "sciolina_prodotti_info", "copertura_prodotti_info"]:
                             df_det[_col_info] = pd.Series([None] * len(df_det), index=df_det.index, dtype="object")
-                        for _, _p in df_cat_tenuta_det.iterrows():
-                            _pid = int(_p["id"])
-                            _marca = str(_p.get("marca") or "").strip()
-                            _nome = str(_p.get("nome") or "").strip()
-                            catalogo_tenuta_map[_pid] = {
-                                "nome_label": f"{_marca} - {_nome}" if _marca else _nome,
-                                "foto_data": _p.get("foto_data"),
-                                "foto_mime": _p.get("foto_mime"),
-                            }
                         for _idx, _r in df_det.iterrows():
                             for _strato, _pref in [("Base", "base"), ("Sciolina", "sciolina"), ("Copertura", "copertura")]:
                                 _ids = _tenuta_ids_da_json(
