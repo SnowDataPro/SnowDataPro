@@ -5225,6 +5225,30 @@ def _mostra_foto_catalogo_card(foto_data, alt="Prodotto"):
         return False
 
 
+def _mostra_foto_catalogo_dialog(foto_data, alt="Prodotto"):
+    """Renderizza la foto nella finestra Dettagli con dimensione maggiore."""
+    if not foto_data:
+        return False
+    try:
+        if isinstance(foto_data, (bytes, bytearray, memoryview)):
+            dati = bytes(foto_data)
+        else:
+            dati = base64.b64decode(str(foto_data))
+        if not dati:
+            return False
+        encoded = base64.b64encode(dati).decode("ascii")
+        alt_txt = html_escape(str(alt or "Prodotto"))
+        html_img = (
+            '<div class="product-dialog-image-stage" style="width:100%;height:320px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#ffffff;border-radius:16px;padding:14px;margin:0 0 12px 0;">'
+            f'<img src="data:image/jpeg;base64,{encoded}" alt="{alt_txt}" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;margin:0;padding:0;">'
+            '</div>'
+        )
+        st.markdown(html_img, unsafe_allow_html=True)
+        return True
+    except Exception:
+        return False
+
+
 def _foto_catalogo_ids(categoria, ids):
     """Recupera/decodifica solo le foto necessarie e le conserva nella sessione."""
     ids_puliti = []
@@ -8900,8 +8924,13 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                             prodotto=prodotto, prodotto_id=prodotto_id,
                             performance=performance, temp_card_html=temp_card_html,
                             descrizione_prodotto=descrizione_prodotto,
+                            foto_data=foto_data, titolo_card=titolo_card,
                         ):
                             with st.container(key=f"product_dialog_{categoria}_{prodotto_id}"):
+                                _mostra_foto_catalogo_dialog(
+                                    foto_data,
+                                    alt=titolo_card,
+                                )
                                 if categoria_tenuta and temp_card_html:
                                     st.markdown(temp_card_html, unsafe_allow_html=True)
                                 if descrizione_prodotto:
@@ -18040,9 +18069,9 @@ st.markdown("""<style>
 st.markdown("""<style>
 /* Native Streamlit dialog: full-screen dimmed backdrop, not a card-anchored popover. */
 html [data-baseweb="modal"]:has([class*="st-key-product_dialog_"]) {
-    background-color: rgba(3, 7, 11, .77) !important;
-    backdrop-filter: blur(1.5px);
-    -webkit-backdrop-filter: blur(1.5px);
+    background-color: rgba(2, 5, 9, .90) !important;
+    backdrop-filter: blur(9px) brightness(.42) saturate(.72) !important;
+    -webkit-backdrop-filter: blur(9px) brightness(.42) saturate(.72) !important;
 }
 html [role="dialog"]:has([class*="st-key-product_dialog_"]) {
     position: fixed !important;
@@ -18052,18 +18081,18 @@ html [role="dialog"]:has([class*="st-key-product_dialog_"]) {
     bottom: auto !important;
     transform: translate(-50%, -50%) !important;
     margin: 0 !important;
-    width: min(940px, calc(100vw - 48px)) !important;
-    max-width: calc(100vw - 48px) !important;
-    max-height: calc(100vh - 64px) !important;
-    max-height: calc(100dvh - 64px) !important;
+    width: min(1040px, calc(100vw - 40px)) !important;
+    max-width: calc(100vw - 40px) !important;
+    max-height: calc(100vh - 40px) !important;
+    max-height: calc(100dvh - 40px) !important;
     overflow-y: auto !important;
     overscroll-behavior: contain;
     box-sizing: border-box !important;
-    background: #121920 !important;
-    border: 1px solid #344650 !important;
-    border-radius: 18px !important;
+    background: linear-gradient(180deg, #0f151c 0%, #111922 100%) !important;
+    border: 1px solid rgba(76, 100, 114, .72) !important;
+    border-radius: 22px !important;
     color: #F2F5F8 !important;
-    box-shadow: 0 24px 100px rgba(0,0,0,.60) !important;
+    box-shadow: 0 32px 120px rgba(0,0,0,.72) !important;
     scrollbar-width: thin;
     scrollbar-color: #41515e #121920;
 }
@@ -18088,6 +18117,12 @@ html [role="dialog"]:has([class*="st-key-product_dialog_"]) button[aria-label="C
     background: #182129 !important;
     border-color: #26323b !important;
     color: #F2F5F8 !important;
+}
+[class*="st-key-product_dialog_"] .product-dialog-image-stage {
+    background: #ffffff !important;
+    border: 1px solid rgba(203, 213, 225, .55) !important;
+    border-radius: 16px !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.48), 0 10px 30px rgba(0,0,0,.18) !important;
 }
 [class*="st-key-product_dialog_"] .snow-detail-chip {
     background: #12303a !important;
@@ -18117,10 +18152,10 @@ html [role="dialog"]:has([class*="st-key-product_dialog_"]) button[aria-label="C
 }
 @media (max-width: 640px) {
     html [role="dialog"]:has([class*="st-key-product_dialog_"]) {
-        width: calc(100vw - 24px) !important;
-        max-width: calc(100vw - 24px) !important;
-        max-height: calc(100dvh - 32px) !important;
-        border-radius: 12px !important;
+        width: calc(100vw - 18px) !important;
+        max-width: calc(100vw - 18px) !important;
+        max-height: calc(100dvh - 20px) !important;
+        border-radius: 14px !important;
     }
     [class*="st-key-product_dialog_"] .sdp-perf-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
 }
