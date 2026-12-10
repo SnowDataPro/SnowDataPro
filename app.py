@@ -8886,367 +8886,384 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                        f"Gare: {performance.get('gare',0)} · Test: {performance.get('test',0)} · "
                                        f"Vittorie: {performance.get('vittorie',0)} · Posizione media: {media_hover_txt}\n\n"
                                        "Clicca su Dettagli per la scheda completa.")
-                    with st.popover("Dettagli", use_container_width=True, help=anteprima_hover):
-                        st.markdown(f"### {titolo_card}")
-                        if categoria_tenuta and temp_card_html:
-                            st.markdown(temp_card_html, unsafe_allow_html=True)
-                        st.markdown(_catalog_performance_html(performance), unsafe_allow_html=True)
-                        st.caption("Test e gare: presenze distinte. Vittorie e posizione media: solo confronti classificati, escludendo componenti comuni e, nello scorrimento, quelli fuori dal focus. La posizione media pesa ogni test una sola volta. Indice relativo: quota di avversari superati, pari merito a metà. Costanza: variabilità dell'indice fra test (da 3 confronti). La stella richiede almeno 5 confronti, 40% di vittorie e indice relativo ≥70%. I risultati delle combinazioni non isolano l'effetto del singolo prodotto.")
-                        st.divider()
-                        if descrizione_prodotto:
-                            st.markdown("**Descrizione tecnica**")
-                            st.write(descrizione_prodotto)
+                    if st.button(
+                        "Dettagli ↗",
+                        key=f"open_product_details_{categoria}_{prodotto_id}",
+                        use_container_width=True,
+                        help=anteprima_hover,
+                    ):
+                        # Never carry a destructive confirmation into a newly opened sheet.
+                        st.session_state.pop(f"conferma_elimina_{categoria}_{prodotto_id}", None)
 
-                        note_prodotto = str(
-                            prodotto.get("note") or ""
-                        ).strip()
-                        if note_prodotto:
-                            st.markdown("**Note personali**")
-                            st.write(note_prodotto)
+                        @st.dialog(titolo_card, width="large")
+                        def _apri_scheda_prodotto(
+                            prodotto=prodotto, prodotto_id=prodotto_id,
+                            performance=performance, temp_card_html=temp_card_html,
+                            descrizione_prodotto=descrizione_prodotto,
+                        ):
+                            with st.container(key=f"product_dialog_{categoria}_{prodotto_id}"):
+                                if categoria_tenuta and temp_card_html:
+                                    st.markdown(temp_card_html, unsafe_allow_html=True)
+                                if descrizione_prodotto:
+                                    st.markdown("**Descrizione tecnica**")
+                                    st.write(descrizione_prodotto)
 
-                        if categoria_rigatura:
-                            materiale_scheda = str(prodotto.get("materiale") or "").strip()
-                            larghezza_scheda = prodotto.get("larghezza_mm")
-                            angolo_scheda = prodotto.get("angolo_gradi")
-                            if materiale_scheda:
-                                st.markdown(f"**Materiale:** {materiale_scheda}")
-                            if larghezza_scheda is not None and not pd.isna(larghezza_scheda):
-                                st.markdown(f"**Larghezza:** {float(larghezza_scheda):g} mm")
-                            if angolo_scheda is not None and not pd.isna(angolo_scheda):
-                                st.markdown(f"**Angolo riga:** {float(angolo_scheda):g}°")
-
-                        if usa_condizioni:
-                            if usa_applicazione:
-                                tipo_app_salvato = str(
-                                    prodotto.get("tipo_applicazione") or ""
+                                note_prodotto = str(
+                                    prodotto.get("note") or ""
                                 ).strip()
-                                temp_applicazione = prodotto.get(
-                                    "temp_applicazione"
-                                )
+                                if note_prodotto:
+                                    st.markdown("**Note personali**")
+                                    st.write(note_prodotto)
 
-                                if (
-                                    not tipo_app_salvato
-                                    and temp_applicazione is not None
-                                    and not pd.isna(temp_applicazione)
-                                ):
-                                    tipo_app_salvato = "A caldo"
+                                if categoria_rigatura:
+                                    materiale_scheda = str(prodotto.get("materiale") or "").strip()
+                                    larghezza_scheda = prodotto.get("larghezza_mm")
+                                    angolo_scheda = prodotto.get("angolo_gradi")
+                                    if materiale_scheda:
+                                        st.markdown(f"**Materiale:** {materiale_scheda}")
+                                    if larghezza_scheda is not None and not pd.isna(larghezza_scheda):
+                                        st.markdown(f"**Larghezza:** {float(larghezza_scheda):g} mm")
+                                    if angolo_scheda is not None and not pd.isna(angolo_scheda):
+                                        st.markdown(f"**Angolo riga:** {float(angolo_scheda):g}°")
 
-                                if tipo_app_salvato:
-                                    testo_applicazione = tipo_app_salvato
+                                if usa_condizioni:
+                                    if usa_applicazione:
+                                        tipo_app_salvato = str(
+                                            prodotto.get("tipo_applicazione") or ""
+                                        ).strip()
+                                        temp_applicazione = prodotto.get(
+                                            "temp_applicazione"
+                                        )
 
-                                    if (
-                                        tipo_app_salvato == "A caldo"
-                                        and temp_applicazione is not None
-                                        and not pd.isna(temp_applicazione)
-                                    ):
-                                        try:
-                                            valore_tapp = float(temp_applicazione)
-                                            testo_tapp = (
-                                                str(int(valore_tapp))
-                                                if valore_tapp.is_integer()
-                                                else str(valore_tapp).rstrip("0").rstrip(".")
+                                        if (
+                                            not tipo_app_salvato
+                                            and temp_applicazione is not None
+                                            and not pd.isna(temp_applicazione)
+                                        ):
+                                            tipo_app_salvato = "A caldo"
+
+                                        if tipo_app_salvato:
+                                            testo_applicazione = tipo_app_salvato
+
+                                            if (
+                                                tipo_app_salvato == "A caldo"
+                                                and temp_applicazione is not None
+                                                and not pd.isna(temp_applicazione)
+                                            ):
+                                                try:
+                                                    valore_tapp = float(temp_applicazione)
+                                                    testo_tapp = (
+                                                        str(int(valore_tapp))
+                                                        if valore_tapp.is_integer()
+                                                        else str(valore_tapp).rstrip("0").rstrip(".")
+                                                    )
+                                                except Exception:
+                                                    testo_tapp = str(temp_applicazione)
+
+                                                testo_applicazione += (
+                                                    f" · ferro {testo_tapp} °C"
+                                                )
+
+                                            st.markdown(
+                                                f"**Applicazione:** {testo_applicazione}"
                                             )
-                                        except Exception:
-                                            testo_tapp = str(temp_applicazione)
 
-                                        testo_applicazione += (
-                                            f" · ferro {testo_tapp} °C"
+                                    if usa_temp_macchinetta:
+                                        temp_macchinetta = prodotto.get("temp_applicazione")
+                                        if (
+                                            temp_macchinetta is not None
+                                            and not pd.isna(temp_macchinetta)
+                                        ):
+                                            try:
+                                                valore_macchinetta = float(temp_macchinetta)
+                                                testo_macchinetta = (
+                                                    str(int(valore_macchinetta))
+                                                    if valore_macchinetta.is_integer()
+                                                    else str(valore_macchinetta).rstrip("0").rstrip(".")
+                                                )
+                                            except Exception:
+                                                testo_macchinetta = str(temp_macchinetta)
+
+                                            st.markdown(
+                                                f"**Temperatura macchinetta:** {testo_macchinetta} °C"
+                                            )
+
+                                    tipo_temp_scheda = str(
+                                        prodotto.get("tipo_temperatura") or ""
+                                    ).strip().lower()
+                                    if tipo_temp_scheda == "aria":
+                                        riferimento_temp_scheda = "ad aria/ambiente"
+                                    elif tipo_temp_scheda == "neve":
+                                        riferimento_temp_scheda = "a neve"
+                                    elif tipo_temp_scheda == "range produttore":
+                                        riferimento_temp_scheda = "al range produttore"
+                                    else:
+                                        riferimento_temp_scheda = ""
+
+                                    if categoria_tenuta:
+                                        # Il range temperatura produttore è già visibile nella card.
+                                        # Evitiamo di duplicarlo nella Scheda completa.
+                                        pass
+                                    elif categoria_scorrimento:
+                                        temp_aria_scheda = _testo_range(prodotto.get("temp_aria_min"), prodotto.get("temp_aria_max"), "°C")
+                                        temp_neve_scheda = _testo_range(prodotto.get("temp_neve_min"), prodotto.get("temp_neve_max"), "°C")
+                                        if temp_aria_scheda != "—":
+                                            st.markdown(f"**T aria:** {temp_aria_scheda}")
+                                        if temp_neve_scheda != "—":
+                                            st.markdown(f"**T neve:** {temp_neve_scheda}")
+                                    else:
+                                        temp_generica = _testo_range(
+                                            prodotto.get("temp_min"),
+                                            prodotto.get("temp_max"),
+                                            "°C",
                                         )
+                                        if temp_generica != "—":
+                                            st.markdown(
+                                                f"**Temperatura:** {temp_generica} · {riferimento_temp_scheda}"
+                                            )
 
-                                    st.markdown(
-                                        f"**Applicazione:** {testo_applicazione}"
-                                    )
+                                    neve_completa = str(prodotto.get("tipo_neve") or "").strip()
+                                    scenari_scheda_records = scenari_card_map.get(prodotto_id, [])
 
-                            if usa_temp_macchinetta:
-                                temp_macchinetta = prodotto.get("temp_applicazione")
-                                if (
-                                    temp_macchinetta is not None
-                                    and not pd.isna(temp_macchinetta)
-                                ):
-                                    try:
-                                        valore_macchinetta = float(temp_macchinetta)
-                                        testo_macchinetta = (
-                                            str(int(valore_macchinetta))
-                                            if valore_macchinetta.is_integer()
-                                            else str(valore_macchinetta).rstrip("0").rstrip(".")
-                                        )
-                                    except Exception:
-                                        testo_macchinetta = str(temp_macchinetta)
-
-                                    st.markdown(
-                                        f"**Temperatura macchinetta:** {testo_macchinetta} °C"
-                                    )
-
-                            tipo_temp_scheda = str(
-                                prodotto.get("tipo_temperatura") or ""
-                            ).strip().lower()
-                            if tipo_temp_scheda == "aria":
-                                riferimento_temp_scheda = "ad aria/ambiente"
-                            elif tipo_temp_scheda == "neve":
-                                riferimento_temp_scheda = "a neve"
-                            elif tipo_temp_scheda == "range produttore":
-                                riferimento_temp_scheda = "al range produttore"
-                            else:
-                                riferimento_temp_scheda = ""
-
-                            if categoria_tenuta:
-                                # Il range temperatura produttore è già visibile nella card.
-                                # Evitiamo di duplicarlo nella Scheda completa.
-                                pass
-                            elif categoria_scorrimento:
-                                temp_aria_scheda = _testo_range(prodotto.get("temp_aria_min"), prodotto.get("temp_aria_max"), "°C")
-                                temp_neve_scheda = _testo_range(prodotto.get("temp_neve_min"), prodotto.get("temp_neve_max"), "°C")
-                                if temp_aria_scheda != "—":
-                                    st.markdown(f"**T aria:** {temp_aria_scheda}")
-                                if temp_neve_scheda != "—":
-                                    st.markdown(f"**T neve:** {temp_neve_scheda}")
-                            else:
-                                temp_generica = _testo_range(
-                                    prodotto.get("temp_min"),
-                                    prodotto.get("temp_max"),
-                                    "°C",
-                                )
-                                if temp_generica != "—":
-                                    st.markdown(
-                                        f"**Temperatura:** {temp_generica} · {riferimento_temp_scheda}"
-                                    )
-
-                            neve_completa = str(prodotto.get("tipo_neve") or "").strip()
-                            scenari_scheda_records = scenari_card_map.get(prodotto_id, [])
-
-                            if neve_completa == "Tutte":
-                                st.markdown(
-                                    '<div class="snow-detail-panel">'
-                                    '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve</div></div>'
-                                    '<div class="snow-detail-grid">'
-                                    '<div class="snow-detail-item"><div class="snow-detail-label">Compatibilità</div>'
-                                    '<div class="snow-detail-values"><span class="snow-detail-chip">Tutte le condizioni</span></div></div>'
-                                    '</div></div>',
-                                    unsafe_allow_html=True,
-                                )
-                            elif scenari_scheda_records:
-                                scenari_html = []
-                                # Prima i campi più utili nella scelta pratica; dettagli opzionali dopo.
-                                etichette_scenario = [
-                                    ("Umidità", "snow_umidita"),
-                                    ("Forma grano", "snow_forma_grano"),
-                                    ("Granulometria", "snow_granulometria"),
-                                    ("Caratteristiche", "snow_caratteristiche"),
-                                    ("Origine", "snow_origine"),
-                                    ("Consistenza", "snow_consistenza"),
-                                    ("Fondo", "snow_fondo"),
-                                ]
-                                scenari_validi = []
-                                for idx_scenario, rec_scenario in enumerate(scenari_scheda_records, start=1):
-                                    righe_scenario = []
-                                    for etichetta_campo, campo_db in etichette_scenario:
-                                        valore_campo = str(rec_scenario.get(campo_db) or "").strip()
-                                        if not valore_campo:
-                                            continue
-                                        if campo_db == "snow_forma_grano":
-                                            valore_campo = _normalizza_forma_grano_testo(valore_campo)
-                                        valori_singoli = [v.strip() for v in valore_campo.split(",") if v.strip()]
-                                        if not valori_singoli:
-                                            continue
-                                        badge_html = "".join(
-                                            f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
-                                            for voce in valori_singoli
-                                        )
-                                        righe_scenario.append(
-                                            '<div class="snow-scenario-row">'
-                                            f'<div class="snow-scenario-label">{html_escape(etichetta_campo)}</div>'
-                                            f'<div class="snow-scenario-values">{badge_html}</div>'
-                                            '</div>'
-                                        )
-                                    if righe_scenario:
-                                        ordine_scenario = int(rec_scenario.get("ordine") or idx_scenario)
-                                        scenari_validi.append(
-                                            '<div class="snow-scenario-card">'
-                                            f'<div class="snow-scenario-title">Scenario {ordine_scenario}</div>'
-                                            + "".join(righe_scenario)
-                                            + '</div>'
-                                        )
-                                for idx_html, scenario_html in enumerate(scenari_validi):
-                                    if idx_html > 0:
-                                        scenari_html.append('<div class="snow-scenario-or"><span>oppure</span></div>')
-                                    scenari_html.append(scenario_html)
-                                if scenari_html:
-                                    st.markdown(
-                                        '<div class="snow-detail-panel">'
-                                        '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve alternativi</div></div>'
-                                        '<div class="snow-scenario-list">' + "".join(scenari_html) + '</div></div>',
-                                        unsafe_allow_html=True,
-                                    )
-                            else:
-                                # Fallback visuale per prodotti legacy non ancora modificati.
-                                campi_neve_card = [
-                                    ("Origine", str(prodotto.get("snow_origine") or "").strip()),
-                                    ("Consistenza superficiale", str(prodotto.get("snow_consistenza") or "").strip()),
-                                    ("Fondo sottostante", str(prodotto.get("snow_fondo") or "").strip()),
-                                    ("Umidità neve", str(prodotto.get("snow_umidita") or "").strip()),
-                                    ("Forma grano", _normalizza_forma_grano_testo(prodotto.get("snow_forma_grano"))),
-                                    ("Granulometria", str(prodotto.get("snow_granulometria") or "").strip()),
-                                    ("Caratteristiche", str(prodotto.get("snow_caratteristiche") or "").strip()),
-                                ]
-                                elementi_neve_html = []
-                                for etichetta_campo, valore_campo in campi_neve_card:
-                                    if not valore_campo:
-                                        continue
-                                    valori_singoli = [v.strip() for v in valore_campo.split(",") if v.strip()]
-                                    badge_html = "".join(
-                                        f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
-                                        for voce in valori_singoli
-                                    )
-                                    elementi_neve_html.append(
-                                        f'<div class="snow-detail-item">'
-                                        f'<div class="snow-detail-label">{html_escape(etichetta_campo)}</div>'
-                                        f'<div class="snow-detail-values">{badge_html}</div>'
-                                        f'</div>'
-                                    )
-                                if elementi_neve_html:
-                                    # Prodotto precedente al sistema scenari: mostriamo comunque un normale Scenario 1.
-                                    righe_legacy = []
-                                    campi_legacy_compatti = [
-                                        ("Umidità", str(prodotto.get("snow_umidita") or "").strip()),
-                                        ("Forma grano", _normalizza_forma_grano_testo(prodotto.get("snow_forma_grano"))),
-                                        ("Granulometria", str(prodotto.get("snow_granulometria") or "").strip()),
-                                        ("Caratteristiche", str(prodotto.get("snow_caratteristiche") or "").strip()),
-                                        ("Origine", str(prodotto.get("snow_origine") or "").strip()),
-                                        ("Consistenza", str(prodotto.get("snow_consistenza") or "").strip()),
-                                        ("Fondo", str(prodotto.get("snow_fondo") or "").strip()),
-                                    ]
-                                    for etichetta_legacy, valore_legacy in campi_legacy_compatti:
-                                        if not valore_legacy:
-                                            continue
-                                        valori_legacy = [v.strip() for v in valore_legacy.split(",") if v.strip()]
-                                        chips_legacy = "".join(
-                                            f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
-                                            for voce in valori_legacy
-                                        )
-                                        righe_legacy.append(
-                                            '<div class="snow-scenario-row">'
-                                            f'<div class="snow-scenario-label">{html_escape(etichetta_legacy)}</div>'
-                                            f'<div class="snow-scenario-values">{chips_legacy}</div>'
-                                            '</div>'
-                                        )
-                                    if righe_legacy:
+                                    if neve_completa == "Tutte":
                                         st.markdown(
                                             '<div class="snow-detail-panel">'
-                                            '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve alternativi</div></div>'
-                                            '<div class="snow-scenario-list"><div class="snow-scenario-card">'
-                                            '<div class="snow-scenario-title">Scenario 1</div>'
-                                            + "".join(righe_legacy)
-                                            + '</div></div></div>',
+                                            '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve</div></div>'
+                                            '<div class="snow-detail-grid">'
+                                            '<div class="snow-detail-item"><div class="snow-detail-label">Compatibilità</div>'
+                                            '<div class="snow-detail-values"><span class="snow-detail-chip">Tutte le condizioni</span></div></div>'
+                                            '</div></div>',
                                             unsafe_allow_html=True,
                                         )
+                                    elif scenari_scheda_records:
+                                        scenari_html = []
+                                        # Prima i campi più utili nella scelta pratica; dettagli opzionali dopo.
+                                        etichette_scenario = [
+                                            ("Umidità", "snow_umidita"),
+                                            ("Forma grano", "snow_forma_grano"),
+                                            ("Granulometria", "snow_granulometria"),
+                                            ("Caratteristiche", "snow_caratteristiche"),
+                                            ("Origine", "snow_origine"),
+                                            ("Consistenza", "snow_consistenza"),
+                                            ("Fondo", "snow_fondo"),
+                                        ]
+                                        scenari_validi = []
+                                        for idx_scenario, rec_scenario in enumerate(scenari_scheda_records, start=1):
+                                            righe_scenario = []
+                                            for etichetta_campo, campo_db in etichette_scenario:
+                                                valore_campo = str(rec_scenario.get(campo_db) or "").strip()
+                                                if not valore_campo:
+                                                    continue
+                                                if campo_db == "snow_forma_grano":
+                                                    valore_campo = _normalizza_forma_grano_testo(valore_campo)
+                                                valori_singoli = [v.strip() for v in valore_campo.split(",") if v.strip()]
+                                                if not valori_singoli:
+                                                    continue
+                                                badge_html = "".join(
+                                                    f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
+                                                    for voce in valori_singoli
+                                                )
+                                                righe_scenario.append(
+                                                    '<div class="snow-scenario-row">'
+                                                    f'<div class="snow-scenario-label">{html_escape(etichetta_campo)}</div>'
+                                                    f'<div class="snow-scenario-values">{badge_html}</div>'
+                                                    '</div>'
+                                                )
+                                            if righe_scenario:
+                                                ordine_scenario = int(rec_scenario.get("ordine") or idx_scenario)
+                                                scenari_validi.append(
+                                                    '<div class="snow-scenario-card">'
+                                                    f'<div class="snow-scenario-title">Scenario {ordine_scenario}</div>'
+                                                    + "".join(righe_scenario)
+                                                    + '</div>'
+                                                )
+                                        for idx_html, scenario_html in enumerate(scenari_validi):
+                                            if idx_html > 0:
+                                                scenari_html.append('<div class="snow-scenario-or"><span>oppure</span></div>')
+                                            scenari_html.append(scenario_html)
+                                        if scenari_html:
+                                            st.markdown(
+                                                '<div class="snow-detail-panel">'
+                                                '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve alternativi</div></div>'
+                                                '<div class="snow-scenario-list">' + "".join(scenari_html) + '</div></div>',
+                                                unsafe_allow_html=True,
+                                            )
+                                    else:
+                                        # Fallback visuale per prodotti legacy non ancora modificati.
+                                        campi_neve_card = [
+                                            ("Origine", str(prodotto.get("snow_origine") or "").strip()),
+                                            ("Consistenza superficiale", str(prodotto.get("snow_consistenza") or "").strip()),
+                                            ("Fondo sottostante", str(prodotto.get("snow_fondo") or "").strip()),
+                                            ("Umidità neve", str(prodotto.get("snow_umidita") or "").strip()),
+                                            ("Forma grano", _normalizza_forma_grano_testo(prodotto.get("snow_forma_grano"))),
+                                            ("Granulometria", str(prodotto.get("snow_granulometria") or "").strip()),
+                                            ("Caratteristiche", str(prodotto.get("snow_caratteristiche") or "").strip()),
+                                        ]
+                                        elementi_neve_html = []
+                                        for etichetta_campo, valore_campo in campi_neve_card:
+                                            if not valore_campo:
+                                                continue
+                                            valori_singoli = [v.strip() for v in valore_campo.split(",") if v.strip()]
+                                            badge_html = "".join(
+                                                f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
+                                                for voce in valori_singoli
+                                            )
+                                            elementi_neve_html.append(
+                                                f'<div class="snow-detail-item">'
+                                                f'<div class="snow-detail-label">{html_escape(etichetta_campo)}</div>'
+                                                f'<div class="snow-detail-values">{badge_html}</div>'
+                                                f'</div>'
+                                            )
+                                        if elementi_neve_html:
+                                            # Prodotto precedente al sistema scenari: mostriamo comunque un normale Scenario 1.
+                                            righe_legacy = []
+                                            campi_legacy_compatti = [
+                                                ("Umidità", str(prodotto.get("snow_umidita") or "").strip()),
+                                                ("Forma grano", _normalizza_forma_grano_testo(prodotto.get("snow_forma_grano"))),
+                                                ("Granulometria", str(prodotto.get("snow_granulometria") or "").strip()),
+                                                ("Caratteristiche", str(prodotto.get("snow_caratteristiche") or "").strip()),
+                                                ("Origine", str(prodotto.get("snow_origine") or "").strip()),
+                                                ("Consistenza", str(prodotto.get("snow_consistenza") or "").strip()),
+                                                ("Fondo", str(prodotto.get("snow_fondo") or "").strip()),
+                                            ]
+                                            for etichetta_legacy, valore_legacy in campi_legacy_compatti:
+                                                if not valore_legacy:
+                                                    continue
+                                                valori_legacy = [v.strip() for v in valore_legacy.split(",") if v.strip()]
+                                                chips_legacy = "".join(
+                                                    f'<span class="snow-detail-chip">{html_escape(voce)}</span>'
+                                                    for voce in valori_legacy
+                                                )
+                                                righe_legacy.append(
+                                                    '<div class="snow-scenario-row">'
+                                                    f'<div class="snow-scenario-label">{html_escape(etichetta_legacy)}</div>'
+                                                    f'<div class="snow-scenario-values">{chips_legacy}</div>'
+                                                    '</div>'
+                                                )
+                                            if righe_legacy:
+                                                st.markdown(
+                                                    '<div class="snow-detail-panel">'
+                                                    '<div class="snow-detail-heading"><div class="snow-detail-title">Scenari neve alternativi</div></div>'
+                                                    '<div class="snow-scenario-list"><div class="snow-scenario-card">'
+                                                    '<div class="snow-scenario-title">Scenario 1</div>'
+                                                    + "".join(righe_legacy)
+                                                    + '</div></div></div>',
+                                                    unsafe_allow_html=True,
+                                                )
 
-                        # --------------------------------------------
-                        # MODIFICA PRODOTTO
-                        # --------------------------------------------
-                        if st.button(
-                            "Modifica riga" if categoria_rigatura else "Modifica prodotto",
-                            key=f"edit_product_{categoria}_{prodotto_id}",
-                            use_container_width=True,
-                        ):
-                            # Ricarica sempre dal database i valori salvati quando si apre una modifica,
-                            # evitando che campi vecchi rimasti in session_state (soprattutto i range
-                            # temperatura) sovrascrivano la scheda del prodotto.
-                            suffisso_edit = str(prodotto_id)
-                            prefissi_edit = (
-                                f"tipo_temperatura_ui_{categoria}_",
-                                "tenuta_nome_", "tenuta_marca_", "tenuta_tipo_",
-                                "tenuta_condizioni_range_",
-                                "tenuta_temp_nuova_min_", "tenuta_temp_nuova_max_", "tenuta_temp_nuova_unica_",
-                                "tenuta_temp_trasf_min_", "tenuta_temp_trasf_max_", "tenuta_temp_trasf_unica_",
-                                "tenuta_temp_tutte_min_", "tenuta_temp_tutte_max_", "tenuta_temp_tutte_unica_",
-                                f"snow_scenarios_{categoria}_",
-                            )
-                            for chiave_stato in list(st.session_state.keys()):
-                                testo_chiave = str(chiave_stato)
-                                if testo_chiave.endswith(suffisso_edit) and any(
-                                    testo_chiave.startswith(prefisso) for prefisso in prefissi_edit
+                                st.divider()
+                                st.markdown(_catalog_performance_html(performance), unsafe_allow_html=True)
+                                st.caption("Test e gare: presenze distinte. Vittorie e posizione media: solo confronti classificati, escludendo componenti comuni e, nello scorrimento, quelli fuori dal focus. La posizione media pesa ogni test una sola volta. Indice relativo: quota di avversari superati, pari merito a metà. Costanza: variabilità dell'indice fra test (da 3 confronti). La stella richiede almeno 5 confronti, 40% di vittorie e indice relativo ≥70%. I risultati delle combinazioni non isolano l'effetto del singolo prodotto.")
+                                st.divider()
+                                # --------------------------------------------
+                                # MODIFICA PRODOTTO
+                                # --------------------------------------------
+                                if st.button(
+                                    "Modifica riga" if categoria_rigatura else "Modifica prodotto",
+                                    key=f"edit_product_{categoria}_{prodotto_id}",
+                                    use_container_width=True,
                                 ):
-                                    st.session_state.pop(chiave_stato, None)
-                            st.session_state[edit_state_key] = prodotto_id
-                            # Chiude un'eventuale conferma eliminazione aperta
-                            st.session_state.pop(
-                                f"conferma_elimina_{categoria}_{prodotto_id}",
-                                None,
-                            )
-                            st.rerun()
+                                    # Ricarica sempre dal database i valori salvati quando si apre una modifica,
+                                    # evitando che campi vecchi rimasti in session_state (soprattutto i range
+                                    # temperatura) sovrascrivano la scheda del prodotto.
+                                    suffisso_edit = str(prodotto_id)
+                                    prefissi_edit = (
+                                        f"tipo_temperatura_ui_{categoria}_",
+                                        "tenuta_nome_", "tenuta_marca_", "tenuta_tipo_",
+                                        "tenuta_condizioni_range_",
+                                        "tenuta_temp_nuova_min_", "tenuta_temp_nuova_max_", "tenuta_temp_nuova_unica_",
+                                        "tenuta_temp_trasf_min_", "tenuta_temp_trasf_max_", "tenuta_temp_trasf_unica_",
+                                        "tenuta_temp_tutte_min_", "tenuta_temp_tutte_max_", "tenuta_temp_tutte_unica_",
+                                        f"snow_scenarios_{categoria}_",
+                                    )
+                                    for chiave_stato in list(st.session_state.keys()):
+                                        testo_chiave = str(chiave_stato)
+                                        if testo_chiave.endswith(suffisso_edit) and any(
+                                            testo_chiave.startswith(prefisso) for prefisso in prefissi_edit
+                                        ):
+                                            st.session_state.pop(chiave_stato, None)
+                                    st.session_state[edit_state_key] = prodotto_id
+                                    # Chiude un'eventuale conferma eliminazione aperta
+                                    st.session_state.pop(
+                                        f"conferma_elimina_{categoria}_{prodotto_id}",
+                                        None,
+                                    )
+                                    st.rerun()
 
-                        st.markdown(
-                            '<div style="height:0.15rem;"></div><hr style="margin:0.20rem 0 1.10rem 0;border:none;border-top:1px solid #d9dfe4;">',
-                            unsafe_allow_html=True,
-                        )
-
-                        # --------------------------------------------
-                        # ELIMINA PRODOTTO
-                        # --------------------------------------------
-                        conferma_key = (
-                            f"conferma_elimina_{categoria}_{prodotto_id}"
-                        )
-
-                        if not st.session_state.get(conferma_key, False):
-                            if st.button(
-                                "Elimina riga" if categoria_rigatura else "Elimina prodotto",
-                                key=f"delete_product_{categoria}_{prodotto_id}",
-                                use_container_width=True,
-                            ):
-                                st.session_state[conferma_key] = True
-                                st.rerun()
-
-                        else:
-                            delete_question = (
-                                "Eliminare definitivamente la riga?"
-                                if categoria_rigatura
-                                else "Eliminare definitivamente il prodotto?"
-                            )
-                            st.markdown(
-                                f'<div class="catalog-delete-warning">'
-                                f'<strong>{delete_question}</strong><br>'
-                                'Questa operazione non può essere annullata.'
-                                '</div>',
-                                unsafe_allow_html=True,
-                            )
-
-                            if st.button(
-                                "Conferma eliminazione",
-                                key=(
-                                    f"confirm_delete_product_"
-                                    f"{categoria}_{prodotto_id}"
-                                ),
-                                use_container_width=True,
-                            ):
-                                esegui(
-                                    "DELETE FROM catalogo_prodotti_scenari_neve WHERE prodotto_id = ?",
-                                    (prodotto_id,),
-                                )
-                                esegui(
-                                    "DELETE FROM catalogo_prodotti WHERE id = ?",
-                                    (prodotto_id,),
+                                st.markdown(
+                                    '<div style="height:0.15rem;"></div><hr style="margin:0.20rem 0 1.10rem 0;border:none;border-top:1px solid #d9dfe4;">',
+                                    unsafe_allow_html=True,
                                 )
 
-                                if (
-                                    st.session_state.get(edit_state_key)
-                                    == prodotto_id
-                                ):
-                                    st.session_state.pop(edit_state_key, None)
+                                # --------------------------------------------
+                                # ELIMINA PRODOTTO
+                                # --------------------------------------------
+                                conferma_key = (
+                                    f"conferma_elimina_{categoria}_{prodotto_id}"
+                                )
 
-                                st.session_state.pop(conferma_key, None)
-                                st.success("Prodotto eliminato.")
-                                st.rerun()
+                                if not st.session_state.get(conferma_key, False):
+                                    st.button(
+                                        "Elimina riga" if categoria_rigatura else "Elimina prodotto",
+                                        key=f"delete_product_{categoria}_{prodotto_id}",
+                                        use_container_width=True,
+                                        on_click=st.session_state.__setitem__,
+                                        args=(conferma_key, True),
+                                    )
 
-                            if st.button(
-                                "Annulla",
-                                key=(
-                                    f"cancel_delete_product_"
-                                    f"{categoria}_{prodotto_id}"
-                                ),
-                                use_container_width=True,
-                            ):
-                                st.session_state.pop(conferma_key, None)
-                                st.rerun()
+                                else:
+                                    delete_question = (
+                                        "Eliminare definitivamente la riga?"
+                                        if categoria_rigatura
+                                        else "Eliminare definitivamente il prodotto?"
+                                    )
+                                    st.markdown(
+                                        f'<div class="catalog-delete-warning">'
+                                        f'<strong>{delete_question}</strong><br>'
+                                        'Questa operazione non può essere annullata.'
+                                        '</div>',
+                                        unsafe_allow_html=True,
+                                    )
+
+                                    if st.button(
+                                        "Conferma eliminazione",
+                                        key=(
+                                            f"confirm_delete_product_"
+                                            f"{categoria}_{prodotto_id}"
+                                        ),
+                                        use_container_width=True,
+                                    ):
+                                        esegui(
+                                            "DELETE FROM catalogo_prodotti_scenari_neve WHERE prodotto_id = ?",
+                                            (prodotto_id,),
+                                        )
+                                        esegui(
+                                            "DELETE FROM catalogo_prodotti WHERE id = ?",
+                                            (prodotto_id,),
+                                        )
+
+                                        if (
+                                            st.session_state.get(edit_state_key)
+                                            == prodotto_id
+                                        ):
+                                            st.session_state.pop(edit_state_key, None)
+
+                                        st.session_state.pop(conferma_key, None)
+                                        st.success("Prodotto eliminato.")
+                                        st.rerun()
+
+                                    st.button(
+                                        "Annulla",
+                                        key=(
+                                            f"cancel_delete_product_"
+                                            f"{categoria}_{prodotto_id}"
+                                        ),
+                                        use_container_width=True,
+                                        on_click=st.session_state.pop,
+                                        args=(conferma_key, None),
+                                    )
+
+                        _apri_scheda_prodotto()
 
 
 
@@ -18013,14 +18030,98 @@ st.markdown("""<style>
 .sdp-perf-cell span,.sdp-perf-note {color:#b4c0c9 !important;font-size:.75rem;}
 .sdp-perf-cell b {color:#00d4e8 !important;font-size:1.13rem;font-variant-numeric:tabular-nums;}
 .sdp-perf-note {margin-top:.65rem;}
-[data-testid="stPopoverBody"] {background:#121920 !important;color:#f2f5f8 !important;max-height:min(75vh,720px);overflow-y:auto !important;}
-[data-testid="stPopoverBody"] h3,[data-testid="stPopoverBody"] p,[data-testid="stPopoverBody"] label {color:#f2f5f8 !important;}
-[data-testid="stPopoverBody"] .snow-detail-panel,[data-testid="stPopoverBody"] .snow-scenario-card {background:#182129 !important;border-color:#26323b !important;color:#f2f5f8 !important;}
-[data-testid="stPopoverBody"] .snow-detail-chip {background:#12303a !important;color:#86e6ed !important;border-color:#27515c !important;}
-[data-testid="stPopoverBody"] .snow-detail-title,[data-testid="stPopoverBody"] .snow-scenario-title,[data-testid="stPopoverBody"] .snow-scenario-label,[data-testid="stPopoverBody"] .snow-detail-label {color:#b4c0c9 !important;}
-[class*="st-key-catalog_card_"] [data-testid="stPopoverButton"] {border:1px solid #28717d !important;background:#121920 !important;border-radius:9px !important;min-height:2.5rem !important;color:#00d4e8 !important;}
-[class*="st-key-catalog_card_"] [data-testid="stPopoverButton"] * {color:#00d4e8 !important;-webkit-text-fill-color:#00d4e8 !important;}
 [class*="st-key-catalog_card_"] .catalog-card-temperature-slot {height:auto !important;min-height:3.5rem !important;max-height:none !important;}
 [class*="st-key-catalog_card_"] .catalog-product-image-stage {margin-bottom:.2rem !important;}
 [class*="st-key-catalog_card_"] .catalog-product-category {margin-bottom:0 !important;}
+</style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v18 — scheda prodotto in finestra modale nativa.
+st.markdown("""<style>
+/* Native Streamlit dialog: full-screen dimmed backdrop, not a card-anchored popover. */
+html [data-baseweb="modal"]:has([class*="st-key-product_dialog_"]) {
+    background-color: rgba(3, 7, 11, .77) !important;
+    backdrop-filter: blur(1.5px);
+    -webkit-backdrop-filter: blur(1.5px);
+}
+html [role="dialog"]:has([class*="st-key-product_dialog_"]) {
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: translate(-50%, -50%) !important;
+    margin: 0 !important;
+    width: min(940px, calc(100vw - 48px)) !important;
+    max-width: calc(100vw - 48px) !important;
+    max-height: calc(100vh - 64px) !important;
+    max-height: calc(100dvh - 64px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    box-sizing: border-box !important;
+    background: #121920 !important;
+    border: 1px solid #344650 !important;
+    border-radius: 18px !important;
+    color: #F2F5F8 !important;
+    box-shadow: 0 24px 100px rgba(0,0,0,.60) !important;
+    scrollbar-width: thin;
+    scrollbar-color: #41515e #121920;
+}
+html [role="dialog"]:has([class*="st-key-product_dialog_"]) :is(h1,h2,h3,h4,label) {
+    color: #F2F5F8 !important;
+}
+html [role="dialog"]:has([class*="st-key-product_dialog_"]) :is(p,li) {
+    color: #D0DBE3 !important;
+}
+html [role="dialog"]:has([class*="st-key-product_dialog_"]) [data-testid="stCaptionContainer"] p {
+    color: #AAB7C2 !important;
+}
+html [role="dialog"]:has([class*="st-key-product_dialog_"]) button[aria-label="Close"] {
+    color: #D0DBE3 !important;
+    background: transparent !important;
+}
+html [role="dialog"]:has([class*="st-key-product_dialog_"]) button[aria-label="Close"] svg {
+    color: #D0DBE3 !important;
+    fill: currentColor !important;
+}
+[class*="st-key-product_dialog_"] :is(.snow-detail-panel,.snow-scenario-card) {
+    background: #182129 !important;
+    border-color: #26323b !important;
+    color: #F2F5F8 !important;
+}
+[class*="st-key-product_dialog_"] .snow-detail-chip {
+    background: #12303a !important;
+    color: #86E6ED !important;
+    border-color: #27515c !important;
+}
+[class*="st-key-product_dialog_"] :is(.snow-detail-title,.snow-scenario-title,.snow-scenario-label,.snow-detail-label,.catalog-temp-reference,.catalog-temperature-text,.catalog-temp-block-title,.catalog-temperature-label) {
+    color: #B4C0C9 !important;
+}
+[class*="st-key-product_dialog_"] .stButton > button {
+    background: #121920 !important;
+    border: 1px solid #344650 !important;
+    border-radius: 9px !important;
+    color: #DDE6ED !important;
+}
+[class*="st-key-product_dialog_"] .stButton > button:hover {border-color:#00D4E8 !important;}
+[class*="st-key-product_dialog_"] .sdp-perf-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
+[class*="st-key-open_product_details_"] button:not(:disabled) {
+    background: #121920 !important;
+    border: 1px solid #28717D !important;
+    border-radius: 9px !important;
+    min-height: 2.5rem !important;
+}
+[class*="st-key-open_product_details_"] button:not(:disabled) * {
+    color: #00D4E8 !important;
+    -webkit-text-fill-color: #00D4E8 !important;
+}
+@media (max-width: 640px) {
+    html [role="dialog"]:has([class*="st-key-product_dialog_"]) {
+        width: calc(100vw - 24px) !important;
+        max-width: calc(100vw - 24px) !important;
+        max-height: calc(100dvh - 32px) !important;
+        border-radius: 12px !important;
+    }
+    [class*="st-key-product_dialog_"] .sdp-perf-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
 </style>""", unsafe_allow_html=True)
