@@ -5257,7 +5257,7 @@ def _mostra_foto_catalogo_dialog(foto_data, alt="Prodotto"):
         encoded = base64.b64encode(dati).decode("ascii")
         alt_txt = html_escape(str(alt or "Prodotto"))
         html_img = (
-            '<div class="product-dialog-image-stage" style="width:100%;height:320px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#ffffff;border-radius:16px;padding:14px;margin:0 0 12px 0;">'
+            '<div class="product-dialog-image-stage" style="width:100%;height:260px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#ffffff;border-radius:16px;padding:14px;margin:0;">'
             f'<img src="data:image/jpeg;base64,{encoded}" alt="{alt_txt}" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;margin:0;padding:0;">'
             '</div>'
         )
@@ -8950,22 +8950,25 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                             foto_data=foto_data, titolo_card=titolo_card,
                         ):
                             with st.container(key=f"product_dialog_{categoria}_{prodotto_id}"):
-                                _mostra_foto_catalogo_dialog(
-                                    foto_data,
-                                    alt=titolo_card,
-                                )
-                                if categoria_tenuta and temp_card_html:
-                                    st.markdown(temp_card_html, unsafe_allow_html=True)
-                                if descrizione_prodotto:
-                                    st.markdown("**Descrizione tecnica**")
-                                    st.write(descrizione_prodotto)
+                                dialog_col_img, dialog_col_info = st.columns([0.42, 0.58], gap="large")
+                                with dialog_col_img:
+                                    _mostra_foto_catalogo_dialog(
+                                        foto_data,
+                                        alt=titolo_card,
+                                    )
+                                with dialog_col_info:
+                                    if categoria_tenuta and temp_card_html:
+                                        st.markdown(temp_card_html, unsafe_allow_html=True)
+                                    if descrizione_prodotto:
+                                        st.markdown("**Descrizione tecnica**")
+                                        st.write(descrizione_prodotto)
 
-                                note_prodotto = str(
-                                    prodotto.get("note") or ""
-                                ).strip()
-                                if note_prodotto:
-                                    st.markdown("**Note personali**")
-                                    st.write(note_prodotto)
+                                    note_prodotto = str(
+                                        prodotto.get("note") or ""
+                                    ).strip()
+                                    if note_prodotto:
+                                        st.markdown("**Note personali**")
+                                        st.write(note_prodotto)
 
                                 if categoria_rigatura:
                                     materiale_scheda = str(prodotto.get("materiale") or "").strip()
@@ -9203,10 +9206,10 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                                     unsafe_allow_html=True,
                                                 )
 
-                                st.divider()
+                                st.markdown('<div style="height:.15rem"></div>', unsafe_allow_html=True)
                                 st.markdown(_catalog_performance_html(performance), unsafe_allow_html=True)
-                                st.caption("Test e gare: presenze distinte. Vittorie e posizione media: solo confronti classificati, escludendo componenti comuni e, nello scorrimento, quelli fuori dal focus. La posizione media pesa ogni test una sola volta. Indice relativo: quota di avversari superati, pari merito a metà. Costanza: variabilità dell'indice fra test (da 3 confronti). La stella richiede almeno 5 confronti, 40% di vittorie e indice relativo ≥70%. I risultati delle combinazioni non isolano l'effetto del singolo prodotto.")
-                                st.divider()
+                                st.caption("Test e gare: presenze distinte. Vittorie e posizione media: solo confronti classificati, escludendo componenti comuni e, nello scorrimento, quelli fuori dal focus. La posizione media pesa ogni test una sola volta. Indice relativo: quota di avversari superati, pari merito a metà. Costanza: variabilità dell'indice fra test (da 3 confronti). La stella richiede almeno 5 confronti, 40% di vittorie e indice relativo ≥70%.")
+                                st.markdown('<div style="height:.20rem"></div>', unsafe_allow_html=True)
                                 # --------------------------------------------
                                 # MODIFICA PRODOTTO
                                 # --------------------------------------------
@@ -18159,6 +18162,23 @@ html [role="dialog"]:has([class*="st-key-product_dialog_"]) button[aria-label="C
     border-radius: 16px !important;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.48), 0 10px 30px rgba(0,0,0,.18) !important;
 }
+[class*="st-key-product_dialog_"] .snow-scenario-list {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: .75rem !important;
+}
+[class*="st-key-product_dialog_"] .snow-scenario-or {
+    display: none !important;
+}
+[class*="st-key-product_dialog_"] .snow-scenario-card {
+    height: 100%;
+}
+[class*="st-key-product_dialog_"] [data-testid="stHorizontalBlock"] > div:has(.product-dialog-image-stage) {
+    align-self: start;
+}
+[class*="st-key-product_dialog_"] .sdp-perf-panel {
+    margin-top: .35rem !important;
+}
 [class*="st-key-product_dialog_"] .snow-detail-chip {
     background: #12303a !important;
     color: #86E6ED !important;
@@ -18193,5 +18213,6 @@ html [role="dialog"]:has([class*="st-key-product_dialog_"]) button[aria-label="C
         border-radius: 14px !important;
     }
     [class*="st-key-product_dialog_"] .sdp-perf-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+    [class*="st-key-product_dialog_"] .snow-scenario-list {grid-template-columns:1fr !important;}
 }
 </style>""", unsafe_allow_html=True)
