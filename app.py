@@ -9515,6 +9515,11 @@ def _gara_ora_value(valore):
     return datetime.now().time().replace(second=0, microsecond=0)
 
 
+def _gara_umidita_testo(valore):
+    """Distingue una misura assente da un valore effettivo, incluso 0%."""
+    return "N/D" if pd.isna(valore) else f"{int(round(float(valore)))} %"
+
+
 def _carica_gara_in_modifica(gara_id):
     """Precompila il modulo gare con una gara esistente, inclusi prodotti multipli e rigature."""
     try:
@@ -9539,7 +9544,9 @@ def _carica_gara_in_modifica(gara_id):
     st.session_state["gara_meteo"] = _meteo_lista(g.get("meteo"))
     st.session_state["gara_temp_aria"] = float(g.get("temperatura_aria") or 0.0)
     st.session_state["gara_temp_neve"] = float(g.get("temperatura_neve") or 0.0)
-    st.session_state["gara_umidita"] = int(g.get("umidita") or 0)
+    ur_edit = g.get("umidita")
+    st.session_state["gara_rh_missing"] = bool(pd.isna(ur_edit))
+    st.session_state["gara_umidita"] = 70 if pd.isna(ur_edit) else int(round(float(ur_edit)))
     st.session_state["gara_note_clima"] = _testo_pulito(g.get("note_clima"))
     st.session_state["gara_note"] = _testo_pulito(g.get("note"))
     st.session_state["gara_snow_origine"] = _valori_sessione_neve(g.get("snow_origine"), snow["Origine"])
@@ -9715,7 +9722,7 @@ def _crea_pdf_gara(gara, df_prodotti, df_rigature):
 
     cond = [
         [Paragraph("Ora",label_style), para(str(gara.get("ora") or "—")[:5]), Paragraph("T aria",label_style), para(f"{float(gara.get('temperatura_aria') or 0):.1f} °C"), Paragraph("T neve",label_style), para(f"{float(gara.get('temperatura_neve') or 0):.1f} °C")],
-        [Paragraph("UR",label_style), para(f"{int(gara.get('umidita') or 0)} %"), Paragraph("Meteo",label_style), para(gara.get("meteo")), Paragraph("",label_style), para("")],
+        [Paragraph("UR",label_style), para(_gara_umidita_testo(gara.get("umidita"))), Paragraph("Meteo",label_style), para(gara.get("meteo")), Paragraph("",label_style), para("")],
     ]
     tc = Table(cond, colWidths=[24*mm,35*mm,24*mm,35*mm,24*mm,70*mm], hAlign="LEFT")
     tc.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#f7f9fa")),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#e3e7eb")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),5),("RIGHTPADDING",(0,0),(-1,-1),5),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
@@ -10295,7 +10302,11 @@ def pagina_gare():
         with c2:
             temp_neve = st.number_input("Temperatura neve (°C)", value=0.0, step=0.1, format="%.1f", key="gara_temp_neve")
         with c3:
-            umidita = st.number_input("Umidità relativa (%)", min_value=0, max_value=100, value=70, step=1, key="gara_umidita")
+            umidita = st.number_input(
+                "Umidità relativa (%)", min_value=0, max_value=100, value=70, step=1,
+                disabled=bool(st.session_state.get("gara_rh_missing", False)), key="gara_umidita",
+            )
+            umidita_non_disponibile = st.checkbox("Umidità non disponibile", key="gara_rh_missing")
 
         note_clima = st.text_area(
             "Note meteo / clima",
@@ -10447,7 +10458,7 @@ def pagina_gare():
                 try:
                     valori_gara = (
                         data_gara.isoformat(), ora_gara.strftime("%H:%M"), str(luogo).strip(), tecnica, tipologia,
-                        str(modello_sci or "").strip(), float(temp_aria), float(temp_neve), int(umidita), _meteo_storage(meteo),
+                        str(modello_sci or "").strip(), float(temp_aria), float(temp_neve), None if umidita_non_disponibile else int(umidita), _meteo_storage(meteo),
                         _compatta_neve_sessione(snow_origine, snow["Origine"]),
                         _compatta_neve_sessione(snow_consistenza, snow["Consistenza"]),
                         _compatta_neve_sessione(snow_fondo, snow["Fondo sottostante"]),
@@ -10586,7 +10597,7 @@ def pagina_gare():
 
             temp_aria_txt = f"{float(gara.get('temperatura_aria') or 0):.1f} °C"
             temp_neve_txt = f"{float(gara.get('temperatura_neve') or 0):.1f} °C"
-            ur_txt = f"{int(gara.get('umidita') or 0)} %"
+            ur_txt = _gara_umidita_testo(gara.get("umidita"))
             meteo_txt = _testo_pulito(gara.get("meteo")) or "—"
             ora_txt = str(gara.get("ora") or "—")[:5]
             st.markdown(
