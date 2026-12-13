@@ -5103,9 +5103,9 @@ def _render_foto_test_storico(sessione_id):
         src = f"data:{html_escape(mime)};base64,{valore}"
         items.append(
             '<div class="test-photo-item">'
-            f'<div class="test-photo-label">{html_escape(titolo)}</div>'
             '<div class="test-photo-hover">'
             f'<img class="test-photo-thumb" src="{src}" alt="{html_escape(titolo)}">'
+            f'<div class="test-photo-badge">{html_escape(titolo)}</div>'
             f'<div class="test-photo-preview"><img src="{src}" alt="{html_escape(titolo)}"></div>'
             '</div></div>'
         )
@@ -5114,15 +5114,66 @@ def _render_foto_test_storico(sessione_id):
     st.markdown(
         """
         <style>
-        .test-photo-gallery{display: flex;gap: 1rem;flex-wrap: wrap;margin: .35rem 0 1rem}
-        .test-photo-item{width: 240px}
-        .test-photo-label{font-size: .72rem;font-weight: 800;text-transform: uppercase;letter-spacing: .045em;color: #AAB7C2;margin-bottom: .3rem}
-        .test-photo-hover{position: relative;display: inline-block;cursor: zoom-in}
-        .test-photo-thumb{width: 240px;height: 145px;object-fit: cover;border-radius: 12px;border: 1px solid #d8dde3;background: #f7f9fa;display: block}
-        .test-photo-preview{position: fixed;top: 110px;right: 30px;width: min(720px,55vw);height: min(620px,72vh);padding: 12px;background: #fff;border: 1px solid #cfd8df;border-radius: 16px;box-shadow: 0 24px 70px rgba(25,39,52,.34);opacity: 0;visibility: hidden;transform: translateY(8px) scale(.985);transition: .14s ease;pointer-events: none;z-index: 2147483647}
-        .test-photo-preview img{width: 100%;height: 100%;object-fit: contain;display: block}
-        .test-photo-hover:hover .test-photo-preview{opacity: 1;visibility: visible;transform: translateY(0) scale(1)}
-        @media(max-width:900px){.test-photo-preview{right: 10px;top: 90px;width: calc(100vw - 20px);height: 65vh}.test-photo-item,.test-photo-thumb{width: 100%;max-width: 320px}}
+        .test-photo-gallery{
+            display:grid;
+            grid-template-columns:repeat(auto-fit,minmax(340px,1fr));
+            gap:1.15rem;
+            margin:.45rem 0 1.15rem;
+            width:100%;
+        }
+        .test-photo-item{min-width:0}
+        .test-photo-hover{
+            position:relative;
+            display:block;
+            width:100%;
+            height:320px;
+            overflow:hidden;
+            border-radius:18px;
+            cursor:zoom-in;
+            background:rgba(9,16,24,.92);
+            border:1px solid rgba(33, 206, 255, .16);
+            box-shadow:0 18px 48px rgba(0,0,0,.24);
+        }
+        .test-photo-thumb{
+            width:100%;
+            height:100%;
+            object-fit:cover;
+            display:block;
+            transition:transform .22s ease, filter .22s ease;
+            background:transparent;
+        }
+        .test-photo-hover:hover .test-photo-thumb{transform:scale(1.02);filter:saturate(1.05)}
+        .test-photo-badge{
+            position:absolute;
+            left:14px;
+            top:14px;
+            z-index:3;
+            padding:.42rem .7rem;
+            border-radius:999px;
+            font-size:.72rem;
+            font-weight:800;
+            text-transform:uppercase;
+            letter-spacing:.05em;
+            color:#EAF8FF;
+            background:linear-gradient(135deg, rgba(4,17,29,.80), rgba(10,36,58,.58));
+            border:1px solid rgba(66, 208, 255, .34);
+            backdrop-filter:blur(8px);
+        }
+        .test-photo-hover::after{
+            content:"";
+            position:absolute;
+            inset:0;
+            background:linear-gradient(180deg, rgba(7,18,28,.18) 0%, rgba(7,18,28,0) 30%, rgba(7,18,28,.12) 100%);
+            pointer-events:none;
+        }
+        .test-photo-preview{position:fixed;top:90px;right:24px;width:min(980px,66vw);height:min(760px,78vh);padding:14px;background:#081019;border:1px solid rgba(52,67,81,.9);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.48);opacity:0;visibility:hidden;transform:translateY(8px) scale(.985);transition:.14s ease;pointer-events:none;z-index:2147483647}
+        .test-photo-preview img{width:100%;height:100%;object-fit:contain;display:block;border-radius:12px;background:#fff}
+        .test-photo-hover:hover .test-photo-preview{opacity:1;visibility:visible;transform:translateY(0) scale(1)}
+        @media(max-width:900px){
+            .test-photo-gallery{grid-template-columns:1fr;gap:.9rem}
+            .test-photo-hover{height:260px}
+            .test-photo-preview{right:10px;top:90px;width:calc(100vw - 20px);height:65vh}
+        }
         </style>
         """,
         unsafe_allow_html=True,
