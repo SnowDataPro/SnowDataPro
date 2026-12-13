@@ -5090,6 +5090,7 @@ def _aggiorna_foto_test_sessione(sessione_id, foto_pista_preparata, foto_neve_pr
 
 
 def _render_foto_test_storico(sessione_id):
+    """Galleria a tutta larghezza; il clic apre la foto salvata senza ritagli."""
     foto = _foto_test_correnti(sessione_id)
     items = []
     for titolo, data_key, mime_key in [
@@ -5099,86 +5100,146 @@ def _render_foto_test_storico(sessione_id):
         valore = str(foto.get(data_key) or "").strip()
         if not valore:
             continue
-        mime = str(foto.get(mime_key) or "image/jpeg").strip() or "image/jpeg"
-        src = f"data:{html_escape(mime)};base64,{valore}"
-        items.append(
-            '<div class="test-photo-item">'
-            '<div class="test-photo-hover">'
-            f'<img class="test-photo-thumb" src="{src}" alt="{html_escape(titolo)}">'
-            f'<div class="test-photo-badge">{html_escape(titolo)}</div>'
-            f'<div class="test-photo-preview"><img src="{src}" alt="{html_escape(titolo)}"></div>'
-            '</div></div>'
-        )
+        mime = str(foto.get(mime_key) or "image/jpeg").strip().lower()
+        if mime not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+            mime = "image/jpeg"
+        src = f"data:{mime};base64,{html_escape(valore, quote=True)}"
+        items.append((titolo, data_key, src))
     if not items:
         return
-    st.markdown(
-        """
-        <style>
-        .test-photo-gallery{
-            display:grid;
-            grid-template-columns:repeat(auto-fit,minmax(340px,1fr));
-            gap:1.15rem;
-            margin:.45rem 0 1.15rem;
-            width:100%;
-        }
-        .test-photo-item{min-width:0}
-        .test-photo-hover{
-            position:relative;
-            display:block;
-            width:100%;
-            height:320px;
-            overflow:hidden;
-            border-radius:18px;
-            cursor:zoom-in;
-            background:rgba(9,16,24,.92);
-            border:1px solid rgba(33, 206, 255, .16);
-            box-shadow:0 18px 48px rgba(0,0,0,.24);
-        }
-        .test-photo-thumb{
-            width:100%;
-            height:100%;
-            object-fit:cover;
-            display:block;
-            transition:transform .22s ease, filter .22s ease;
-            background:transparent;
-        }
-        .test-photo-hover:hover .test-photo-thumb{transform:scale(1.02);filter:saturate(1.05)}
-        .test-photo-badge{
-            position:absolute;
-            left:14px;
-            top:14px;
-            z-index:3;
-            padding:.42rem .7rem;
-            border-radius:999px;
-            font-size:.72rem;
-            font-weight:800;
-            text-transform:uppercase;
-            letter-spacing:.05em;
-            color:#EAF8FF;
-            background:linear-gradient(135deg, rgba(4,17,29,.80), rgba(10,36,58,.58));
-            border:1px solid rgba(66, 208, 255, .34);
-            backdrop-filter:blur(8px);
-        }
-        .test-photo-hover::after{
-            content:"";
-            position:absolute;
-            inset:0;
-            background:linear-gradient(180deg, rgba(7,18,28,.18) 0%, rgba(7,18,28,0) 30%, rgba(7,18,28,.12) 100%);
-            pointer-events:none;
-        }
-        .test-photo-preview{position:fixed;top:90px;right:24px;width:min(980px,66vw);height:min(760px,78vh);padding:14px;background:#081019;border:1px solid rgba(52,67,81,.9);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.48);opacity:0;visibility:hidden;transform:translateY(8px) scale(.985);transition:.14s ease;pointer-events:none;z-index:2147483647}
-        .test-photo-preview img{width:100%;height:100%;object-fit:contain;display:block;border-radius:12px;background:#fff}
-        .test-photo-hover:hover .test-photo-preview{opacity:1;visibility:visible;transform:translateY(0) scale(1)}
-        @media(max-width:900px){
-            .test-photo-gallery{grid-template-columns:1fr;gap:.9rem}
-            .test-photo-hover{height:260px}
-            .test-photo-preview{right:10px;top:90px;width:calc(100vw - 20px);height:65vh}
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-    st.markdown('<div class="test-photo-gallery">' + ''.join(items) + '</div>', unsafe_allow_html=True)
+
+    st.markdown("""
+    <style>
+    /* Scoped: non modifica foto prodotti, podi o immagini dei PDF. */
+    div[class*="st-key-sdp25_photo_card_"] {
+        position:relative !important;
+        width:100% !important;
+        min-width:0 !important;
+        gap:0 !important;
+        padding:0 !important;
+        overflow:visible !important;
+    }
+    .sdp25-photo-stage {
+        position:relative !important;
+        width:100% !important;
+        height:clamp(280px, 36vw, 460px) !important;
+        overflow:hidden !important;
+        border-radius:15px !important;
+        background:#0b1015 !important;
+        isolation:isolate;
+        margin:0 !important;
+        padding:0 !important;
+    }
+    .sdp25-photo-stage img.sdp25-photo-cover {
+        position:absolute !important;
+        inset:0 !important;
+        display:block !important;
+        width:100% !important;
+        min-width:100% !important;
+        max-width:none !important;
+        height:100% !important;
+        min-height:100% !important;
+        max-height:none !important;
+        object-fit:cover !important;
+        object-position:50% 50% !important;
+        border:0 !important;
+        border-radius:0 !important;
+        margin:0 !important;
+        padding:0 !important;
+        transition:transform .24s ease;
+    }
+    div[class*="st-key-sdp25_photo_card_"]:hover .sdp25-photo-cover {transform:scale(1.025);}
+    .sdp25-photo-label {
+        position:absolute;top:12px;left:12px;z-index:1;
+        color:#f2f5f8 !important;background:rgba(8,11,15,.72);
+        border:1px solid rgba(255,255,255,.16);border-radius:8px;
+        padding:.35rem .62rem;font-size:.73rem;font-weight:600;letter-spacing:.015em;
+        backdrop-filter:blur(8px);pointer-events:none;
+    }
+    /* Il pulsante Streamlit resta nativo e accessibile, ma copre la foto. */
+    div[class*="st-key-sdp25_photo_card_"] [data-testid="stElementContainer"]:has([class*="st-key-sdp25_photo_open_"]),
+    div[class*="st-key-sdp25_photo_card_"] [class*="st-key-sdp25_photo_open_"] {
+        position:absolute !important;inset:0 !important;z-index:5 !important;
+        width:100% !important;height:100% !important;margin:0 !important;padding:0 !important;
+    }
+    div[class*="st-key-sdp25_photo_card_"] [data-testid="stButton"] {
+        width:100% !important;height:100% !important;
+        position:absolute !important;inset:0 !important;
+    }
+    div[class*="st-key-sdp25_photo_card_"] [data-testid="stButton"] button {
+        position:absolute !important;inset:0 !important;width:100% !important;height:100% !important;
+        display:flex !important;align-items:flex-end !important;justify-content:flex-end !important;
+        padding:12px !important;background:transparent !important;border:0 !important;
+        border-radius:15px !important;box-shadow:none !important;cursor:zoom-in !important;
+    }
+    div[class*="st-key-sdp25_photo_card_"] [data-testid="stButton"] button [data-testid="stMarkdownContainer"] {
+        background:rgba(8,11,15,.76) !important;border:1px solid rgba(255,255,255,.20) !important;
+        border-radius:8px !important;padding:.3rem .55rem !important;width:auto !important;
+    }
+    div[class*="st-key-sdp25_photo_card_"] [data-testid="stButton"] button p {
+        color:#f2f5f8 !important;-webkit-text-fill-color:#f2f5f8 !important;
+        font-size:.72rem !important;font-weight:500 !important;margin:0 !important;
+    }
+    div[class*="st-key-sdp25_photo_card_"] [data-testid="stButton"] button:focus-visible {
+        outline:2px solid #00d4e8 !important;outline-offset:-3px !important;
+    }
+    html [data-baseweb="modal"]:has(.sdp25-photo-full) {
+        background:rgba(0,0,0,.78) !important;
+        backdrop-filter:blur(12px) !important;-webkit-backdrop-filter:blur(12px) !important;
+    }
+    body:has([role="dialog"] .sdp25-photo-full) [data-testid="stAppViewContainer"]:not(:has([role="dialog"])) {
+        filter:blur(10px) brightness(.46) !important;
+    }
+    html [role="dialog"]:has(.sdp25-photo-full) {
+        position:fixed !important;top:50% !important;left:50% !important;right:auto !important;bottom:auto !important;
+        transform:translate(-50%,-50%) !important;margin:0 !important;
+        width:min(1400px,96vw) !important;max-width:96vw !important;
+        max-height:96vh !important;max-height:96dvh !important;
+        background:#080b0f !important;color:#f2f5f8 !important;
+        border:1px solid #26323b !important;border-radius:16px !important;
+        overflow-y:auto !important;box-shadow:0 24px 90px rgba(0,0,0,.65) !important;
+    }
+    html [role="dialog"]:has(.sdp25-photo-full) button[aria-label="Close"],
+    html [role="dialog"]:has(.sdp25-photo-full) button[aria-label="Close"] svg {
+        color:#f2f5f8 !important;fill:currentColor !important;
+    }
+    .sdp25-photo-full {display:flex !important;justify-content:center !important;align-items:center !important;width:100% !important;background:#080b0f !important;}
+    .sdp25-photo-full img {
+        display:block !important;width:100% !important;height:76vh !important;height:76dvh !important;
+        max-width:none !important;max-height:none !important;object-fit:contain !important;
+        object-position:center !important;margin:0 !important;padding:0 !important;border:0 !important;
+    }
+    @media(max-width:700px) {
+        div[class*="st-key-sdp25_gallery_"] [data-testid="stHorizontalBlock"] {flex-wrap:wrap !important;}
+        div[class*="st-key-sdp25_gallery_"] [data-testid="stColumn"] {flex:1 1 100% !important;min-width:100% !important;width:100% !important;}
+        .sdp25-photo-stage {height:clamp(260px,90vw,450px) !important;}
+    }
+    @media(prefers-reduced-motion:reduce) {.sdp25-photo-cover{transition:none !important;transform:none !important;}}
+    </style>
+    """, unsafe_allow_html=True)
+
+    with st.container(key=f"sdp25_gallery_{sessione_id}"):
+        colonne = st.columns(2, gap="small") if len(items) == 2 else [st.container()]
+        for col, (titolo, data_key, src) in zip(colonne, items):
+            with col:
+                with st.container(key=f"sdp25_photo_card_{sessione_id}_{data_key}"):
+                    st.markdown(
+                        '<div class="sdp25-photo-stage">'
+                        f'<img class="sdp25-photo-cover" src="{src}" alt="{html_escape(titolo)}" '
+                        'style="position:absolute;inset:0;width:100%!important;height:100%!important;max-width:none!important;object-fit:cover!important;">'
+                        f'<span class="sdp25-photo-label">{html_escape(titolo)}</span></div>',
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("Ingrandisci ↗", key=f"sdp25_photo_open_{sessione_id}_{data_key}",
+                                 use_container_width=True, help=f"Apri {titolo.lower()} per intero"):
+                        @st.dialog(titolo, width="large")
+                        def _apri_foto_test(src=src, titolo=titolo):
+                            st.markdown(
+                                f'<div class="sdp25-photo-full"><img src="{src}" alt="{html_escape(titolo)}"></div>',
+                                unsafe_allow_html=True,
+                            )
+                        _apri_foto_test()
+
 
 
 def _normalizza_foto_catalogo_display(dati_in, canvas=(980, 560), fill_ratio=0.90):
