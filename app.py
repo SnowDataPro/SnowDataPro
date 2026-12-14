@@ -5610,7 +5610,7 @@ def pagina_trova_prodotto_migliore():
     # TENUTA · importanza tecnica delle singole etichette
     # ------------------------------------------------------------
     # I pesi seguono la tabella definita dall'utente:
-    # molto bassa=0.5, bassa=1, media=2, alta=4, molto alta=7.
+    # molto bassa=0.5, bassa=1, media=2, alta=4, molto alta=7, critica=12.
     # Il peso appartiene alla singola etichetta, non al reparto UI.
     TENUTA_PESI_NEVE = {
         "Origine": {
@@ -5623,7 +5623,7 @@ def pagina_trova_prodotto_migliore():
             "Sfarinata": 1.0,
             "Compatta": 2.0,
             "Sgranata": 4.0,
-            "Ghiacciata": 7.0,
+            "Ghiacciata": 12.0,
             "Molle": 0.5,
         },
         "Fondo sottostante": {
@@ -5633,9 +5633,9 @@ def pagina_trova_prodotto_migliore():
             "Ghiacciato": 2.0,
         },
         "Umidità neve": {
-            "Asciutta": 4.0,
-            "Umida": 4.0,
-            "Bagnata": 4.0,
+            "Asciutta": 7.0,
+            "Umida": 7.0,
+            "Bagnata": 7.0,
         },
         "Forma grano": {
             "Nuova": 4.0,
@@ -5653,9 +5653,9 @@ def pagina_trova_prodotto_migliore():
             "Sporca": 1.0,
             "Salata": 0.5,
             "Ventata": 0.5,
-            "Cadente": 7.0,
+            "Cadente": 12.0,
             "Pioggia": 2.0,
-            "Lucida": 7.0,
+            "Lucida": 12.0,
             "Aggressiva": 7.0,
             "Vecchia": 2.0,
             "Variabile": 2.0,
@@ -5744,6 +5744,8 @@ def pagina_trova_prodotto_migliore():
         Ghiacciata, Bagnata, ecc. può superare una scheda molto generica anche se
         non riporta tutte le etichette descrittive (es. Nuova/Fine).
         """
+        if peso >= 12.0:
+            return 0.30
         if peso >= 7.0:
             return 0.45
         if peso >= 4.0:
