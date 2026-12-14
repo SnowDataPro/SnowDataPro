@@ -10189,7 +10189,8 @@ def _render_gara_preparazione_visuale(df_prodotti, famiglia):
         """,
         unsafe_allow_html=True,
     )
-    st.markdown('<div class="gara-prep-wrap"><div class="gara-prep-flow">' + ''.join(blocchi) + '</div></div>', unsafe_allow_html=True)
+    classe_famiglia = "sdp-race-scroll-flow" if famiglia == "scorrimento" else "sdp-race-kick-flow"
+    st.markdown(f'<div class="gara-prep-wrap {classe_famiglia}"><div class="gara-prep-flow">' + ''.join(blocchi) + '</div></div>', unsafe_allow_html=True)
 
 
 def _gara_prodotti_tabella_visuale(df_prodotti, famiglia):
@@ -10682,212 +10683,274 @@ def pagina_gare():
                 st.session_state["gara_notice"] = "Gara modificata correttamente." if modificata else "Gara salvata correttamente."
                 st.rerun()
 
+    _render_archivio_gare()
+
+
+def _gara_archivio_temperatura(value):
+    try:
+        v = float(value)
+        if not math.isfinite(v):
+            return "N/D"
+        return f"{v:.1f}".replace(".", ",").replace("-", "−") + " °C"
+    except (TypeError, ValueError, OverflowError):
+        return "N/D"
+
+
+def _gara_archivio_data(value):
+    mesi = ("GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC")
+    try:
+        d = date.fromisoformat(str(value)[:10])
+        return f"{d.day:02d}", mesi[d.month-1], str(d.year)
+    except (TypeError, ValueError):
+        return "—", "", ""
+
+
+def _gara_archivio_riga_html(gara):
+    e = html_escape
+    giorno, mese, anno = _gara_archivio_data(gara.get("data"))
+    luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
+    meta = " · ".join(filter(None, (_testo_pulito(gara.get("tecnica")), _testo_pulito(gara.get("tipologia_gara")))))
+    aria = _gara_archivio_temperatura(gara.get("temperatura_aria"))
+    neve = _gara_archivio_temperatura(gara.get("temperatura_neve"))
+    return (f'<div class="sdp-race-row"><div class="sdp-race-date"><b>{e(giorno)}</b>'
+            f'<span>{e(mese)} {e(anno)}</span></div><div class="sdp-race-location">'
+            f'<b>{e(luogo)}</b><span>{e(meta)}</span></div>'
+            f'<div class="sdp-race-temp"><b>{e(aria)} / {e(neve)}</b><span>Aria / Neve</span></div></div>')
+
+
+def _gara_archivio_note_html(label, value):
+    value = _testo_pulito(value)
+    if not value:
+        return ""
+    return (f'<div class="sdp-race-note"><span>{html_escape(label)}</span>'
+            f'<div>{html_escape(value)}</div></div>')
+
+
+def _gara_archivio_clima_html(gara):
+    e = html_escape
+    ora = _testo_pulito(gara.get("ora"))[:5] or "N/D"
+    try:
+        ur = _gara_umidita_testo(gara.get("umidita"))
+    except (TypeError, ValueError, OverflowError):
+        ur = "N/D"
+    meteo = _testo_pulito(gara.get("meteo")) or "N/D"
+    # Icone lineari, statiche; i valori registrati sono sempre escapati.
+    paths = {
+        "aria": '<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v8"/>',
+        "neve": '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M8 4l4 4 4-4M8 20l4-4 4 4"/>',
+        "ur": '<path d="M12 2C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-13Z"/>',
+        "meteo": '<path d="M6 19a4 4 0 0 1-.7-7.9 6.5 6.5 0 0 1 12.5-1.6A4.8 4.8 0 0 1 18 19Z"/>',
+    }
+    metrics = [("T. aria", _gara_archivio_temperatura(gara.get("temperatura_aria")), "aria"),
+               ("T. neve", _gara_archivio_temperatura(gara.get("temperatura_neve")), "neve"),
+               ("Umidità rel.", ur, "ur"), ("Meteo", meteo, "meteo")]
+    metric_html = []
+    for label, value, icon in metrics:
+        svg = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + paths[icon] + '</svg>'
+        metric_html.append(f'<div class="sdp-race-metric"><span>{svg}{e(label)}</span><b>{e(value)}</b></div>')
+    snow_html = []
+    for label, field in [("Origine", "snow_origine"), ("Consistenza", "snow_consistenza"),
+                         ("Fondo sottostante", "snow_fondo"), ("Umidità neve", "snow_umidita"),
+                         ("Forma grano", "snow_forma_grano"), ("Granulometria", "snow_granulometria"),
+                         ("Caratteristiche", "snow_caratteristiche")]:
+        val = _testo_pulito(gara.get(field)) or "—"
+        snow_html.append(f'<div class="sdp-race-snow-item"><span>{e(label)}</span><b>{e(val)}</b></div>')
+    return ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
+            f'<span>Condizioni climatiche</span><span>Ora · {e(ora)}</span></div>'
+            '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>'
+            '<div class="sdp-race-section-heading sdp-race-snow-heading"><span>Classificazione neve</span></div>'
+            '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + '</div>'
+            + _gara_archivio_note_html("Note meteo / clima", gara.get("note_clima")) + '</div>')
+
+
+def _gara_archivio_toggle(gid):
+    key = "sdp_race_open_id"
+    previous = st.session_state.get(key)
+    if previous is not None and previous != gid:
+        st.session_state.pop(f"confirm_delete_gara_{previous}", None)
+    st.session_state.pop(f"confirm_delete_gara_{gid}", None)
+    st.session_state[key] = None if previous == gid else gid
+
+
+def _render_archivio_gare():
     st.markdown("### Archivio gare")
     gare = leggi_df("SELECT * FROM gare ORDER BY data DESC, COALESCE(ora,'') DESC, id DESC")
     if gare.empty:
+        st.session_state.pop("sdp_race_open_id", None)
         st.info("Non hai ancora registrato gare.")
         return
 
-    st.caption(f"Gare registrate: {len(gare)}")
-    for gara in gare.to_dict("records"):
-        gid = int(gara["id"])
-        title = f"{gara.get('data','')} · {gara.get('luogo','')} · {gara.get('tecnica','')} · {gara.get('tipologia_gara','')}"
-        with st.expander(title):
-            st.markdown(
-                """
-                <style>
-                .gara-summary-bar{display: flex;flex-wrap: wrap;gap: .55rem;margin: .15rem 0 .75rem 0}
-                .gara-summary-pill{display: inline-flex;align-items: center;gap: .35rem;padding: .48rem .7rem;border: 1px solid #26323B;border-radius: 999px;background: #121920;color: #F2F5F8;font-size: .86rem;font-weight: 650}
-                .gara-summary-pill strong{color: #F2F5F8;font-weight: 800}
-                .gara-snow-wrap{display: flex;flex-wrap: wrap;gap: .42rem;margin: .15rem 0 .85rem 0}
-                .gara-snow-chip{display: inline-flex;align-items: center;padding: .34rem .58rem;border-radius: 999px;background: #10292E;border: 1px solid #26323B;color: #F2F5F8;font-size: .78rem;font-weight: 700}
-                .gara-section-caption{margin: .25rem 0 .5rem;color: #AAB7C2;font-size: .82rem;font-weight: 650}
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
+    with st.container(key="sdp_race_archive"):
+        c_search, c_order = st.columns([3, 1.3])
+        with c_search:
+            ricerca = st.text_input("Cerca gara o località", placeholder="Cerca gara o località…", key="sdp_race_search", label_visibility="collapsed")
+        with c_order:
+            ordine = st.selectbox("Ordine gare", ["Più recenti", "Meno recenti"], key="sdp_race_order", label_visibility="collapsed")
+        filtro = st.radio("Tecnica gara", ["Tutte", "Skating", "Classico"], horizontal=True, key="sdp_race_filter", label_visibility="collapsed")
+        records = gare.to_dict("records")
+        needle = ricerca.strip().casefold()
+        visibili = [g for g in records if (filtro == "Tutte" or _testo_pulito(g.get("tecnica")).casefold() == filtro.casefold())
+                    and (not needle or needle in " ".join(_testo_pulito(g.get(k)) for k in ("data", "luogo", "tecnica", "tipologia_gara")).casefold())]
+        if ordine == "Meno recenti":
+            visibili.reverse()
+        st.caption(f"{len(visibili)} gare visualizzate · {len(records)} registrate")
+        visible_ids = {int(g["id"]) for g in visibili}
+        opened = st.session_state.get("sdp_race_open_id")
+        if opened is not None and opened not in visible_ids:
+            st.session_state.pop(f"confirm_delete_gara_{opened}", None)
+            st.session_state.pop("sdp_race_open_id", None)
+        if not visibili:
+            st.info("Nessuna gara corrisponde ai filtri selezionati.")
+            return
+        for gara in visibili:
+            gid = int(gara["id"])
+            aperta = st.session_state.get("sdp_race_open_id") == gid
+            with st.container(key=f"sdp_race_row_{gid}"):
+                c_info, c_open = st.columns([5, 1], vertical_alignment="center")
+                with c_info:
+                    st.markdown(_gara_archivio_riga_html(gara), unsafe_allow_html=True)
+                with c_open:
+                    st.button("Chiudi" if aperta else "Apri gara", key=f"sdp_race_open_{gid}",
+                              icon=":material/expand_less:" if aperta else ":material/chevron_right:",
+                              use_container_width=True, on_click=_gara_archivio_toggle, args=(gid,))
+                if aperta:
+                    with st.container(key=f"sdp_race_detail_{gid}"):
+                        _render_gara_archivio_dettaglio(gara, gid)
 
-            temp_aria_txt = f"{float(gara.get('temperatura_aria') or 0):.1f} °C"
-            temp_neve_txt = f"{float(gara.get('temperatura_neve') or 0):.1f} °C"
-            ur_txt = _gara_umidita_testo(gara.get("umidita"))
-            meteo_txt = _testo_pulito(gara.get("meteo")) or "—"
-            ora_txt = str(gara.get("ora") or "—")[:5]
-            st.markdown(
-                f"""<div class="gara-summary-bar">
-                    <span class="gara-summary-pill">🕒 <strong>{ora_txt}</strong></span>
-                    <span class="gara-summary-pill">🌡️ Aria <strong>{temp_aria_txt}</strong></span>
-                    <span class="gara-summary-pill">❄️ Neve <strong>{temp_neve_txt}</strong></span>
-                    <span class="gara-summary-pill">💧 UR <strong>{ur_txt}</strong></span>
-                    <span class="gara-summary-pill">☀️ <strong>{meteo_txt}</strong></span>
-                </div>""",
-                unsafe_allow_html=True,
-            )
 
-            snow_chips = []
-            for label, field in [
-                ("Origine", "snow_origine"), ("Consistenza", "snow_consistenza"), ("Fondo", "snow_fondo"),
-                ("Umidità", "snow_umidita"), ("Forma grano", "snow_forma_grano"),
-                ("Granulometria", "snow_granulometria"), ("Caratteristiche", "snow_caratteristiche")
-            ]:
-                val = _testo_pulito(gara.get(field))
-                if val:
-                    snow_chips.append(f'<span class="gara-snow-chip">{label}: {val}</span>')
-            if snow_chips:
-                st.markdown('<div class="gara-snow-wrap">' + ''.join(snow_chips) + '</div>', unsafe_allow_html=True)
-            if _testo_pulito(gara.get("note_clima")):
-                st.caption(f"Note meteo/clima: {gara.get('note_clima')}")
+def _render_gara_archivio_dettaglio(gara, gid):
+    st.markdown(_gara_archivio_clima_html(gara), unsafe_allow_html=True)
+    prod = leggi_df(
+        """SELECT gp.id, gp.famiglia, gp.ordine, gp.ruolo, gp.note,
+                  gp.metodo_app, gp.lavorazione, gp.lucidatura,
+                  gp.mani, gp.temp_app, gp.macchinetta, gp.ferro,
+                  p.marca, p.nome, p.tipo, p.foto_data, p.foto_mime
+           FROM gara_prodotti gp LEFT JOIN catalogo_prodotti p ON p.id = gp.prodotto_id
+           WHERE gp.gara_id = ? ORDER BY gp.famiglia, gp.ordine, gp.id""", (gid,)
+    )
+    rig = leggi_df(
+        """SELECT gr.ordine, gr.direzione, gr.hand_drive, gr.zona_da, gr.zona_a, gr.note,
+                  p1.nome AS nome1, p1.foto_data AS foto_data_1, p1.foto_mime AS foto_mime_1,
+                  p2.nome AS nome2, p2.foto_data AS foto_data_2, p2.foto_mime AS foto_mime_2
+           FROM gara_rigature gr
+           LEFT JOIN catalogo_prodotti p1 ON p1.id = gr.rigatura_prodotto_id
+           LEFT JOIN catalogo_prodotti p2 ON p2.id = gr.rigatura_prodotto_id_2
+           WHERE gr.gara_id = ? ORDER BY gr.ordine""", (gid,)
+    )
 
-            prod = leggi_df(
-                """SELECT gp.id, gp.famiglia, gp.ordine, gp.ruolo, gp.note,
-                          gp.metodo_app, gp.lavorazione, gp.lucidatura,
-                          gp.mani, gp.temp_app, gp.macchinetta, gp.ferro,
-                          p.marca, p.nome, p.tipo, p.foto_data, p.foto_mime
-                   FROM gara_prodotti gp LEFT JOIN catalogo_prodotti p ON p.id = gp.prodotto_id
-                   WHERE gp.gara_id = ? ORDER BY gp.famiglia, gp.ordine, gp.id""", (gid,)
-            )
-            rig = leggi_df(
-                """SELECT gr.ordine, gr.direzione, gr.hand_drive, gr.zona_da, gr.zona_a, gr.note,
-                          p1.nome AS nome1, p1.foto_data AS foto_data_1, p1.foto_mime AS foto_mime_1,
-                          p2.nome AS nome2, p2.foto_data AS foto_data_2, p2.foto_mime AS foto_mime_2
-                   FROM gara_rigature gr
-                   LEFT JOIN catalogo_prodotti p1 ON p1.id = gr.rigatura_prodotto_id
-                   LEFT JOIN catalogo_prodotti p2 ON p2.id = gr.rigatura_prodotto_id_2
-                   WHERE gr.gara_id = ? ORDER BY gr.ordine""", (gid,)
-            )
+    tecnica_gara = (_testo_pulito(gara.get("tecnica")) or "Skating").lower()
+    if tecnica_gara == "classico":
+        tab_scroll, tab_tenuta, tab_rig = st.tabs(["Scorrimento", "Tenuta", "Rigature"])
+    else:
+        tab_scroll, tab_rig = st.tabs(["Scorrimento", "Rigature"])
+        tab_tenuta = None
 
-            tecnica_gara = (_testo_pulito(gara.get("tecnica")) or "Skating").lower()
-            if tecnica_gara == "classico":
-                tab_overview, tab_scroll, tab_tenuta, tab_rig = st.tabs(["Panoramica", "Scorrimento", "Tenuta", "Rigature"])
+    with tab_scroll:
+        sub = prod[prod["famiglia"] == "scorrimento"].copy() if not prod.empty else pd.DataFrame()
+        if sub.empty:
+            st.caption("Nessun prodotto di scorrimento registrato.")
+        else:
+            _render_gara_preparazione_visuale(sub, "scorrimento")
+            tabella_gara = _gara_prodotti_tabella_visuale(sub, "scorrimento")
+            if not tabella_gara.empty:
+                st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
+
+    if tab_tenuta is not None:
+        with tab_tenuta:
+            sub = prod[prod["famiglia"] == "tenuta"].copy() if not prod.empty else pd.DataFrame()
+            if sub.empty:
+                st.caption("Nessuna sciolina di tenuta registrata.")
             else:
-                tab_overview, tab_scroll, tab_rig = st.tabs(["Panoramica", "Scorrimento", "Rigature"])
-                tab_tenuta = None
+                _render_gara_preparazione_visuale(sub, "tenuta")
+                tabella_gara = _gara_prodotti_tabella_visuale(sub, "tenuta")
+                if not tabella_gara.empty:
+                    st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
 
-            with tab_overview:
-                st.markdown('<div class="gara-section-caption">Riepilogo rapido della preparazione registrata.</div>', unsafe_allow_html=True)
-                n_scroll = 0 if prod.empty else int((prod["famiglia"] == "scorrimento").sum())
-                n_tenuta = 0 if prod.empty else int((prod["famiglia"] == "tenuta").sum())
-                n_rig = 0 if rig.empty else len(rig)
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Scorrimento", n_scroll)
-                c2.metric("Tenuta", n_tenuta if tecnica_gara == "classico" else "—")
-                c3.metric("Rigature", n_rig)
-                if _testo_pulito(gara.get("note")):
-                    st.caption(f"Note preparazione: {gara.get('note')}")
+    with tab_rig:
+        if rig.empty:
+            st.caption("Nessuna rigatura registrata.")
+        else:
+            _render_gara_rigature_visuale(rig, _testo_pulito(gara.get("tecnica")) or "Skating")
+            rigshow = []
+            for rr in rig.to_dict("records"):
+                n1, n2 = _testo_pulito(rr.get("nome1")), _testo_pulito(rr.get("nome2"))
+                rigshow.append({
+                    "Rigatura": f"{n1}/{n2}" if n2 else n1,
+                    "Direzione": _testo_pulito(rr.get("direzione")) or "—",
+                    "Hand drive": "Sì" if rr.get("hand_drive") else "—",
+                    "Zona": f"{_testo_pulito(rr.get('zona_da'))} → {_testo_pulito(rr.get('zona_a'))}",
+                    "Note": _testo_pulito(rr.get("note")),
+                })
+            st.dataframe(pd.DataFrame(rigshow), hide_index=True, use_container_width=True)
 
-            with tab_scroll:
-                sub = prod[prod["famiglia"] == "scorrimento"].copy() if not prod.empty else pd.DataFrame()
-                if sub.empty:
-                    st.caption("Nessun prodotto di scorrimento registrato.")
-                else:
-                    _render_gara_preparazione_visuale(sub, "scorrimento")
-                    tabella_gara = _gara_prodotti_tabella_visuale(sub, "scorrimento")
-                    if not tabella_gara.empty:
-                        st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
+    note = _gara_archivio_note_html("Note preparazione", gara.get("note"))
+    if note:
+        st.markdown(note, unsafe_allow_html=True)
 
-            if tab_tenuta is not None:
-                with tab_tenuta:
-                    sub = prod[prod["famiglia"] == "tenuta"].copy() if not prod.empty else pd.DataFrame()
-                    if sub.empty:
-                        st.caption("Nessuna sciolina di tenuta registrata.")
-                    else:
-                        _render_gara_preparazione_visuale(sub, "tenuta")
-                        tabella_gara = _gara_prodotti_tabella_visuale(sub, "tenuta")
-                        if not tabella_gara.empty:
-                            st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
+    try:
+        pdf_gara = _crea_pdf_gara(
+            gara,
+            prod.drop(columns=["foto_data", "foto_mime"], errors="ignore"),
+            rig.drop(columns=["foto_data_1", "foto_mime_1", "foto_data_2", "foto_mime_2"], errors="ignore"),
+        )
+        pdf_gara_err = None
+    except Exception as exc:
+        pdf_gara = b""
+        pdf_gara_err = str(exc)
 
-            with tab_rig:
-                if rig.empty:
-                    st.caption("Nessuna rigatura registrata.")
-                else:
-                    _render_gara_rigature_visuale(rig, _testo_pulito(gara.get("tecnica")) or "Skating")
-                    rigshow = []
-                    for rr in rig.to_dict("records"):
-                        n1, n2 = _testo_pulito(rr.get("nome1")), _testo_pulito(rr.get("nome2"))
-                        rigshow.append({
-                            "Rigatura": f"{n1}/{n2}" if n2 else n1,
-                            "Direzione": _testo_pulito(rr.get("direzione")) or "—",
-                            "Hand drive": "Sì" if rr.get("hand_drive") else "—",
-                            "Zona": f"{_testo_pulito(rr.get('zona_da'))} → {_testo_pulito(rr.get('zona_a'))}",
-                            "Note": _testo_pulito(rr.get("note")),
-                        })
-                    st.dataframe(pd.DataFrame(rigshow), hide_index=True, use_container_width=True)
+    a_download, a_edit, a_delete = st.columns(3)
+    with a_download:
+        st.download_button(
+            "Scarica gara",
+            data=pdf_gara,
+            file_name=_nome_file_pdf_gara(gara),
+            mime="application/pdf",
+            icon=":material/download:",
+            use_container_width=True,
+            disabled=bool(pdf_gara_err),
+            key=f"download_gara_{gid}",
+        )
+    with a_edit:
+        if st.button(
+            "Modifica gara",
+            icon=":material/edit:",
+            use_container_width=True,
+            key=f"edit_gara_{gid}",
+        ):
+            _avvia_modifica_gara(gid)
+            st.rerun()
+    with a_delete:
+        if st.button(
+            "Elimina gara",
+            icon=":material/delete:",
+            use_container_width=True,
+            key=f"delete_gara_{gid}",
+            type="secondary",
+        ):
+            st.session_state[f"confirm_delete_gara_{gid}"] = True
+            st.rerun()
+    if pdf_gara_err:
+        st.caption(f"PDF non disponibile: {pdf_gara_err}")
 
+    if st.session_state.get(f"confirm_delete_gara_{gid}"):
+        st.warning("Confermi l'eliminazione definitiva di questa gara?")
+        x, y = st.columns(2)
+        if x.button("Sì, elimina", key=f"confirm_yes_gara_{gid}", type="primary", use_container_width=True):
+            conn = apri_connessione_database()
             try:
-                pdf_gara = _crea_pdf_gara(
-                    gara,
-                    prod.drop(columns=["foto_data", "foto_mime"], errors="ignore"),
-                    rig.drop(columns=["foto_data_1", "foto_mime_1", "foto_data_2", "foto_mime_2"], errors="ignore"),
-                )
-                pdf_gara_err = None
-            except Exception as exc:
-                pdf_gara = b""
-                pdf_gara_err = str(exc)
-
-            st.markdown(
-                """
-                <style>
-                div[class*="st-key-download_gara_"] button {height: 48px!important;background: #121920!important;border: 1px solid #26323B!important;border-radius: 5px!important;font-weight: 600!important;}
-                div[class*="st-key-edit_gara_"] button {height: 48px!important;background: #0079CF!important;border: 1px solid #0079CF!important;border-radius: 5px!important;font-weight: 600!important;}
-                div[class*="st-key-edit_gara_"] button p, div[class*="st-key-edit_gara_"] button svg {color: #F2F5F8!important;fill: #F2F5F8!important;}
-                div[class*="st-key-delete_gara_"] button {height: 48px!important;background: #121920!important;border: 1px solid #d9534f!important;border-radius: 5px!important;font-weight: 600!important;}
-                div[class*="st-key-delete_gara_"] button p, div[class*="st-key-delete_gara_"] button svg {color: #d9534f!important;fill: #d9534f!important;}
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
-            a_download, a_edit, a_delete = st.columns(3)
-            with a_download:
-                st.download_button(
-                    "Scarica gara",
-                    data=pdf_gara,
-                    file_name=_nome_file_pdf_gara(gara),
-                    mime="application/pdf",
-                    icon=":material/download:",
-                    use_container_width=True,
-                    disabled=bool(pdf_gara_err),
-                    key=f"download_gara_{gid}",
-                )
-            with a_edit:
-                if st.button(
-                    "Modifica gara",
-                    icon=":material/edit:",
-                    use_container_width=True,
-                    key=f"edit_gara_{gid}",
-                ):
-                    _avvia_modifica_gara(gid)
-                    st.rerun()
-            with a_delete:
-                if st.button(
-                    "Elimina gara",
-                    icon=":material/delete:",
-                    use_container_width=True,
-                    key=f"delete_gara_{gid}",
-                    type="secondary",
-                ):
-                    st.session_state[f"confirm_delete_gara_{gid}"] = True
-                    st.rerun()
-            if pdf_gara_err:
-                st.caption(f"PDF non disponibile: {pdf_gara_err}")
-
-            if st.session_state.get(f"confirm_delete_gara_{gid}"):
-                st.warning("Confermi l'eliminazione definitiva di questa gara?")
-                x, y = st.columns(2)
-                if x.button("Sì, elimina", key=f"confirm_yes_gara_{gid}", type="primary", use_container_width=True):
-                    conn = apri_connessione_database()
-                    try:
-                        conn.execute("DELETE FROM gara_prodotti WHERE gara_id = ?", (gid,))
-                        conn.execute("DELETE FROM gara_rigature WHERE gara_id = ?", (gid,))
-                        conn.execute("DELETE FROM gare WHERE id = ?", (gid,))
-                        conn.commit()
-                    finally:
-                        conn.close()
-                    _invalida_cache_dati()
-                    st.session_state.pop(f"confirm_delete_gara_{gid}", None)
-                    st.session_state["gara_notice"] = "Gara eliminata correttamente."
-                    st.rerun()
-                if y.button("Annulla", key=f"confirm_no_gara_{gid}", use_container_width=True):
-                    st.session_state.pop(f"confirm_delete_gara_{gid}", None)
-                    st.rerun()
+                conn.execute("DELETE FROM gara_prodotti WHERE gara_id = ?", (gid,))
+                conn.execute("DELETE FROM gara_rigature WHERE gara_id = ?", (gid,))
+                conn.execute("DELETE FROM gare WHERE id = ?", (gid,))
+                conn.commit()
+            finally:
+                conn.close()
+            _invalida_cache_dati()
+            st.session_state.pop(f"confirm_delete_gara_{gid}", None)
+            st.session_state["gara_notice"] = "Gara eliminata correttamente."
+            st.rerun()
+        if y.button("Annulla", key=f"confirm_no_gara_{gid}", use_container_width=True):
+            st.session_state.pop(f"confirm_delete_gara_{gid}", None)
+            st.rerun()
 
 
 # ============================================================
@@ -18343,3 +18406,59 @@ html [role="dialog"]:has([class*="st-key-product_dialog_"]) button[aria-label="C
 
 # SnowDataPro v22 - contrasto editor nativo delle tabelle.
 st.markdown('<style>\n/* v22: the native grid editor is portaled outside the normal Streamlit widgets.\n   Keep its palette light and self-contained, regardless of the app theme.\n   No layout, grid data or event handling is changed. */\nhtml :is(#portal,[data-testid="portal"]),\nhtml :is(.gdg-clip-region,.gdg-style):has([data-testid="multi-select-cell"]) {\n    --gdg-bg-cell: #FFFFFF !important;\n    --gdg-bg-cell-medium: #F1F4F7 !important;\n    --gdg-text-dark: #17212B !important;\n    --gdg-text-medium: #41515E !important;\n    --gdg-text-light: #526170 !important;\n    --gdg-text-bubble: #17212B !important;\n    --gdg-bg-bubble: #E3EEF2 !important;\n    --gdg-bg-bubble-selected: #D5EAF0 !important;\n    --gdg-accent-color: #007D91 !important;\n    --gdg-accent-fg: #FFFFFF !important;\n    --gdg-accent-light: #D6F1F4 !important;\n    --gdg-border-color: #BBC8D1 !important;\n    color-scheme: light !important;\n}\n/* The overlay and its independently mounted react-select menu. */\nhtml :is(#portal,[data-testid="portal"]) :is(.gdg-style,.gdg-clip-region,[data-testid="multi-select-cell"],.gdg-multi-select,.gdg-dropdown,.click-outside-ignore),\nhtml :is(.gdg-clip-region,[data-testid="multi-select-cell"],.gdg-multi-select) {\n    --gdg-bg-cell:#FFFFFF !important;\n    --gdg-text-dark:#17212B !important;\n    --gdg-text-medium:#41515E !important;\n    --gdg-text-light:#526170 !important;\n    --gdg-text-bubble:#17212B !important;\n    --gdg-bg-bubble:#E3EEF2 !important;\n    color:#17212B !important;\n    -webkit-text-fill-color:#17212B !important;\n    color-scheme:light !important;\n}\nhtml :is(#portal,[data-testid="portal"]) :is(.gdg-clip-region,[data-testid="multi-select-cell"],.gdg-multi-select,.gdg-dropdown,.click-outside-ignore,[role="listbox"],[role="option"],[data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"],[class$="-control"],[class$="-menu"],[class$="-menu-list"],[class$="-option"]),\nhtml :is(.gdg-clip-region,[data-testid="multi-select-cell"],.gdg-multi-select) :is([class$="-control"],[class$="-menu"],[role="listbox"],[role="option"]) {\n    background-color:#FFFFFF !important;\n    background-image:none !important;\n    color:#17212B !important;\n    -webkit-text-fill-color:#17212B !important;\n    border-color:#BBC8D1 !important;\n    color-scheme:light !important;\n}\n/* Override the app\'s global white text, including WebKit text fill. */\nhtml :is(#portal,[data-testid="portal"]) :is(input,textarea,[contenteditable="true"],[role="combobox"],.gdg-growing-entry),\nhtml :is(.gdg-clip-region,[data-testid="multi-select-cell"],.gdg-multi-select) :is(input,textarea,[contenteditable="true"],[role="combobox"],.gdg-growing-entry) {\n    background-color:#FFFFFF !important;\n    background-image:none !important;\n    color:#17212B !important;\n    -webkit-text-fill-color:#17212B !important;\n    caret-color:#007D91 !important;\n    color-scheme:light !important;\n}\nhtml :is(#portal,[data-testid="portal"]) :is(input,textarea)::placeholder,\nhtml :is(.gdg-clip-region,[data-testid="multi-select-cell"],.gdg-multi-select) :is(input,textarea)::placeholder {\n    color:#526170 !important;\n    -webkit-text-fill-color:#526170 !important;\n    opacity:1 !important;\n}\nhtml :is(#portal,[data-testid="portal"]) :is([role="option"],.click-outside-ignore,.gdg-multi-select,[data-testid="multi-select-cell"]) :is(div,span,label,p),\nhtml :is(.gdg-clip-region,[data-testid="multi-select-cell"],.gdg-multi-select) :is([class$="-placeholder"],[class$="-singleValue"],[class$="-multiValue"],[class$="-multiValueLabel"],[class$="-multiValueRemove"],[class$="-noOptionsMessage"]) {\n    color:#17212B !important;\n    -webkit-text-fill-color:#17212B !important;\n}\nhtml :is(#portal,[data-testid="portal"]) :is([class$="-multiValue"],[class$="-multiValueLabel"],[class$="-multiValueRemove"]) {\n    background:#E3EEF2 !important;\n    color:#17212B !important;\n    -webkit-text-fill-color:#17212B !important;\n}\nhtml :is(#portal,[data-testid="portal"]) :is([role="option"]:hover,[role="option"][aria-selected="true"],[class$="-option"]:hover) {\n    background:#D6F1F4 !important;\n    color:#17212B !important;\n    -webkit-text-fill-color:#17212B !important;\n}\nhtml :is(#portal,[data-testid="portal"]) :is(input,textarea,[contenteditable="true"])::selection {\n    background:#C5EBF0 !important;\n    color:#17212B !important;\n    -webkit-text-fill-color:#17212B !important;\n}\n</style>\n', unsafe_allow_html=True)
+
+
+# SnowDataPro v26 — Race Service Log (solo archivio gare).
+st.markdown("""<style>
+[class*="st-key-sdp_race_archive"] {--race-line:#293640;--race-muted:#AAB7C2;--race-ink:#F2F5F8;--race-accent:#00D4E8;}
+html body [class*="st-key-sdp_race_row_"] {border-bottom:1px solid #293640 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;padding:.3rem 0 .45rem !important;}
+.sdp-race-row {display:grid;grid-template-columns:74px minmax(0,1fr) minmax(100px,auto);align-items:center;gap:1rem;min-height:64px;width:100%;}
+.sdp-race-row b,.sdp-race-row span {display:block;line-height:1.35;overflow-wrap:anywhere;}
+.sdp-race-date {border-right:1px solid #344650;padding-right:.55rem;}
+.sdp-race-date b {font-size:1.6rem;line-height:1.08;color:#F2F5F8 !important;font-weight:650;font-variant-numeric:tabular-nums;}
+.sdp-race-date span,.sdp-race-location span,.sdp-race-temp span {font-size:.72rem;color:#AAB7C2 !important;margin-top:.18rem;}
+.sdp-race-location b {font-size:1rem;color:#F2F5F8 !important;font-weight:650;}
+.sdp-race-temp {text-align:right;}
+.sdp-race-temp b {font-size:.86rem;color:#00D4E8 !important;font-weight:600;font-variant-numeric:tabular-nums;}
+html body [class*="st-key-sdp_race_open_"] button {min-height:38px !important;white-space:normal !important;background:transparent !important;border:1px solid #344650 !important;border-radius:5px !important;box-shadow:none !important;padding:.25rem .4rem !important;}
+html body [class*="st-key-sdp_race_open_"] button :is(p,span,svg) {color:#B4C0C9 !important;-webkit-text-fill-color:#B4C0C9 !important;}
+html body [class*="st-key-sdp_race_open_"] button:hover {border-color:#00D4E8 !important;}
+html body [class*="st-key-sdp_race_detail_"] {background:#0D1217 !important;border:0 !important;border-left:2px solid #237681 !important;border-radius:0 !important;box-shadow:none !important;padding:.65rem 1rem .85rem !important;}
+.sdp-race-climate {margin:0 0 .4rem;}
+.sdp-race-section-heading {display:flex;justify-content:space-between;align-items:center;gap:.8rem;margin:.25rem 0 .75rem;}
+.sdp-race-section-heading span {color:#AAB7C2 !important;font-size:.73rem;font-weight:650;text-transform:uppercase;letter-spacing:.065em;}
+.sdp-race-section-heading span+span {text-transform:none;letter-spacing:0;font-weight:500;}
+.sdp-race-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;}
+.sdp-race-metric {min-width:0;padding:0 .9rem;border-left:1px solid #293640;}
+.sdp-race-metric:first-child {border-left:0;padding-left:0;}
+.sdp-race-metric span {display:flex;align-items:center;gap:.38rem;color:#AAB7C2 !important;font-size:.78rem;line-height:1.3;}
+.sdp-race-metric svg {width:17px;height:17px;flex-shrink:0;color:#AAB7C2;}
+.sdp-race-metric b {display:block;color:#00D4E8 !important;font-size:clamp(1.05rem,2vw,1.55rem);font-weight:620;line-height:1.35;margin-top:.28rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.sdp-race-snow-heading {border-top:1px solid #293640;padding-top:.85rem;margin-top:.9rem;}
+.sdp-race-snow-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem 1.2rem;}
+.sdp-race-snow-item {min-width:0;}
+.sdp-race-snow-item span,.sdp-race-note span {display:block;color:#AAB7C2 !important;font-size:.75rem;line-height:1.3;margin-bottom:.15rem;}
+.sdp-race-snow-item b {color:#F2F5F8 !important;font-size:.9rem;line-height:1.4;font-weight:550;overflow-wrap:anywhere;}
+.sdp-race-note {border-left:1px solid #52626E;padding:.15rem 0 .15rem .7rem;margin:.75rem 0 .3rem;}
+.sdp-race-note div {color:#D0DBE3 !important;font-size:.85rem;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;}
+html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab-list"] {gap:1rem !important;border-bottom:1px solid #293640 !important;background:transparent !important;}
+html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab"] {border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;padding:.5rem .1rem !important;}
+html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab"][aria-selected="true"],html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab"][aria-selected="true"] * {color:#00D4E8 !important;-webkit-text-fill-color:#00D4E8 !important;}
+html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab-highlight"] {background:#00D4E8 !important;height:2px !important;}
+html body [class*="st-key-sdp_race_detail_"] :is(.gara-prep-wrap,.gara-rig-wrap) {background:transparent !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;padding:.3rem 0 .55rem !important;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-scroll-flow .gara-prep-flow {display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:0 !important;min-width:0 !important;counter-reset:sdp-layer;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-scroll-flow .gara-prep-item {width:100% !important;min-width:0 !important;display:grid !important;grid-template-columns:1.5rem 76px minmax(0,1fr);grid-template-areas:"num photo role" "num photo name" "num photo note";align-items:center;text-align:left !important;column-gap:.8rem;row-gap:.1rem;padding:.45rem 0 !important;border-bottom:1px solid #293640;counter-increment:sdp-layer;}
+.sdp-race-scroll-flow .gara-prep-item::before {content:counter(sdp-layer,decimal-leading-zero);grid-area:num;color:#AAB7C2;font-size:.72rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-scroll-flow :is(.gara-prep-image,.gara-prep-placeholder) {grid-area:photo;width:76px !important;height:76px !important;object-fit:contain !important;background:#fff !important;border-radius:4px !important;margin:0 !important;}
+.sdp-race-scroll-flow .gara-prep-role {grid-area:role;margin:0 !important;align-self:end;}
+.sdp-race-scroll-flow .gara-prep-hover-wrap {grid-area:name;justify-content:flex-start !important;align-self:start;}
+.sdp-race-scroll-flow .gara-prep-note {grid-area:note;margin:0 !important;}
+.sdp-race-scroll-flow .gara-prep-plus {display:none !important;}
+html body [class*="st-key-sdp_race_detail_"] :is(.gara-product-tooltip,.gara-rig-work-tooltip) {border-radius:6px !important;}
+html body [class*="st-key-sdp_race_detail_"] :is([class*="st-key-download_gara_"],[class*="st-key-edit_gara_"],[class*="st-key-delete_gara_"]) button {background:transparent !important;border:1px solid #344650 !important;border-radius:5px !important;min-height:38px !important;height:auto !important;box-shadow:none !important;}
+html body [class*="st-key-sdp_race_detail_"] [class*="st-key-edit_gara_"] button :is(p,span,svg) {color:#00D4E8 !important;-webkit-text-fill-color:#00D4E8 !important;}
+html body [class*="st-key-sdp_race_detail_"] [class*="st-key-delete_gara_"] button :is(p,span,svg) {color:#E58A8A !important;-webkit-text-fill-color:#E58A8A !important;}
+html body [class*="st-key-sdp_race_detail_"] [class*="st-key-delete_gara_"] button {border-color:#63383C !important;}
+@media(max-width:850px){.sdp-race-metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:.8rem}.sdp-race-metric:nth-child(3){border-left:0;padding-left:0}.sdp-race-snow-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sdp-race-row{grid-template-columns:56px minmax(0,1fr);gap:.5rem}.sdp-race-temp{grid-column:2;text-align:left;}.sdp-race-date{grid-row:span 2;}}
+@media(max-width:480px){html body [class*="st-key-sdp_race_detail_"]{padding:.5rem !important}.sdp-race-snow-grid{gap:.65rem}.sdp-race-section-heading{flex-wrap:wrap}}
+</style>""", unsafe_allow_html=True)
