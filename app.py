@@ -10705,6 +10705,16 @@ def _gara_archivio_data(value):
         return "—", "", ""
 
 
+def _gara_archivio_stagione(value):
+    """Stagione sportiva dal 1 luglio al 30 giugno dell'anno successivo."""
+    try:
+        d = date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        return "Stagione non disponibile"
+    anno = d.year if d.month >= 7 else d.year - 1
+    return f"{anno}/{anno + 1}"
+
+
 def _gara_archivio_riga_html(gara):
     e = html_escape
     giorno, mese, anno = _gara_archivio_data(gara.get("data"))
@@ -10781,15 +10791,28 @@ def _render_archivio_gare():
         return
 
     with st.container(key="sdp_race_archive"):
-        c_search, c_order = st.columns([3, 1.3])
+        records = gare.to_dict("records")
+        stagioni_presenti = {_gara_archivio_stagione(g.get("data")) for g in records}
+        stagione_nd = "Stagione non disponibile"
+        opzioni_stagione = ["Tutte le stagioni"] + sorted(stagioni_presenti - {stagione_nd}, reverse=True)
+        if stagione_nd in stagioni_presenti:
+            opzioni_stagione.append(stagione_nd)
+        # Se l'ultima gara di una stagione viene eliminata, torna al filtro generale.
+        if st.session_state.get("sdp_race_season") not in opzioni_stagione:
+            st.session_state["sdp_race_season"] = opzioni_stagione[0]
+
+        c_search, c_season, c_order = st.columns([2.5, 1.35, 1.3])
         with c_search:
             ricerca = st.text_input("Cerca gara o località", placeholder="Cerca gara o località…", key="sdp_race_search", label_visibility="collapsed")
+        with c_season:
+            stagione = st.selectbox("Stagione", opzioni_stagione, key="sdp_race_season", label_visibility="collapsed",
+                                   help="Stagione sportiva: dal 1 luglio al 30 giugno successivo.")
         with c_order:
             ordine = st.selectbox("Ordine gare", ["Più recenti", "Meno recenti"], key="sdp_race_order", label_visibility="collapsed")
         filtro = st.radio("Tecnica gara", ["Tutte", "Skating", "Classico"], horizontal=True, key="sdp_race_filter", label_visibility="collapsed")
-        records = gare.to_dict("records")
         needle = ricerca.strip().casefold()
         visibili = [g for g in records if (filtro == "Tutte" or _testo_pulito(g.get("tecnica")).casefold() == filtro.casefold())
+                    and (stagione == "Tutte le stagioni" or _gara_archivio_stagione(g.get("data")) == stagione)
                     and (not needle or needle in " ".join(_testo_pulito(g.get(k)) for k in ("data", "luogo", "tecnica", "tipologia_gara")).casefold())]
         if ordine == "Meno recenti":
             visibili.reverse()
