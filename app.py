@@ -10973,7 +10973,7 @@ def _gara_dialog_intestazione(gara):
     luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
     meta = " · ".join(filter(None, (_testo_pulito(gara.get("tecnica")),
                                   _testo_pulito(gara.get("tipologia_gara")))))
-    # Titolo nativo accessibile: il sottotitolo resta dentro la stessa scheda.
+    # Titolo testuale riutilizzato come nome accessibile dell’intestazione personalizzata.
     return f"{data} · {luogo}", meta
 
 
@@ -10982,18 +10982,19 @@ def _gara_dialog_intestazione_html(gara):
     e = html_escape
     giorno, mese, anno = _gara_archivio_data(gara.get("data"))
     luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
-    _, meta = _gara_dialog_intestazione(gara)
+    titolo, meta = _gara_dialog_intestazione(gara)
     periodo = " ".join(filter(None, (mese, anno)))
-    return (f'<div class="sdp-race-dialog-heading"><div class="sdp-race-date"><b>{e(giorno)}</b>'
+    return (f'<div class="sdp-race-dialog-heading" role="heading" aria-level="2" aria-label="{e(titolo + (" · " + meta if meta else ""), quote=True)}"><div class="sdp-race-date"><b>{e(giorno)}</b>'
             f'<span>{e(periodo)}</span></div><div class="sdp-race-location">'
             f'<b>{e(luogo)}</b><span>{e(meta)}</span></div></div>')
 
 
 def _apri_gara_dialog(gara, gid):
-    titolo, _ = _gara_dialog_intestazione(gara)
     st.session_state.pop(f"confirm_delete_gara_{gid}", None)
 
-    @st.dialog(titolo, width="large")
+    # Un titolo nativo non visibile evita duplicati anche se cambia il DOM di Streamlit.
+    # La vera intestazione è il primo elemento della scheda; la X resta nativa.
+    @st.dialog("\u200b", width="large")
     def _scheda():
         with st.container(key=f"sdp_race_detail_{gid}"):
             st.markdown(_gara_dialog_intestazione_html(gara), unsafe_allow_html=True)
@@ -18820,17 +18821,18 @@ html body [role="dialog"] [class*="st-key-sdp_race_detail_"] {
     background:transparent !important;border:0 !important;box-shadow:none !important;
     border-radius:0 !important;padding:0 !important;
 }
-/* v37: intestazione visiva come l'archivio. Il titolo nativo resta accessibile,
-   e la X nativa rimane attiva. Le altre modali non sono interessate. */
-html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) > :has(:is(h1,h2,h3,h4)):not(:has([class*="st-key-sdp_race_detail_"])) {
-    position:static !important;margin:0 !important;padding:0 !important;
-    min-height:0 !important;height:0 !important;border:0 !important;overflow:visible !important;
-}
-html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) > :has(:is(h1,h2,h3,h4)):not(:has([class*="st-key-sdp_race_detail_"])) :is(h1,h2,h3,h4) {
+/* v38: un'unica intestazione, senza titolo nativo o spazio riservato.
+   I selettori includono anche i wrapper annidati di Streamlit/BaseWeb. */
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) :is(h1,h2,h3,h4,[data-testid="stDialogTitle"]):not([class*="st-key-sdp_race_detail_"] *) {
     position:absolute !important;width:1px !important;height:1px !important;
-    min-height:0 !important;padding:0 !important;margin:-1px !important;
+    min-height:0 !important;padding:0 !important;margin:0 !important;
     overflow:hidden !important;clip:rect(0,0,0,0) !important;clip-path:inset(50%) !important;
     white-space:nowrap !important;border:0 !important;
+}
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) :is(div,header):has(:is(h1,h2,h3,h4,[data-testid="stDialogTitle"])):not(:has([class*="st-key-sdp_race_detail_"])):not([class*="st-key-sdp_race_detail_"], [class*="st-key-sdp_race_detail_"] *) {
+    position:static !important;margin:0 !important;padding:0 !important;
+    min-height:0 !important;height:0 !important;border:0 !important;overflow:visible !important;
+    gap:0 !important;
 }
 html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) > :has([class*="st-key-sdp_race_detail_"]):not(:has(button[aria-label="Close"])) {
     margin-top:0 !important;padding-top:1rem !important;
