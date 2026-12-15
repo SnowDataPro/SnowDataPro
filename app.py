@@ -9645,7 +9645,7 @@ def _gara_foto_corrente(gara_id):
 
 
 def _gara_foto_neve_html(gara):
-    """Una sola foto, ingrandibile dentro la scheda (senza aprire una seconda modale)."""
+    """Foto con anteprima centrale al passaggio del mouse e zoom manuale al clic."""
     dati = _testo_pulito(gara.get("foto_neve_data"))
     if not dati:
         return ""
@@ -9657,7 +9657,10 @@ def _gara_foto_neve_html(gara):
             f'<img class="sdp-race-snow-cover" src="{src}" alt="Foto neve della gara">'
             '<span class="sdp-race-photo-label">Foto neve</span>'
             '<span class="sdp-race-photo-action"><span class="sdp-race-photo-expand">Ingrandisci ↗</span>'
-            '<span class="sdp-race-photo-collapse">Riduci ↙</span></span></summary></details>')
+            '<span class="sdp-race-photo-collapse">Riduci ↙</span></span>'
+            '<span class="sdp-race-photo-hover" aria-hidden="true">'
+            f'<img class="sdp-race-photo-hover-image" src="{src}" alt="" decoding="async">'
+            '</span></summary></details>')
 
 
 def _gara_salva_foto_conn(conn, gara_id, preparata=None, rimuovi=False):
@@ -18995,4 +18998,35 @@ html body .sdp-race-snow-photo[open] img.sdp-race-snow-cover {height:auto!import
 .sdp-race-snow-photo[open] .sdp-race-photo-expand {display:none;}
 .sdp-race-snow-photo[open] .sdp-race-photo-collapse {display:inline;}
 @media(max-width:850px) {.sdp-race-snow-with-photo {grid-template-columns:1fr;gap:1rem;} .sdp-race-snow-photo summary {max-width:100%;}}
+</style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v41 — anteprima hover della foto neve, solo nelle gare.
+st.markdown("""<style>
+.sdp-race-photo-hover {display:none!important;pointer-events:none!important;}
+@media (hover:hover) and (pointer:fine) {
+    html [role="dialog"]:has([class*="st-key-sdp_race_detail_"] .sdp-race-snow-photo) {
+        inset:0!important;transform:none!important;margin:auto!important;height:max-content!important;
+    }
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-photo:not([open]) summary:hover > .sdp-race-photo-hover {
+        display:flex!important;position:fixed!important;inset:0!important;z-index:2147483000!important;
+        width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;
+        margin:0!important;padding:24px!important;box-sizing:border-box!important;
+        align-items:center!important;justify-content:center!important;
+        background:rgba(3,6,9,.78)!important;pointer-events:none!important;
+        border:0!important;border-radius:0!important;
+    }
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-photo-hover img.sdp-race-photo-hover-image {
+        display:block!important;width:auto!important;height:auto!important;
+        max-width:min(86vw,1300px)!important;max-height:85vh!important;max-height:85dvh!important;
+        object-fit:contain!important;object-position:center!important;pointer-events:none!important;
+        border:1px solid #52616D!important;border-radius:8px!important;margin:0!important;padding:0!important;
+        box-shadow:0 24px 80px rgba(0,0,0,.7)!important;background:#10161D!important;
+    }
+    /* Ingrandisce anche foto di dimensioni contenute, senza deformarle o tagliarle. */
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-photo-hover img.sdp-race-photo-hover-image {
+        width:min(86vw,1300px)!important;height:85vh!important;height:85dvh!important;
+        border:0!important;background:transparent!important;box-shadow:none!important;
+    }
+}
 </style>""", unsafe_allow_html=True)
