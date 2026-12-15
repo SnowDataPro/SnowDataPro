@@ -9673,7 +9673,8 @@ def _gara_umidita_neve_testo(valore):
 
 def _gara_umidita_coppia(iniziale, finale, *, neve=False):
     fmt = _gara_umidita_neve_testo if neve else _gara_umidita_testo
-    return f"{fmt(iniziale)} → {fmt(finale)}"
+    a, b = fmt(iniziale), fmt(finale)
+    return "N/D" if a == b == "N/D" else f"{a} → {b}"
 
 
 def _carica_gara_in_modifica(gara_id):
@@ -10891,6 +10892,25 @@ def _gara_archivio_clima_html(gara):
         "ur": '<path d="M12 2C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-13Z"/>',
         "meteo": '<path d="M6 19a4 4 0 0 1-.7-7.9 6.5 6.5 0 0 1 12.5-1.6A4.8 4.8 0 0 1 18 19Z"/>',
     }
+    # Icona meteo monocromatica: una condizione singola usa il simbolo dedicato;
+    # per condizioni multiple si usa un simbolo misto, senza perdere le etichette originali.
+    sole = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'
+    misto = '<path d="M8 3v2M3 8h2M4.5 4.5l1.4 1.4M13 4.5l-1.4 1.4M5 11a4 4 0 0 1 7-5"/>' + paths["meteo"]
+    meteo_paths = {
+        "Sereno": sole,
+        "Velature": '<path d="M3 8h13M5 12h16M3 16h13M8 20h12"/>',
+        "Parzialmente nuvoloso": misto,
+        "Coperto": paths["meteo"],
+        "Precipitazioni nevose": '<path d="M6 14a3.5 3.5 0 0 1 0-7 6 6 0 0 1 11-1 4 4 0 1 1 1 8Z"/><path d="M8 17v5m-2.2-3.8 4.4 2.6m-4.4 0 4.4-2.6M16 17v5m-2.2-3.8 4.4 2.6m-4.4 0 4.4-2.6"/>',
+        "Precipitazioni piovose": '<path d="M6 14a3.5 3.5 0 0 1 0-7 6 6 0 0 1 11-1 4 4 0 1 1 1 8Z"/><path d="m8 17-2 4m7-4-2 4m7-4-2 4"/>',
+        "Nebbia/foschia": '<path d="M6 13a3.5 3.5 0 0 1 0-7 6 6 0 0 1 11-1 4 4 0 0 1 1 8M3 16h18M5 20h14"/>',
+    }
+    condizioni = _meteo_lista(meteo)
+    meteo_path = (meteo_paths.get(condizioni[0], paths["meteo"]) if len(condizioni) == 1
+                  else misto if len(condizioni) > 1 else paths["meteo"])
+    meteo_svg = (('<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                  'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + meteo_path + '</svg>')
+                 if meteo != "N/D" else "")
     metrics = [("T. aria", _gara_archivio_temperatura(gara.get("temperatura_aria")), "aria"),
                ("T. neve", _gara_archivio_temperatura(gara.get("temperatura_neve")), "neve"),
                ("Umidità aria", ur, "ur"), ("Umidità neve", un, "ur")]
@@ -10905,8 +10925,9 @@ def _gara_archivio_clima_html(gara):
                 f'<div class="sdp-race-measure-label">{"Inizio → Fine" if _gara_temperatura_valore(end) is not None else "Misura registrata · finale N/D" if _gara_temperatura_valore(start) is not None else "Misure non disponibili"}</div>'
                 + _gara_trend_html(start, end) + '</div>')
         else:
+            measure_label = "Misure non disponibili" if value == "N/D" else "Inizio → Fine"
             metric_html.append(f'<div class="sdp-race-metric sdp-race-metric-humidity"><span>{svg}{e(label)}</span><b>{e(value)}</b>'
-                               '<div class="sdp-race-measure-label">Inizio → Fine</div></div>')
+                               f'<div class="sdp-race-measure-label">{measure_label}</div></div>')
     snow_html = []
     for label, field in [("Origine", "snow_origine"), ("Consistenza", "snow_consistenza"),
                          ("Fondo sottostante", "snow_fondo"), ("Umidità neve", "snow_umidita"),
@@ -10921,7 +10942,8 @@ def _gara_archivio_clima_html(gara):
             f'<span>Condizioni climatiche</span><span>Ora · {e(ora)}</span></div>'
             '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>'
             f'<div class="sdp-race-overall"><span>Andamento termico</span><b>{e(_gara_trend_generale(gara))}</b>'
-            f'<span class="sdp-race-weather-label">Meteo</span><b>{e(meteo)}</b></div>'
+            f'<div class="sdp-race-weather"><span class="sdp-race-weather-label">Meteo</span>'
+            f'<b>{meteo_svg}{e(meteo)}</b></div></div>'
             '<div class="sdp-race-section-heading sdp-race-snow-heading"><span>Classificazione neve</span></div>'
             '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + '</div>'
             + _gara_archivio_note_html("Note meteo / clima", gara.get("note_clima")) + '</div>')
@@ -18674,10 +18696,11 @@ html body [class*="st-key-sdp_race_detail_"] {background:#0D1217 !important;bord
 .sdp-race-metric span {display:flex;align-items:center;gap:.38rem;color:#AAB7C2 !important;font-size:.78rem;line-height:1.3;}
 .sdp-race-metric svg {width:17px;height:17px;flex-shrink:0;color:#AAB7C2;}
 .sdp-race-metric b {display:block;color:#00D4E8 !important;font-size:clamp(1.05rem,2vw,1.55rem);font-weight:620;line-height:1.35;margin-top:.28rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
-.sdp-race-metrics {grid-template-columns:repeat(2,minmax(0,1.25fr)) repeat(2,minmax(0,1fr));}
 .sdp-race-metric-humidity b {font-size:clamp(.95rem,1.65vw,1.25rem);overflow-wrap:anywhere;}
-.sdp-race-overall .sdp-race-weather-label {margin-left:auto;}
-@media(max-width:480px){.sdp-race-overall .sdp-race-weather-label{margin-left:0;}}
+.sdp-race-overall .sdp-race-weather {margin-left:auto;display:flex;align-items:center;gap:.65rem;min-width:0;max-width:100%;flex-wrap:wrap;}
+.sdp-race-weather b {display:inline-flex;align-items:center;gap:.38rem;overflow-wrap:anywhere;}
+.sdp-race-weather svg {width:17px;height:17px;flex-shrink:0;color:#AAB7C2;}
+@media(max-width:480px){.sdp-race-overall .sdp-race-weather{margin-left:0;}}
 .sdp-race-metric-temperature b {font-size:clamp(.95rem,1.7vw,1.32rem);overflow-wrap:normal;}
 .sdp-race-measure-label {font-size:.68rem;color:#AAB7C2 !important;line-height:1.35;margin-top:.18rem;}
 .sdp-race-trend {display:flex;align-items:center;gap:.45rem;min-height:26px;margin-top:.4rem;font-size:.73rem;color:#AAB7C2 !important;line-height:1.3;}
@@ -18759,9 +18782,16 @@ html body [role="dialog"] [class*="st-key-sdp_race_detail_"] {
     background:transparent !important;border:0 !important;box-shadow:none !important;
     border-radius:0 !important;padding:0 !important;
 }
+/* v35: avvicina il sottotitolo al titolo nativo, senza toccare le altre modali. */
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) > :has(:is(h1,h2,h3,h4)):not(:has([class*="st-key-sdp_race_detail_"])) {
+    margin-bottom:0 !important;padding-bottom:0 !important;
+}
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) > :has([class*="st-key-sdp_race_detail_"]):not(:has(button[aria-label="Close"])) {
+    margin-top:.3rem !important;padding-top:0 !important;
+}
 .sdp-race-dialog-subtitle {
-    color:#AAB7C2 !important;font-size:.95rem;line-height:1.45;
-    border-bottom:1px solid #344650;padding:0 0 .85rem;margin:0 0 .1rem;
+    color:#AAB7C2 !important;font-size:.95rem;line-height:1.35;
+    border-bottom:1px solid #344650;padding:0 0 .65rem;margin:0;
 }
 @media(max-width:640px) {
     html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) {
