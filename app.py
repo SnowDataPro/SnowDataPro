@@ -10977,15 +10977,26 @@ def _gara_dialog_intestazione(gara):
     return f"{data} · {luogo}", meta
 
 
+def _gara_dialog_intestazione_html(gara):
+    """Riprende il blocco data/località dell'archivio, senza i dati termici."""
+    e = html_escape
+    giorno, mese, anno = _gara_archivio_data(gara.get("data"))
+    luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
+    _, meta = _gara_dialog_intestazione(gara)
+    periodo = " ".join(filter(None, (mese, anno)))
+    return (f'<div class="sdp-race-dialog-heading"><div class="sdp-race-date"><b>{e(giorno)}</b>'
+            f'<span>{e(periodo)}</span></div><div class="sdp-race-location">'
+            f'<b>{e(luogo)}</b><span>{e(meta)}</span></div></div>')
+
+
 def _apri_gara_dialog(gara, gid):
-    titolo, meta = _gara_dialog_intestazione(gara)
+    titolo, _ = _gara_dialog_intestazione(gara)
     st.session_state.pop(f"confirm_delete_gara_{gid}", None)
 
     @st.dialog(titolo, width="large")
     def _scheda():
         with st.container(key=f"sdp_race_detail_{gid}"):
-            st.markdown(f'<div class="sdp-race-dialog-subtitle">{html_escape(meta)}</div>',
-                        unsafe_allow_html=True)
+            st.markdown(_gara_dialog_intestazione_html(gara), unsafe_allow_html=True)
             _render_gara_archivio_dettaglio(gara, gid)
 
     _scheda()
@@ -18809,16 +18820,37 @@ html body [role="dialog"] [class*="st-key-sdp_race_detail_"] {
     background:transparent !important;border:0 !important;box-shadow:none !important;
     border-radius:0 !important;padding:0 !important;
 }
-/* v35: avvicina il sottotitolo al titolo nativo, senza toccare le altre modali. */
+/* v37: intestazione visiva come l'archivio. Il titolo nativo resta accessibile,
+   e la X nativa rimane attiva. Le altre modali non sono interessate. */
 html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) > :has(:is(h1,h2,h3,h4)):not(:has([class*="st-key-sdp_race_detail_"])) {
-    margin-bottom:0 !important;padding-bottom:0 !important;
+    position:static !important;margin:0 !important;padding:0 !important;
+    min-height:0 !important;height:0 !important;border:0 !important;overflow:visible !important;
+}
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) > :has(:is(h1,h2,h3,h4)):not(:has([class*="st-key-sdp_race_detail_"])) :is(h1,h2,h3,h4) {
+    position:absolute !important;width:1px !important;height:1px !important;
+    min-height:0 !important;padding:0 !important;margin:-1px !important;
+    overflow:hidden !important;clip:rect(0,0,0,0) !important;clip-path:inset(50%) !important;
+    white-space:nowrap !important;border:0 !important;
 }
 html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) > :has([class*="st-key-sdp_race_detail_"]):not(:has(button[aria-label="Close"])) {
-    margin-top:.3rem !important;padding-top:0 !important;
+    margin-top:0 !important;padding-top:1rem !important;
 }
-.sdp-race-dialog-subtitle {
-    color:#AAB7C2 !important;font-size:.95rem;line-height:1.35;
-    border-bottom:1px solid #344650;padding:0 0 .65rem;margin:0;
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) button[aria-label="Close"] {
+    position:absolute !important;top:1.05rem !important;right:1.15rem !important;z-index:5 !important;
+}
+.sdp-race-dialog-heading {
+    display:grid;grid-template-columns:74px minmax(0,1fr);align-items:center;gap:1rem;
+    min-height:64px;width:100%;box-sizing:border-box;padding:0 2.7rem .75rem 0;
+    border-bottom:1px solid #344650;
+}
+.sdp-race-dialog-heading b,.sdp-race-dialog-heading span {display:block;line-height:1.35;overflow-wrap:anywhere;}
+.sdp-race-dialog-heading .sdp-race-date b {font-size:1.6rem;line-height:1.08;}
+.sdp-race-dialog-heading .sdp-race-location b {font-size:1.2rem;line-height:1.3;}
+.sdp-race-dialog-heading .sdp-race-location span {font-size:.85rem;}
+@media(max-width:640px) {
+    .sdp-race-dialog-heading {grid-template-columns:60px minmax(0,1fr);gap:.65rem;min-height:60px;padding-right:2.1rem;}
+    .sdp-race-dialog-heading .sdp-race-location b {font-size:1.05rem;}
+    .sdp-race-dialog-heading .sdp-race-location span {font-size:.76rem;}
 }
 @media(max-width:640px) {
     html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) {
