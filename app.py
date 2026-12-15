@@ -11030,8 +11030,8 @@ def _gara_archivio_clima_html(gara):
                   'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + meteo_path + '</svg>')
                  if meteo != "N/D" else "")
     metrics = [
-        ("Temperatura aria", "aria", gara.get("temperatura_aria"), gara.get("temperatura_aria_finale"), _gara_archivio_temperatura, _gara_temperatura_valore),
-        ("Temperatura neve", "neve", gara.get("temperatura_neve"), gara.get("temperatura_neve_finale"), _gara_archivio_temperatura, _gara_temperatura_valore),
+        ("Temperatura dell’aria", "aria", gara.get("temperatura_aria"), gara.get("temperatura_aria_finale"), _gara_archivio_temperatura, _gara_temperatura_valore),
+        ("Temperatura della neve", "neve", gara.get("temperatura_neve"), gara.get("temperatura_neve_finale"), _gara_archivio_temperatura, _gara_temperatura_valore),
         ("Umidità aria", "ur", gara.get("umidita"), gara.get("umidita_aria_finale"), _gara_umidita_testo, _gara_umidita_valore),
         ("Umidità neve", "ur", gara.get("umidita_neve_iniziale"), gara.get("umidita_neve_finale"), _gara_umidita_neve_testo, _gara_umidita_neve_valore),
     ]
@@ -19065,20 +19065,31 @@ html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading {
 html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading .sdp-race-date b {font-size:1.9rem;}
 html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading .sdp-race-location b {font-size:1.42rem;}
 html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading .sdp-race-location span {font-size:.92rem;}
-/* L'intero wrapper del titolo deve essere sticky; il titolo HTML da solo non lo sarebbe. */
-html body [class*="st-key-sdp_race_detail_"] [class*="st-key-sdp_race_sticky_header_"],
-html body [class*="st-key-sdp_race_detail_"] :is([data-testid="stLayoutWrapper"],[data-testid="stVerticalBlockBorderWrapper"],[data-testid="stElementContainer"]):has([class*="st-key-sdp_race_sticky_header_"]):not(:has(.sdp-race-climate)) {
-    position:sticky !important;top:0 !important;z-index:20 !important;
+/* v44: un solo wrapper sticky, con sfondo pieno e spazio reale nel flusso. */
+html body [class*="st-key-sdp_race_detail_"] :is([class*="st-key-sdp_race_sticky_header_"],:is([data-testid="stLayoutWrapper"],[data-testid="stVerticalBlockBorderWrapper"],[data-testid="stElementContainer"],[data-testid="stVerticalBlock"]):has([class*="st-key-sdp_race_sticky_header_"])):not(:has(.sdp-race-climate)) {
+    position:relative !important;top:auto !important;z-index:auto !important;
     background:#10161D !important;border:0 !important;border-radius:0 !important;
     box-shadow:none !important;padding:0 !important;margin:0 !important;
+    overflow:visible !important;
+}
+html body [class*="st-key-sdp_race_detail_"] :is([class*="st-key-sdp_race_sticky_header_"],:is([data-testid="stLayoutWrapper"],[data-testid="stVerticalBlockBorderWrapper"],[data-testid="stElementContainer"],[data-testid="stVerticalBlock"]):has([class*="st-key-sdp_race_sticky_header_"])):not(:has(.sdp-race-climate)):not(html body [class*="st-key-sdp_race_detail_"] :is([class*="st-key-sdp_race_sticky_header_"],:is([data-testid="stLayoutWrapper"],[data-testid="stVerticalBlockBorderWrapper"],[data-testid="stElementContainer"],[data-testid="stVerticalBlock"]):has([class*="st-key-sdp_race_sticky_header_"])):not(:has(.sdp-race-climate)) *) {
+    position:sticky !important;top:0 !important;z-index:100 !important;
+    padding-bottom:.7rem !important;flex-shrink:0 !important;
+    background:#10161D !important;isolation:isolate;
+}
+/* La prima sezione conserva spazio proprio, anche se Streamlit azzera il gap. */
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-climate {padding-top:.65rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-climate > .sdp-race-section-heading:first-child {margin-top:0;}
+@media(max-width:640px) {
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-climate {padding-top:.45rem;}
 }
 /* Mantiene la X nativa in alto, anche se il titolo nativo e' nascosto. */
 html body [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) :is(div,header):has(button[aria-label="Close"]):not(:has([class*="st-key-sdp_race_detail_"])):not(:is(div,header):has(button[aria-label="Close"]):not(:has([class*="st-key-sdp_race_detail_"])) *) {
-    position:sticky !important;top:0 !important;z-index:30 !important;
+    position:sticky !important;top:0 !important;z-index:110 !important;
     height:0 !important;min-height:0 !important;overflow:visible !important;
 }
 html body [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) button[aria-label="Close"] {
-    top:1.05rem !important;right:1.15rem !important;z-index:31 !important;
+    top:1.05rem !important;right:1.15rem !important;z-index:111 !important;
 }
 [class*="st-key-sdp_race_detail_"] .sdp-race-section-heading span {font-size:.86rem;}
 [class*="st-key-sdp_race_detail_"] .sdp-race-metric {container-type:inline-size;}
