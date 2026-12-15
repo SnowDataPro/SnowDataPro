@@ -23,7 +23,7 @@ st.set_page_config(
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "ski_material_lab.db")
-VERSIONE_DATABASE_APP = 25
+VERSIONE_DATABASE_APP = 26
 
 
 # ============================================================
@@ -436,6 +436,8 @@ def inizializza_database():
             modello_sci TEXT,
             temperatura_aria REAL,
             temperatura_neve REAL,
+            temperatura_aria_finale REAL,
+            temperatura_neve_finale REAL,
             umidita REAL,
             meteo TEXT,
             snow_origine TEXT,
@@ -450,6 +452,13 @@ def inizializza_database():
             creato_il TEXT NOT NULL
         )
     """)
+
+    # v31: aggiunta non distruttiva delle misure finali. Le gare storiche
+    # mantengono il valore originale e NULL per la misura finale.
+    colonne_gare = {r[1] for r in conn.execute("PRAGMA table_info(gare)").fetchall()}
+    for colonna in ("temperatura_aria_finale", "temperatura_neve_finale"):
+        if colonna not in colonne_gare:
+            conn.execute(f"ALTER TABLE gare ADD COLUMN {colonna} REAL")
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS gara_prodotti (
@@ -9661,8 +9670,10 @@ def _carica_gara_in_modifica(gara_id):
     st.session_state["gara_luogo"] = _testo_pulito(g.get("luogo"))
     st.session_state["gara_modello_sci"] = _testo_pulito(g.get("modello_sci"))
     st.session_state["gara_meteo"] = _meteo_lista(g.get("meteo"))
-    st.session_state["gara_temp_aria"] = float(g.get("temperatura_aria") or 0.0)
-    st.session_state["gara_temp_neve"] = float(g.get("temperatura_neve") or 0.0)
+    st.session_state["gara_temp_aria"] = _gara_temperatura_valore(g.get("temperatura_aria"))
+    st.session_state["gara_temp_neve"] = _gara_temperatura_valore(g.get("temperatura_neve"))
+    st.session_state["gara_temp_aria_finale"] = _gara_temperatura_valore(g.get("temperatura_aria_finale"))
+    st.session_state["gara_temp_neve_finale"] = _gara_temperatura_valore(g.get("temperatura_neve_finale"))
     ur_edit = g.get("umidita")
     st.session_state["gara_rh_missing"] = bool(pd.isna(ur_edit))
     st.session_state["gara_umidita"] = 70 if pd.isna(ur_edit) else int(round(float(ur_edit)))
@@ -9839,11 +9850,20 @@ def _crea_pdf_gara(gara, df_prodotti, df_rigature):
     t.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eef1f4")),("BOX",(0,0),(-1,-1),0.6,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#d8dde3")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),6),("RIGHTPADDING",(0,0),(-1,-1),6),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
     story += [t, Spacer(1,4*mm), Paragraph("Condizioni", section_style)]
 
+    def pdf_temp(val):
+        return _gara_archivio_temperatura(val).replace("−", "-")
+
+    def pdf_trend(tipo):
+        _, label, delta = _gara_trend(gara.get(f"temperatura_{tipo}"), gara.get(f"temperatura_{tipo}_finale"))
+        return label if delta is None else f"{label} ({_gara_trend_delta(delta).replace('−', '-')})"
+
     cond = [
-        [Paragraph("Ora",label_style), para(str(gara.get("ora") or "—")[:5]), Paragraph("T aria",label_style), para(f"{float(gara.get('temperatura_aria') or 0):.1f} °C"), Paragraph("T neve",label_style), para(f"{float(gara.get('temperatura_neve') or 0):.1f} °C")],
-        [Paragraph("UR",label_style), para(_gara_umidita_testo(gara.get("umidita"))), Paragraph("Meteo",label_style), para(gara.get("meteo")), Paragraph("",label_style), para("")],
+        [Paragraph("Ora",label_style), para(str(gara.get("ora") or "—")[:5]), Paragraph("UR",label_style), para(_gara_umidita_testo(gara.get("umidita"))), Paragraph("Meteo",label_style), para(gara.get("meteo"))],
+        [Paragraph("T aria iniziale",label_style), para(pdf_temp(gara.get("temperatura_aria"))), Paragraph("T aria finale",label_style), para(pdf_temp(gara.get("temperatura_aria_finale"))), Paragraph("Trend aria",label_style), para(pdf_trend("aria"))],
+        [Paragraph("T neve iniziale",label_style), para(pdf_temp(gara.get("temperatura_neve"))), Paragraph("T neve finale",label_style), para(pdf_temp(gara.get("temperatura_neve_finale"))), Paragraph("Trend neve",label_style), para(pdf_trend("neve"))],
+        [Paragraph("Andamento",label_style), para(_gara_trend_generale(gara)), Paragraph("",label_style), para(""), Paragraph("",label_style), para("")],
     ]
-    tc = Table(cond, colWidths=[24*mm,35*mm,24*mm,35*mm,24*mm,70*mm], hAlign="LEFT")
+    tc = Table(cond, colWidths=[28*mm,49*mm,29*mm,35*mm,26*mm,60*mm], hAlign="LEFT")
     tc.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#f7f9fa")),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#e3e7eb")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),5),("RIGHTPADDING",(0,0),(-1,-1),5),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
     story += [tc, Spacer(1,3*mm), Paragraph("Neve", section_style)]
     neve_txt = " · ".join([f"{lab}: {pv(gara.get(field))}" for lab,field in [("Origine","snow_origine"),("Consistenza","snow_consistenza"),("Fondo","snow_fondo"),("Umidità","snow_umidita"),("Forma grano","snow_forma_grano"),("Granulometria","snow_granulometria"),("Caratteristiche","snow_caratteristiche")]])
@@ -10416,11 +10436,19 @@ def pagina_gare():
         # Il modello sci non viene più gestito a livello gara: ogni atleta può utilizzare sci diversi.
         modello_sci = ""
 
-        c1, c2, c3 = st.columns(3)
+        st.markdown("### Condizioni climatiche")
+        st.caption("Inserisci le misure effettive di inizio e fine sessione. Lascia vuoti i valori non rilevati. Il trend è calcolato automaticamente.")
+        if gara_edit_id is not None:
+            st.caption("Per le gare archiviate con una sola misura, il valore originale è riportato nel campo iniziale: puoi correggerlo o spostarlo se necessario.")
+        c1, c2, c3 = st.columns([1, 1, 1])
         with c1:
-            temp_aria = st.number_input("Temperatura aria (°C)", value=0.0, step=0.1, format="%.1f", key="gara_temp_aria")
+            temp_aria = st.number_input("T aria iniziale (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria")
+            temp_aria_finale = st.number_input("T aria finale (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria_finale")
+            st.markdown(_gara_trend_html(temp_aria, temp_aria_finale), unsafe_allow_html=True)
         with c2:
-            temp_neve = st.number_input("Temperatura neve (°C)", value=0.0, step=0.1, format="%.1f", key="gara_temp_neve")
+            temp_neve = st.number_input("T neve iniziale (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve")
+            temp_neve_finale = st.number_input("T neve finale (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve_finale")
+            st.markdown(_gara_trend_html(temp_neve, temp_neve_finale), unsafe_allow_html=True)
         with c3:
             umidita = st.number_input(
                 "Umidità relativa (%)", min_value=0, max_value=100, value=70, step=1,
@@ -10578,7 +10606,9 @@ def pagina_gare():
                 try:
                     valori_gara = (
                         data_gara.isoformat(), ora_gara.strftime("%H:%M"), str(luogo).strip(), tecnica, tipologia,
-                        str(modello_sci or "").strip(), float(temp_aria), float(temp_neve), None if umidita_non_disponibile else int(umidita), _meteo_storage(meteo),
+                        str(modello_sci or "").strip(), _gara_temperatura_valore(temp_aria), _gara_temperatura_valore(temp_neve),
+                        _gara_temperatura_valore(temp_aria_finale), _gara_temperatura_valore(temp_neve_finale),
+                        None if umidita_non_disponibile else int(umidita), _meteo_storage(meteo),
                         _compatta_neve_sessione(snow_origine, snow["Origine"]),
                         _compatta_neve_sessione(snow_consistenza, snow["Consistenza"]),
                         _compatta_neve_sessione(snow_fondo, snow["Fondo sottostante"]),
@@ -10592,11 +10622,11 @@ def pagina_gare():
                         cur = conn.execute(
                             """INSERT INTO gare (
                                 data, ora, luogo, tecnica, tipologia_gara, modello_sci,
-                                temperatura_aria, temperatura_neve, umidita, meteo,
+                                temperatura_aria, temperatura_neve, temperatura_aria_finale, temperatura_neve_finale, umidita, meteo,
                                 snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                                 snow_forma_grano, snow_granulometria, snow_caratteristiche,
                                 note_clima, note, creato_il
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                             valori_gara + (datetime.now().isoformat(timespec="seconds"),),
                         )
                         gara_id = int(cur.lastrowid)
@@ -10605,7 +10635,7 @@ def pagina_gare():
                         conn.execute(
                             """UPDATE gare SET
                                 data = ?, ora = ?, luogo = ?, tecnica = ?, tipologia_gara = ?, modello_sci = ?,
-                                temperatura_aria = ?, temperatura_neve = ?, umidita = ?, meteo = ?,
+                                temperatura_aria = ?, temperatura_neve = ?, temperatura_aria_finale = ?, temperatura_neve_finale = ?, umidita = ?, meteo = ?,
                                 snow_origine = ?, snow_consistenza = ?, snow_fondo = ?, snow_umidita = ?,
                                 snow_forma_grano = ?, snow_granulometria = ?, snow_caratteristiche = ?,
                                 note_clima = ?, note = ?
@@ -10693,14 +10723,69 @@ def pagina_gare():
     _render_archivio_gare()
 
 
-def _gara_archivio_temperatura(value):
+def _gara_temperatura_valore(value):
     try:
         v = float(value)
-        if not math.isfinite(v):
-            return "N/D"
-        return f"{v:.1f}".replace(".", ",").replace("-", "−") + " °C"
+        return v if math.isfinite(v) else None
     except (TypeError, ValueError, OverflowError):
-        return "N/D"
+        return None
+
+
+def _gara_archivio_temperatura(value):
+    v = _gara_temperatura_valore(value)
+    return "N/D" if v is None else f"{v:.1f}".replace(".", ",").replace("-", "−") + " °C"
+
+
+def _gara_trend(iniziale, finale):
+    a, b = _gara_temperatura_valore(iniziale), _gara_temperatura_valore(finale)
+    if a is None or b is None:
+        return "nd", "Trend non disponibile", None
+    delta = round(b - a, 1)
+    if delta > 0.7:
+        return "up", "Si scalda", delta
+    if delta < -0.7:
+        return "down", "Si raffredda", delta
+    return "flat", "Stabile", delta
+
+
+def _gara_trend_delta(delta):
+    return f"{delta:+.1f}".replace(".", ",").replace("-", "−") + " °C" if delta else "0,0 °C"
+
+
+def _gara_trend_html(iniziale, finale):
+    stato, label, delta = _gara_trend(iniziale, finale)
+    if delta is None:
+        return '<div class="sdp-race-trend sdp-race-trend-nd">Trend non disponibile</div>'
+    # Solo due punti misurati: nessuna interpolazione di misure intermedie.
+    y1, y2 = {"up": (22, 6), "down": (6, 22), "flat": (14, 14)}[stato]
+    svg = (f'<svg aria-hidden="true" viewBox="0 0 64 28" fill="none">'
+           f'<path d="M4 26H60" stroke="#344650" stroke-width="1"/>'
+           f'<path d="M5 {y1}L59 {y2}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'
+           f'<circle cx="5" cy="{y1}" r="2.5" fill="currentColor"/>'
+           f'<circle cx="59" cy="{y2}" r="2.5" fill="currentColor"/></svg>')
+    return (f'<div class="sdp-race-trend sdp-race-trend-{stato}">{svg}'
+            f'<span>{html_escape(label)} <small>({html_escape(_gara_trend_delta(delta))})</small></span></div>')
+
+
+def _gara_trend_generale(gara):
+    a = _gara_trend(gara.get("temperatura_aria"), gara.get("temperatura_aria_finale"))[0]
+    n = _gara_trend(gara.get("temperatura_neve"), gara.get("temperatura_neve_finale"))[0]
+    if "nd" in (a, n):
+        return "Trend generale N/D" if a == n else "Trend generale N/D · misure parziali"
+    if a == n:
+        return {"up": "In riscaldamento", "down": "In raffreddamento", "flat": "Temperature stabili"}[a]
+    if "flat" in (a, n):
+        return "Riscaldamento parziale" if "up" in (a, n) else "Raffreddamento parziale"
+    return "Trend divergenti"
+
+
+def _gara_temperatura_coppia(iniziale, finale, *, pdf=False):
+    a, b = _gara_temperatura_valore(iniziale), _gara_temperatura_valore(finale)
+    if b is None:
+        return _gara_archivio_temperatura(a) + (" (finale N/D)" if pdf and a is not None else "")
+    av = _gara_archivio_temperatura(a).removesuffix(" °C")
+    bv = _gara_archivio_temperatura(b)
+    return f"{av} {' > ' if pdf else '→'} {bv}" if pdf else f"{av} → {bv}"
 
 
 def _gara_archivio_data(value):
@@ -10727,12 +10812,16 @@ def _gara_archivio_riga_html(gara):
     giorno, mese, anno = _gara_archivio_data(gara.get("data"))
     luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
     meta = " · ".join(filter(None, (_testo_pulito(gara.get("tecnica")), _testo_pulito(gara.get("tipologia_gara")))))
-    aria = _gara_archivio_temperatura(gara.get("temperatura_aria"))
-    neve = _gara_archivio_temperatura(gara.get("temperatura_neve"))
+    aria = _gara_temperatura_coppia(gara.get("temperatura_aria"), gara.get("temperatura_aria_finale"))
+    neve = _gara_temperatura_coppia(gara.get("temperatura_neve"), gara.get("temperatura_neve_finale"))
+    has_final = any(_gara_temperatura_valore(gara.get(k)) is not None for k in ("temperatura_aria_finale", "temperatura_neve_finale"))
+    temp_html = (f'<div class="sdp-race-temp sdp-race-temp-pairs"><div><span>Aria</span><b>{e(aria)}</b></div>'
+                 f'<div><span>Neve</span><b>{e(neve)}</b></div></div>' if has_final else
+                 f'<div class="sdp-race-temp"><b>{e(aria)} / {e(neve)}</b><span>Aria / Neve</span></div>')
     return (f'<div class="sdp-race-row"><div class="sdp-race-date"><b>{e(giorno)}</b>'
             f'<span>{e(mese)} {e(anno)}</span></div><div class="sdp-race-location">'
             f'<b>{e(luogo)}</b><span>{e(meta)}</span></div>'
-            f'<div class="sdp-race-temp"><b>{e(aria)} / {e(neve)}</b><span>Aria / Neve</span></div></div>')
+            + temp_html + '</div>')
 
 
 def _gara_archivio_note_html(label, value):
@@ -10764,7 +10853,15 @@ def _gara_archivio_clima_html(gara):
     metric_html = []
     for label, value, icon in metrics:
         svg = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + paths[icon] + '</svg>'
-        metric_html.append(f'<div class="sdp-race-metric"><span>{svg}{e(label)}</span><b>{e(value)}</b></div>')
+        if icon in ("aria", "neve"):
+            start = gara.get(f"temperatura_{icon}")
+            end = gara.get(f"temperatura_{icon}_finale")
+            metric_html.append(f'<div class="sdp-race-metric sdp-race-metric-temperature"><span>{svg}{e(label)}</span>'
+                f'<b>{e(_gara_temperatura_coppia(start, end))}</b>'
+                f'<div class="sdp-race-measure-label">{"Inizio → Fine" if _gara_temperatura_valore(end) is not None else "Misura registrata · finale N/D" if _gara_temperatura_valore(start) is not None else "Misure non disponibili"}</div>'
+                + _gara_trend_html(start, end) + '</div>')
+        else:
+            metric_html.append(f'<div class="sdp-race-metric"><span>{svg}{e(label)}</span><b>{e(value)}</b></div>')
     snow_html = []
     for label, field in [("Origine", "snow_origine"), ("Consistenza", "snow_consistenza"),
                          ("Fondo sottostante", "snow_fondo"), ("Umidità neve", "snow_umidita"),
@@ -10775,6 +10872,7 @@ def _gara_archivio_clima_html(gara):
     return ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
             f'<span>Condizioni climatiche</span><span>Ora · {e(ora)}</span></div>'
             '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>'
+            f'<div class="sdp-race-overall"><span>Andamento termico</span><b>{e(_gara_trend_generale(gara))}</b></div>'
             '<div class="sdp-race-section-heading sdp-race-snow-heading"><span>Classificazione neve</span></div>'
             '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + '</div>'
             + _gara_archivio_note_html("Note meteo / clima", gara.get("note_clima")) + '</div>')
@@ -18516,6 +18614,23 @@ html body [class*="st-key-sdp_race_detail_"] {background:#0D1217 !important;bord
 .sdp-race-metric span {display:flex;align-items:center;gap:.38rem;color:#AAB7C2 !important;font-size:.78rem;line-height:1.3;}
 .sdp-race-metric svg {width:17px;height:17px;flex-shrink:0;color:#AAB7C2;}
 .sdp-race-metric b {display:block;color:#00D4E8 !important;font-size:clamp(1.05rem,2vw,1.55rem);font-weight:620;line-height:1.35;margin-top:.28rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.sdp-race-metrics {grid-template-columns:minmax(0,1.4fr) minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1fr);}
+.sdp-race-metric-temperature b {font-size:clamp(.95rem,1.7vw,1.32rem);overflow-wrap:normal;}
+.sdp-race-measure-label {font-size:.68rem;color:#AAB7C2 !important;line-height:1.35;margin-top:.18rem;}
+.sdp-race-trend {display:flex;align-items:center;gap:.45rem;min-height:26px;margin-top:.4rem;font-size:.73rem;color:#AAB7C2 !important;line-height:1.3;}
+.sdp-race-trend svg {width:53px;height:24px;flex-shrink:0;color:inherit !important;}
+.sdp-race-trend span {display:block;color:inherit !important;font-size:.73rem;line-height:1.3;}
+.sdp-race-trend small {font-size:.68rem;white-space:nowrap;}
+.sdp-race-trend-up {color:#F1B878 !important;}
+.sdp-race-trend-down {color:#77CEF2 !important;}
+.sdp-race-trend-flat {color:#B4C0C9 !important;}
+.sdp-race-overall {display:flex;align-items:baseline;gap:.7rem;flex-wrap:wrap;margin-top:.9rem;padding-top:.65rem;border-top:1px solid #293640;font-size:.78rem;}
+.sdp-race-overall span {color:#AAB7C2 !important;}
+.sdp-race-overall b {color:#F2F5F8 !important;font-weight:550;}
+.sdp-race-temp-pairs {display:grid;gap:.22rem;}
+.sdp-race-temp-pairs>div {display:flex;align-items:baseline;justify-content:flex-end;gap:.55rem;}
+.sdp-race-temp-pairs span {margin:0;}
+.sdp-race-temp-pairs b {white-space:nowrap;}
 .sdp-race-snow-heading {border-top:1px solid #293640;padding-top:.85rem;margin-top:.9rem;}
 .sdp-race-snow-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem 1.2rem;}
 .sdp-race-snow-item {min-width:0;}
@@ -18542,7 +18657,7 @@ html body [class*="st-key-sdp_race_detail_"] [class*="st-key-edit_gara_"] button
 html body [class*="st-key-sdp_race_detail_"] [class*="st-key-delete_gara_"] button :is(p,span,svg) {color:#E58A8A !important;-webkit-text-fill-color:#E58A8A !important;}
 html body [class*="st-key-sdp_race_detail_"] [class*="st-key-delete_gara_"] button {border-color:#63383C !important;}
 @media(max-width:850px){.sdp-race-metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:.8rem}.sdp-race-metric:nth-child(3){border-left:0;padding-left:0}.sdp-race-snow-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sdp-race-row{grid-template-columns:56px minmax(0,1fr);gap:.5rem}.sdp-race-temp{grid-column:2;text-align:left;}.sdp-race-date{grid-row:span 2;}}
-@media(max-width:480px){html body [class*="st-key-sdp_race_detail_"]{padding:.5rem !important}.sdp-race-snow-grid{gap:.65rem}.sdp-race-section-heading{flex-wrap:wrap}}
+@media(max-width:480px){html body [class*="st-key-sdp_race_detail_"]{padding:.5rem !important}.sdp-race-snow-grid{gap:.65rem}.sdp-race-section-heading{flex-wrap:wrap}.sdp-race-trend{flex-wrap:wrap}.sdp-race-temp-pairs>div{justify-content:flex-start}}
 </style>""", unsafe_allow_html=True)
 
 
