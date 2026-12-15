@@ -10927,13 +10927,28 @@ def _gara_archivio_clima_html(gara):
             + _gara_archivio_note_html("Note meteo / clima", gara.get("note_clima")) + '</div>')
 
 
-def _gara_archivio_toggle(gid):
-    key = "sdp_race_open_id"
-    previous = st.session_state.get(key)
-    if previous is not None and previous != gid:
-        st.session_state.pop(f"confirm_delete_gara_{previous}", None)
+def _gara_dialog_intestazione(gara):
+    giorno, mese, anno = _gara_archivio_data(gara.get("data"))
+    data = " ".join(filter(None, (giorno, mese, anno)))
+    luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
+    meta = " · ".join(filter(None, (_testo_pulito(gara.get("tecnica")),
+                                  _testo_pulito(gara.get("tipologia_gara")))))
+    # Titolo nativo accessibile: il sottotitolo resta dentro la stessa scheda.
+    return f"{data} · {luogo}", meta
+
+
+def _apri_gara_dialog(gara, gid):
+    titolo, meta = _gara_dialog_intestazione(gara)
     st.session_state.pop(f"confirm_delete_gara_{gid}", None)
-    st.session_state[key] = None if previous == gid else gid
+
+    @st.dialog(titolo, width="large")
+    def _scheda():
+        with st.container(key=f"sdp_race_detail_{gid}"):
+            st.markdown(f'<div class="sdp-race-dialog-subtitle">{html_escape(meta)}</div>',
+                        unsafe_allow_html=True)
+            _render_gara_archivio_dettaglio(gara, gid)
+
+    _scheda()
 
 
 def _render_archivio_gare():
@@ -10971,28 +10986,25 @@ def _render_archivio_gare():
         if ordine == "Meno recenti":
             visibili.reverse()
         st.caption(f"{len(visibili)} gare visualizzate · {len(records)} registrate")
-        visible_ids = {int(g["id"]) for g in visibili}
-        opened = st.session_state.get("sdp_race_open_id")
-        if opened is not None and opened not in visible_ids:
-            st.session_state.pop(f"confirm_delete_gara_{opened}", None)
-            st.session_state.pop("sdp_race_open_id", None)
+        # La modale è aperta solo dall'evento del pulsante; nessuno stato di
+        # apertura persistente che possa riaprire una gara dopo la chiusura X.
+        st.session_state.pop("sdp_race_open_id", None)
         if not visibili:
             st.info("Nessuna gara corrisponde ai filtri selezionati.")
             return
+        scelta = None
         for gara in visibili:
             gid = int(gara["id"])
-            aperta = st.session_state.get("sdp_race_open_id") == gid
             with st.container(key=f"sdp_race_row_{gid}"):
                 c_info, c_open = st.columns([5, 1], vertical_alignment="center")
                 with c_info:
                     st.markdown(_gara_archivio_riga_html(gara), unsafe_allow_html=True)
                 with c_open:
-                    st.button("Chiudi" if aperta else "Apri gara", key=f"sdp_race_open_{gid}",
-                              icon=":material/expand_less:" if aperta else ":material/chevron_right:",
-                              use_container_width=True, on_click=_gara_archivio_toggle, args=(gid,))
-                if aperta:
-                    with st.container(key=f"sdp_race_detail_{gid}"):
-                        _render_gara_archivio_dettaglio(gara, gid)
+                    if st.button("Apri gara", key=f"sdp_race_open_{gid}",
+                                 icon=":material/chevron_right:", use_container_width=True):
+                        scelta = (gara, gid)
+        if scelta is not None:
+            _apri_gara_dialog(*scelta)
 
 
 def _render_gara_archivio_dettaglio(gara, gid):
@@ -11097,15 +11109,15 @@ def _render_gara_archivio_dettaglio(gara, gid):
             _avvia_modifica_gara(gid)
             st.rerun()
     with a_delete:
-        if st.button(
+        st.button(
             "Elimina gara",
             icon=":material/delete:",
             use_container_width=True,
             key=f"delete_gara_{gid}",
             type="secondary",
-        ):
-            st.session_state[f"confirm_delete_gara_{gid}"] = True
-            st.rerun()
+            on_click=st.session_state.__setitem__,
+            args=(f"confirm_delete_gara_{gid}", True),
+        )
     if pdf_gara_err:
         st.caption(f"PDF non disponibile: {pdf_gara_err}")
 
@@ -11125,9 +11137,8 @@ def _render_gara_archivio_dettaglio(gara, gid):
             st.session_state.pop(f"confirm_delete_gara_{gid}", None)
             st.session_state["gara_notice"] = "Gara eliminata correttamente."
             st.rerun()
-        if y.button("Annulla", key=f"confirm_no_gara_{gid}", use_container_width=True):
-            st.session_state.pop(f"confirm_delete_gara_{gid}", None)
-            st.rerun()
+        y.button("Annulla", key=f"confirm_no_gara_{gid}", use_container_width=True,
+                 on_click=st.session_state.pop, args=(f"confirm_delete_gara_{gid}", None))
 
 
 # ============================================================
@@ -18715,3 +18726,48 @@ html body [class*="st-key-sdp_race_detail_"] [class*="st-key-delete_gara_"] butt
 
 # SnowDataPro v29 — contrasto globale, solo presentazione.
 st.markdown('<style>\n\n/* v29: readable controls on every page. Native inputs are dark; grid editors are light. */\n:is(html,#sdp-contrast-priority) body { --sdp29-field:#182129; --sdp29-ink:#F2F5F8; --sdp29-muted:#B4C0C9; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"],[role="combobox"]),\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"]) div {\n background: #182129 !important; color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important;\n border-color:#52616D !important; color-scheme:dark !important;\n}\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),textarea,[contenteditable="true"]) {\n background:#182129 !important; color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important;\n caret-color:#00D4E8 !important; opacity:1 !important; color-scheme:dark !important;\n}\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="select"],[data-baseweb="textarea"]) :is(span,p,label) {\n color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important;\n}\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is(input,textarea)::placeholder { color:#B4C0C9 !important; -webkit-text-fill-color:#B4C0C9 !important; opacity:1 !important; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is(input,textarea):disabled { background:#202A33 !important; color:#AAB7C2 !important; -webkit-text-fill-color:#AAB7C2 !important; opacity:1 !important; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is(input,textarea,[contenteditable="true"])::selection { background:#006B78 !important; color:#FFFFFF !important; -webkit-text-fill-color:#FFFFFF !important; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) input:-webkit-autofill { -webkit-box-shadow:0 0 0 1000px #182129 inset !important; -webkit-text-fill-color:#F2F5F8 !important; caret-color:#00D4E8 !important; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is([data-baseweb="input"],[data-baseweb="select"] > div,[data-baseweb="textarea"],textarea):focus-within { border-color:#00D4E8 !important; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) :is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"]) svg { color:#C4D0DA !important; fill:currentColor !important; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) [data-baseweb="tag"][data-baseweb="tag"],\n:is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"],[data-testid="stColorPicker"],[data-testid="stSelectSlider"]) [data-baseweb="tag"][data-baseweb="tag"] :is(div,span) { background:#163039 !important; color:#A5F1F6 !important; -webkit-text-fill-color:#A5F1F6 !important; border-color:#28505A !important; }\n:is(html,#sdp-contrast-priority) body [data-testid="stNumberInput"] button { background:#202D37 !important; color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important; border-color:#52616D !important; }\n:is(html,#sdp-contrast-priority) body [data-testid="stNumberInput"] button svg { color:#F2F5F8 !important; fill:currentColor !important; }\n/* Widget labels, hints, captions and the native Enter-to-apply prompt. */\n:is(html,#sdp-contrast-priority) body :is([data-testid="stWidgetLabel"],[data-testid="stCaptionContainer"],[data-testid="stInputInstructions"]) { color:#C4D0DA !important; -webkit-text-fill-color:#C4D0DA !important; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stWidgetLabel"],[data-testid="stCaptionContainer"],[data-testid="stInputInstructions"]) :is(p,label,span,div,small) { color:#C4D0DA !important; -webkit-text-fill-color:#C4D0DA !important; }\n:is(html,#sdp-contrast-priority) body :is([data-testid="stRadio"],[data-testid="stCheckbox"],[data-testid="stToggle"]) label :is(p,span,div) { color:#DDE6ED !important; -webkit-text-fill-color:#DDE6ED !important; }\n:is(html,#sdp-contrast-priority) body [data-testid="stFileUploaderDropzone"] { background:#182129 !important; color:#F2F5F8 !important; border-color:#52616D !important; }\n:is(html,#sdp-contrast-priority) body [data-testid="stFileUploaderDropzone"] :is(p,span,small) { color:#D0DBE3 !important; -webkit-text-fill-color:#D0DBE3 !important; }\n:is(html,#sdp-contrast-priority) body [data-testid="stFileUploaderDropzone"] button { background:#26343F !important; color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important; border-color:#52616D !important; }\n:is(html,#sdp-contrast-priority) body [data-testid="stExpander"] summary { background:#121920 !important; color:#DDE6ED !important; -webkit-text-fill-color:#DDE6ED !important; }\n:is(html,#sdp-contrast-priority) body [data-testid="stExpander"] summary :is(p,span) { color:#DDE6ED !important; -webkit-text-fill-color:#DDE6ED !important; }\n/* BaseWeb menus and calendars can be mounted outside stMain. Do not recolor the grid portal. */\n\n:is(html,#sdp-contrast-priority) body :is([data-baseweb="popover"],[data-baseweb="menu"],[data-baseweb="calendar"],[data-baseweb="datepicker"],[role="listbox"]):not(:is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-style,.gdg-multi-select,[data-testid="multi-select-cell"]) *) { background:#182129 !important; color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important; color-scheme:dark !important; }\n:is(html,#sdp-contrast-priority) body :is([data-baseweb="popover"],[data-baseweb="menu"],[data-baseweb="calendar"],[data-baseweb="datepicker"],[role="listbox"]):not(:is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-style,.gdg-multi-select,[data-testid="multi-select-cell"]) *) :is(div,ul,li,button,[role="option"],[role="gridcell"],[role="columnheader"]) { background-color:#182129 !important; color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important; border-color:#52616D !important; }\n:is(html,#sdp-contrast-priority) body :is([data-baseweb="popover"],[data-baseweb="menu"],[data-baseweb="calendar"],[data-baseweb="datepicker"],[role="listbox"]):not(:is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-style,.gdg-multi-select,[data-testid="multi-select-cell"]) *) :is(p,span,label,small) { color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important; }\n:is(html,#sdp-contrast-priority) body :is([data-baseweb="popover"],[data-baseweb="menu"],[data-baseweb="calendar"],[data-baseweb="datepicker"],[role="listbox"]):not(:is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-style,.gdg-multi-select,[data-testid="multi-select-cell"]) *) :is([role="option"],[role="gridcell"],button,li):hover,\n:is(html,#sdp-contrast-priority) body :is([data-baseweb="popover"],[data-baseweb="menu"],[data-baseweb="calendar"],[data-baseweb="datepicker"],[role="listbox"]):not(:is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-style,.gdg-multi-select,[data-testid="multi-select-cell"]) *) :is([aria-selected="true"],[aria-current="date"]) { background:#25434A !important; color:#FFFFFF !important; -webkit-text-fill-color:#FFFFFF !important; }\n:is(html,#sdp-contrast-priority) body :is([data-baseweb="popover"],[data-baseweb="menu"],[data-baseweb="calendar"],[data-baseweb="datepicker"],[role="listbox"]):not(:is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-style,.gdg-multi-select,[data-testid="multi-select-cell"]) *) :is([aria-disabled="true"],button:disabled) { color:#AAB7C2 !important; -webkit-text-fill-color:#AAB7C2 !important; }\n/* Native grid overlay: paint the editable surface and text together. The canvas theme is left intact. */\n\n:is(html,#sdp-contrast-priority) body :is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-multi-select,[data-testid="multi-select-cell"],.gdg-style) { --gdg-bg-cell:#FFFFFF !important; --gdg-bg-cell-medium:#F1F4F7 !important; --gdg-text-dark:#17212B !important; --gdg-text-medium:#41515E !important; --gdg-text-light:#526170 !important; --gdg-text-bubble:#17212B !important; --gdg-bg-bubble:#E3EEF2 !important; }\n:is(html,#sdp-contrast-priority) body :is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-multi-select,[data-testid="multi-select-cell"],.gdg-style) :is(input:not([type="checkbox"]):not([type="radio"]),textarea,[contenteditable="true"],[role="combobox"],.gdg-growing-entry,[class$="-control"],[class$="-menu"],[class$="-menu-list"],[role="listbox"],[role="option"],[class$="-option"],[data-baseweb="input"],[data-baseweb="base-input"]) { background:#FFFFFF !important; color:#17212B !important; -webkit-text-fill-color:#17212B !important; caret-color:#007D91 !important; color-scheme:light !important; }\n:is(html,#sdp-contrast-priority) body :is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-multi-select,[data-testid="multi-select-cell"],.gdg-style) :is([role="option"],[class$="-option"],[class$="-control"],[class$="-menu"],[class$="-singleValue"],[class$="-multiValueLabel"],[class$="-noOptionsMessage"]) :is(div,span,p,label) { color:#17212B !important; -webkit-text-fill-color:#17212B !important; }\n:is(html,#sdp-contrast-priority) body :is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-multi-select,[data-testid="multi-select-cell"],.gdg-style) :is(input,textarea)::placeholder { color:#526170 !important; -webkit-text-fill-color:#526170 !important; opacity:1 !important; }\n:is(html,#sdp-contrast-priority) body :is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-multi-select,[data-testid="multi-select-cell"],.gdg-style) :is([class$="-multiValue"],[class$="-multiValueLabel"],[class$="-multiValueRemove"]) { background:#E3EEF2 !important; color:#17212B !important; -webkit-text-fill-color:#17212B !important; }\n:is(html,#sdp-contrast-priority) body :is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-multi-select,[data-testid="multi-select-cell"],.gdg-style) :is([role="option"],[class$="-option"]):hover, :is(html,#sdp-contrast-priority) body :is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-multi-select,[data-testid="multi-select-cell"],.gdg-style) [role="option"][aria-selected="true"] { background:#D6F1F4 !important; color:#17212B !important; -webkit-text-fill-color:#17212B !important; }\n:is(html,#sdp-contrast-priority) body :is(#portal,[data-testid="portal"],.gdg-clip-region,.gdg-multi-select,[data-testid="multi-select-cell"],.gdg-style) :is(input,textarea,[contenteditable="true"])::selection { background:#C5EBF0 !important; color:#17212B !important; -webkit-text-fill-color:#17212B !important; }\n\n</style>', unsafe_allow_html=True)
+
+
+# SnowDataPro v34 — dettaglio gara in modale nativa, isolata dal resto della pagina.
+st.markdown("""<style>
+html [data-baseweb="modal"]:has([class*="st-key-sdp_race_detail_"]) {
+    background-color:rgba(2,5,9,.85) !important;
+    backdrop-filter:blur(9px) brightness(.42) saturate(.72) !important;
+    -webkit-backdrop-filter:blur(9px) brightness(.42) saturate(.72) !important;
+}
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) {
+    position:fixed !important;top:50% !important;left:50% !important;
+    right:auto !important;bottom:auto !important;transform:translate(-50%,-50%) !important;
+    margin:0 !important;width:min(1180px,calc(100vw - 40px)) !important;
+    max-width:calc(100vw - 40px) !important;max-height:calc(100vh - 40px) !important;
+    max-height:calc(100dvh - 40px) !important;overflow-y:auto !important;
+    overscroll-behavior:contain;box-sizing:border-box !important;
+    background:#10161D !important;color:#F2F5F8 !important;
+    border:1px solid #344650 !important;border-radius:12px !important;
+    box-shadow:0 32px 120px rgba(0,0,0,.72) !important;
+    scrollbar-width:thin;scrollbar-color:#41515e #121920;
+}
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) :is(h1,h2,h3,h4) {
+    color:#F2F5F8 !important;-webkit-text-fill-color:#F2F5F8 !important;
+    overflow-wrap:anywhere;
+}
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) button[aria-label="Close"],
+html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) button[aria-label="Close"] svg {
+    color:#D0DBE3 !important;fill:currentColor !important;background:transparent !important;
+}
+html body [role="dialog"] [class*="st-key-sdp_race_detail_"] {
+    background:transparent !important;border:0 !important;box-shadow:none !important;
+    border-radius:0 !important;padding:0 !important;
+}
+.sdp-race-dialog-subtitle {
+    color:#AAB7C2 !important;font-size:.95rem;line-height:1.45;
+    border-bottom:1px solid #344650;padding:0 0 .85rem;margin:0 0 .1rem;
+}
+@media(max-width:640px) {
+    html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) {
+        width:calc(100vw - 18px) !important;max-width:calc(100vw - 18px) !important;
+        max-height:calc(100vh - 20px) !important;max-height:calc(100dvh - 20px) !important;
+        border-radius:8px !important;
+    }
+}
+</style>""", unsafe_allow_html=True)
