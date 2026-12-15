@@ -9656,8 +9656,7 @@ def _gara_foto_neve_html(gara):
     return (f'<details class="sdp-race-snow-photo"><summary aria-label="Ingrandisci o riduci la foto neve">'
             f'<img class="sdp-race-snow-cover" src="{src}" alt="Foto neve della gara">'
             '<span class="sdp-race-photo-label">Foto neve</span>'
-            '<span class="sdp-race-photo-action"><span class="sdp-race-photo-expand">Ingrandisci ↗</span>'
-            '<span class="sdp-race-photo-collapse">Riduci ↙</span></span>'
+            '<span class="sdp-race-photo-action sdp-race-photo-collapse">Riduci ↙</span>'
             '<span class="sdp-race-photo-hover" aria-hidden="true">'
             f'<img class="sdp-race-photo-hover-image" src="{src}" alt="" decoding="async">'
             '</span></summary></details>')
@@ -10963,16 +10962,9 @@ def _gara_archivio_riga_html(gara):
     giorno, mese, anno = _gara_archivio_data(gara.get("data"))
     luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
     meta = " · ".join(filter(None, (_testo_pulito(gara.get("tecnica")), _testo_pulito(gara.get("tipologia_gara")))))
-    aria = _gara_temperatura_coppia_html(gara.get("temperatura_aria"), gara.get("temperatura_aria_finale"))
-    neve = _gara_temperatura_coppia_html(gara.get("temperatura_neve"), gara.get("temperatura_neve_finale"))
-    has_final = any(_gara_temperatura_valore(gara.get(k)) is not None for k in ("temperatura_aria_finale", "temperatura_neve_finale"))
-    temp_html = (f'<div class="sdp-race-temp sdp-race-temp-pairs"><div><span>Aria</span><b class="sdp-race-pair">{aria}</b></div>'
-                 f'<div><span>Neve</span><b class="sdp-race-pair">{neve}</b></div></div>' if has_final else
-                 f'<div class="sdp-race-temp"><b>{aria} / {neve}</b><span>Aria / Neve</span></div>' )
     return (f'<div class="sdp-race-row"><div class="sdp-race-date"><b>{e(giorno)}</b>'
             f'<span>{e(mese)} {e(anno)}</span></div><div class="sdp-race-location">'
-            f'<b>{e(luogo)}</b><span>{e(meta)}</span></div>'
-            + temp_html + '</div>')
+            f'<b>{e(luogo)}</b><span>{e(meta)}</span></div></div>')
 
 
 def _gara_archivio_note_html(label, value):
@@ -10999,7 +10991,7 @@ def _gara_dettaglio_misure_html(a, b):
     return '<div class="sdp-race-detail-pair">' + endpoint(a, "Inizio") + arrow + endpoint(b, "Fine") + '</div>'
 
 
-def _gara_archivio_clima_html(gara):
+def _gara_dialog_contesto_html(gara):
     e = html_escape
     ora = _testo_pulito(gara.get("ora"))[:5] or "N/D"
     meteo = _testo_pulito(gara.get("meteo")) or "N/D"
@@ -11029,6 +11021,22 @@ def _gara_archivio_clima_html(gara):
     meteo_svg = (('<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
                   'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + meteo_path + '</svg>')
                  if meteo != "N/D" else "")
+    clock_svg = ('<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'
+                 '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>')
+    ora_cls = ' class="sdp-race-missing"' if ora == "N/D" else ""
+    meteo_cls = ' class="sdp-race-missing"' if meteo == "N/D" else ""
+    return (f'<div class="sdp-race-header-context sdp-race-overall"><div class="sdp-race-start-time">{clock_svg}<div class="sdp-race-header-context-text"><span>Orario inizio gara</span><b{ora_cls}>{e(ora)}</b></div></div>'
+            f'<div class="sdp-race-weather"><span class="sdp-race-header-weather-icon">{meteo_svg}</span><div class="sdp-race-header-context-text"><span class="sdp-race-weather-label">Meteo</span><b{meteo_cls}>{e(meteo)}</b></div></div></div>')
+
+
+def _gara_archivio_clima_html(gara):
+    e = html_escape
+    paths = {
+        "aria": '<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v8"/>',
+        "neve": '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M8 4l4 4 4-4M8 20l4-4 4 4"/>',
+        "ur": '<path d="M12 2C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-13Z"/>',
+        "meteo": '<path d="M6 19a4 4 0 0 1-.7-7.9 6.5 6.5 0 0 1 12.5-1.6A4.8 4.8 0 0 1 18 19Z"/>',
+    }
     metrics = [
         ("Temperatura dell’aria", "aria", gara.get("temperatura_aria"), gara.get("temperatura_aria_finale"), _gara_archivio_temperatura, _gara_temperatura_valore),
         ("Temperatura della neve", "neve", gara.get("temperatura_neve"), gara.get("temperatura_neve_finale"), _gara_archivio_temperatura, _gara_temperatura_valore),
@@ -11055,21 +11063,15 @@ def _gara_archivio_clima_html(gara):
     if umidita_storica:
         snow_html.append(f'<div class="sdp-race-snow-item"><span>Umidità qualitativa finale (dato storico)</span><b>{e(umidita_storica)}</b></div>')
     foto_html = _gara_foto_neve_html(gara)
-    neve_grid = '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + '</div>'
+    note_clima = _gara_archivio_note_html("Note meteo / clima", gara.get("note_clima"))
+    note_html = '<div class="sdp-race-snow-notes">' + note_clima + '</div>' if note_clima else ""
+    neve_grid = '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + note_html + '</div>' 
     neve_section = ('<div class="sdp-race-snow-with-photo">' + neve_grid + foto_html + '</div>') if foto_html else neve_grid
-    clock_svg = ('<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'
-                 '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>')
-    ora_cls = ' class="sdp-race-missing"' if ora == "N/D" else ""
-    meteo_cls = ' class="sdp-race-missing"' if meteo == "N/D" else ""
     return ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
-            '<span>Condizioni climatiche</span></div>' 
+            '<span>Condizioni climatiche</span></div>'
             '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>'
-            f'<div class="sdp-race-overall"><div class="sdp-race-start-time">{clock_svg}<span>Orario inizio gara</span><b{ora_cls}>{e(ora)}</b></div>' 
-            f'<div class="sdp-race-weather"><span class="sdp-race-weather-label">Meteo</span>'
-            f'<b{meteo_cls}>{meteo_svg}{e(meteo)}</b></div></div>'
             '<div class="sdp-race-section-heading sdp-race-snow-heading"><span>Classificazione neve</span></div>'
-            + neve_section
-            + _gara_archivio_note_html("Note meteo / clima", gara.get("note_clima")) + '</div>')
+            + neve_section + '</div>')
 
 
 def _gara_dialog_intestazione(gara):
@@ -11089,9 +11091,10 @@ def _gara_dialog_intestazione_html(gara):
     luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
     titolo, meta = _gara_dialog_intestazione(gara)
     periodo = " ".join(filter(None, (mese, anno)))
-    return (f'<div class="sdp-race-dialog-heading" role="heading" aria-level="2" aria-label="{e(titolo + (" · " + meta if meta else ""), quote=True)}"><div class="sdp-race-date"><b>{e(giorno)}</b>'
+    return (f'<div class="sdp-race-dialog-heading"><div class="sdp-race-dialog-identity" role="heading" aria-level="2" aria-label="{e(titolo + (" · " + meta if meta else ""), quote=True)}"><div class="sdp-race-date"><b>{e(giorno)}</b>'
             f'<span>{e(periodo)}</span></div><div class="sdp-race-location">'
-            f'<b>{e(luogo)}</b><span>{e(meta)}</span></div></div>')
+            f'<b>{e(luogo)}</b><span>{e(meta)}</span></div></div>'
+            + _gara_dialog_contesto_html(gara) + '</div>')
 
 
 def _apri_gara_dialog(gara, gid):
@@ -19135,5 +19138,53 @@ html body [class*="st-key-sdp_race_detail_"] .sdp-race-overall b.sdp-race-missin
 }
 @media(max-width:360px) {
     [class*="st-key-sdp_race_detail_"] .sdp-race-snow-with-photo .sdp-race-snow-grid {grid-template-columns:1fr;}
+}
+</style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v45 — archivio essenziale e impaginazione finale della scheda gara.
+st.markdown("""<style>
+html body [class*="st-key-sdp_race_archive"] .sdp-race-row {
+    grid-template-columns:74px minmax(0,1fr);gap:1rem;
+}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading {
+    grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:1.6rem;
+    padding-bottom:1.15rem;
+}
+.sdp-race-dialog-identity {display:grid;grid-template-columns:86px minmax(0,1fr);align-items:center;gap:1.15rem;min-width:0;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-context {
+    display:flex;align-items:center;justify-content:flex-end;gap:clamp(1rem,2.4vw,2.4rem);
+    margin:0;padding:0;border:0;min-width:0;flex-wrap:wrap;
+}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-context :is(.sdp-race-start-time,.sdp-race-weather) {
+    display:flex;align-items:center;gap:.55rem;margin:0;flex-wrap:nowrap;min-width:0;
+}
+.sdp-race-header-context-text {min-width:0;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-context-text > span {font-size:.77rem;line-height:1.3;margin:0 0 .18rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-context-text > b {display:block;line-height:1.35;overflow-wrap:anywhere;}
+.sdp-race-header-weather-icon:empty {display:none;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-weather-icon svg {display:block;width:21px;height:21px;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-climate {padding-top:1.25rem;margin-bottom:1.7rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-section-heading {margin-bottom:1.35rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-heading {margin-top:2rem;padding-top:1.65rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-notes {grid-column:1/-1;min-width:0;padding-top:.45rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-notes .sdp-race-note {max-width:68ch;margin:0;padding:.2rem 0 .2rem .85rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-notes .sdp-race-note span {margin-bottom:.45rem;}
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-notes .sdp-race-note div {line-height:1.65;}
+html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab-list"] {margin-top:1rem !important;}
+@media(max-width:850px) {
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading {grid-template-columns:1fr;gap:.8rem;}
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-context {justify-content:flex-start;gap:.7rem 1.5rem;}
+}
+@media(max-width:640px) {
+    .sdp-race-dialog-identity {grid-template-columns:66px minmax(0,1fr);gap:.7rem;}
+    html body [class*="st-key-sdp_race_archive"] .sdp-race-row {grid-template-columns:52px minmax(0,1fr);gap:.55rem;}
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading {padding-bottom:.8rem;}
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-context {gap:.6rem 1rem;}
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-context-text > span {font-size:.7rem;}
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-header-context-text > b {font-size:.95rem;}
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-climate {padding-top:.95rem;margin-bottom:1.15rem;}
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-section-heading {margin-bottom:1rem;}
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-heading {margin-top:1.45rem;padding-top:1.25rem;}
 }
 </style>""", unsafe_allow_html=True)
