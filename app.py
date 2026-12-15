@@ -441,6 +441,8 @@ def inizializza_database():
             umidita REAL,
             umidita_aria_finale REAL,
             snow_umidita_finale TEXT,
+            umidita_neve_iniziale REAL,
+            umidita_neve_finale REAL,
             meteo TEXT,
             snow_origine TEXT,
             snow_consistenza TEXT,
@@ -459,7 +461,8 @@ def inizializza_database():
     # mantengono il valore originale e NULL per la misura finale.
     colonne_gare = {r[1] for r in conn.execute("PRAGMA table_info(gare)").fetchall()}
     for colonna, tipo in (("temperatura_aria_finale", "REAL"), ("temperatura_neve_finale", "REAL"),
-                          ("umidita_aria_finale", "REAL"), ("snow_umidita_finale", "TEXT")):
+                          ("umidita_aria_finale", "REAL"), ("snow_umidita_finale", "TEXT"),
+                          ("umidita_neve_iniziale", "REAL"), ("umidita_neve_finale", "REAL")):
         if colonna not in colonne_gare:
             conn.execute(f"ALTER TABLE gare ADD COLUMN {colonna} {tipo}")
 
@@ -9657,9 +9660,15 @@ def _gara_umidita_testo(valore):
     return "N/D" if v is None else f"{v} %"
 
 
+def _gara_umidita_neve_valore(valore):
+    """Misura percentuale indipendente dalla classificazione qualitativa."""
+    v = _gara_temperatura_valore(valore)
+    return round(v, 1) if v is not None and 0 <= v <= 100 else None
+
+
 def _gara_umidita_neve_testo(valore):
-    testo = _testo_pulito(valore)
-    return testo if testo else "N/D"
+    v = _gara_umidita_neve_valore(valore)
+    return "N/D" if v is None else f"{v:.1f}".replace(".", ",") + " %"
 
 
 def _gara_umidita_coppia(iniziale, finale, *, neve=False):
@@ -9695,8 +9704,10 @@ def _carica_gara_in_modifica(gara_id):
     st.session_state["gara_temp_neve_finale"] = _gara_temperatura_valore(g.get("temperatura_neve_finale"))
     st.session_state["gara_umidita"] = _gara_umidita_valore(g.get("umidita"))
     st.session_state["gara_umidita_aria_finale"] = _gara_umidita_valore(g.get("umidita_aria_finale"))
-    st.session_state["gara_snow_umidita_finale"] = _valori_sessione_neve(
-        _testo_pulito(g.get("snow_umidita_finale")), snow["Umidità neve"])
+    st.session_state["gara_umidita_neve_iniziale"] = _gara_umidita_neve_valore(g.get("umidita_neve_iniziale"))
+    st.session_state["gara_umidita_neve_finale"] = _gara_umidita_neve_valore(g.get("umidita_neve_finale"))
+    # La classificazione finale della v32 resta in archivio, separata dalla misura.
+    st.session_state["gara_snow_umidita_finale_storica"] = _testo_pulito(g.get("snow_umidita_finale"))
     st.session_state["gara_note_clima"] = _testo_pulito(g.get("note_clima"))
     st.session_state["gara_note"] = _testo_pulito(g.get("note"))
     st.session_state["gara_snow_origine"] = _valori_sessione_neve(g.get("snow_origine"), snow["Origine"])
@@ -9880,7 +9891,7 @@ def _crea_pdf_gara(gara, df_prodotti, df_rigature):
     cond = [
         [Paragraph("Ora",label_style), para(str(gara.get("ora") or "—")[:5]), Paragraph("Meteo",label_style), para(gara.get("meteo")), Paragraph("",label_style), para("")],
         [Paragraph("UR aria iniziale",label_style), para(_gara_umidita_testo(gara.get("umidita"))), Paragraph("UR aria finale",label_style), para(_gara_umidita_testo(gara.get("umidita_aria_finale"))), Paragraph("",label_style), para("")],
-        [Paragraph("Umidità neve iniziale",label_style), para(_gara_umidita_neve_testo(gara.get("snow_umidita"))), Paragraph("Umidità neve finale",label_style), para(_gara_umidita_neve_testo(gara.get("snow_umidita_finale"))), Paragraph("",label_style), para("")],
+        [Paragraph("Umidità neve iniziale",label_style), para(_gara_umidita_neve_testo(gara.get("umidita_neve_iniziale"))), Paragraph("Umidità neve finale",label_style), para(_gara_umidita_neve_testo(gara.get("umidita_neve_finale"))), Paragraph("",label_style), para("")],
         [Paragraph("T aria iniziale",label_style), para(pdf_temp(gara.get("temperatura_aria"))), Paragraph("T aria finale",label_style), para(pdf_temp(gara.get("temperatura_aria_finale"))), Paragraph("Trend aria",label_style), para(pdf_trend("aria"))],
         [Paragraph("T neve iniziale",label_style), para(pdf_temp(gara.get("temperatura_neve"))), Paragraph("T neve finale",label_style), para(pdf_temp(gara.get("temperatura_neve_finale"))), Paragraph("Trend neve",label_style), para(pdf_trend("neve"))],
         [Paragraph("Andamento",label_style), para(_gara_trend_generale(gara)), Paragraph("",label_style), para(""), Paragraph("",label_style), para("")],
@@ -9888,7 +9899,10 @@ def _crea_pdf_gara(gara, df_prodotti, df_rigature):
     tc = Table(cond, colWidths=[28*mm,49*mm,29*mm,35*mm,26*mm,60*mm], hAlign="LEFT")
     tc.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#f7f9fa")),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#e3e7eb")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),5),("RIGHTPADDING",(0,0),(-1,-1),5),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
     story += [tc, Spacer(1,3*mm), Paragraph("Neve", section_style)]
-    neve_txt = " · ".join([f"{lab}: {pv(gara.get(field))}" for lab,field in [("Origine","snow_origine"),("Consistenza","snow_consistenza"),("Fondo","snow_fondo"),("Forma grano","snow_forma_grano"),("Granulometria","snow_granulometria"),("Caratteristiche","snow_caratteristiche")]])
+    neve_txt = " · ".join([f"{lab}: {pv(gara.get(field))}" for lab,field in [("Origine","snow_origine"),("Consistenza","snow_consistenza"),("Fondo","snow_fondo"),("Umidità neve","snow_umidita"),("Forma grano","snow_forma_grano"),("Granulometria","snow_granulometria"),("Caratteristiche","snow_caratteristiche")]])
+    umidita_storica = _testo_pulito(gara.get("snow_umidita_finale"))
+    if umidita_storica:
+        neve_txt += f" · Umidità qualitativa finale (dato storico): {umidita_storica}"
     story += [Paragraph(xml_escape(neve_txt), value_style)]
 
     if df_prodotti is not None and not df_prodotti.empty:
@@ -10479,11 +10493,11 @@ def pagina_gare():
             umidita_aria_finale = st.number_input("Umidità aria finale (%)", min_value=0, max_value=100,
                 value=None, step=1, placeholder="N/D", key="gara_umidita_aria_finale")
         with c2:
-            snow_umidita = st.multiselect("Umidità neve iniziale", snow["Umidità neve"],
-                key="gara_snow_umidita", placeholder="N/D · nessuna rilevazione")
-            snow_umidita_finale = st.multiselect("Umidità neve finale", snow["Umidità neve"],
-                key="gara_snow_umidita_finale", placeholder="N/D · nessuna rilevazione")
-        st.caption("Umidità: lascia vuoto ogni campo non rilevato. L'umidità neve è una classificazione qualitativa, non una percentuale.")
+            umidita_neve_iniziale = st.number_input("Umidità neve iniziale (%)", min_value=0.0, max_value=100.0,
+                value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_iniziale")
+            umidita_neve_finale = st.number_input("Umidità neve finale (%)", min_value=0.0, max_value=100.0,
+                value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_finale")
+        st.caption("Umidità: lascia vuoto ogni campo non rilevato. Le misure in percentuale sono indipendenti dalla classificazione della neve.")
 
         note_clima = st.text_area(
             "Note meteo / clima",
@@ -10501,11 +10515,15 @@ def pagina_gare():
             snow_fondo = st.multiselect("Fondo sottostante", snow["Fondo sottostante"], key="gara_snow_fondo")
         a, b, c = st.columns(3)
         with a:
-            snow_forma = st.multiselect("Forma grano", snow["Forma grano"], key="gara_snow_forma")
+            snow_umidita = st.multiselect("Umidità neve", snow["Umidità neve"], key="gara_snow_umidita",
+                placeholder="Seleziona una o più condizioni")
         with b:
-            snow_gran = st.multiselect("Granulometria", snow["Granulometria"], key="gara_snow_gran")
+            snow_forma = st.multiselect("Forma grano", snow["Forma grano"], key="gara_snow_forma")
         with c:
-            snow_car = st.multiselect("Caratteristiche", snow["Caratteristiche"], key="gara_snow_car")
+            snow_gran = st.multiselect("Granulometria", snow["Granulometria"], key="gara_snow_gran")
+        snow_car = st.multiselect("Caratteristiche", snow["Caratteristiche"], key="gara_snow_car")
+        if st.session_state.get("gara_snow_umidita_finale_storica"):
+            st.caption("Umidità qualitativa finale (dato storico): " + st.session_state["gara_snow_umidita_finale_storica"])
 
         # Cataloghi condivisi con le altre pagine.
         scroll_labels, scroll_ids, _ = _gara_catalog_options("scorrimento")
@@ -10635,7 +10653,8 @@ def pagina_gare():
                         str(modello_sci or "").strip(), _gara_temperatura_valore(temp_aria), _gara_temperatura_valore(temp_neve),
                         _gara_temperatura_valore(temp_aria_finale), _gara_temperatura_valore(temp_neve_finale),
                         _gara_umidita_valore(umidita), _gara_umidita_valore(umidita_aria_finale),
-                        _compatta_neve_sessione(snow_umidita_finale, snow["Umidità neve"]) or None, _meteo_storage(meteo),
+                        _gara_umidita_neve_valore(umidita_neve_iniziale), _gara_umidita_neve_valore(umidita_neve_finale),
+                        _meteo_storage(meteo),
                         _compatta_neve_sessione(snow_origine, snow["Origine"]),
                         _compatta_neve_sessione(snow_consistenza, snow["Consistenza"]),
                         _compatta_neve_sessione(snow_fondo, snow["Fondo sottostante"]),
@@ -10649,11 +10668,11 @@ def pagina_gare():
                         cur = conn.execute(
                             """INSERT INTO gare (
                                 data, ora, luogo, tecnica, tipologia_gara, modello_sci,
-                                temperatura_aria, temperatura_neve, temperatura_aria_finale, temperatura_neve_finale, umidita, umidita_aria_finale, snow_umidita_finale, meteo,
+                                temperatura_aria, temperatura_neve, temperatura_aria_finale, temperatura_neve_finale, umidita, umidita_aria_finale, umidita_neve_iniziale, umidita_neve_finale, meteo,
                                 snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                                 snow_forma_grano, snow_granulometria, snow_caratteristiche,
                                 note_clima, note, creato_il
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                             valori_gara + (datetime.now().isoformat(timespec="seconds"),),
                         )
                         gara_id = int(cur.lastrowid)
@@ -10662,7 +10681,7 @@ def pagina_gare():
                         conn.execute(
                             """UPDATE gare SET
                                 data = ?, ora = ?, luogo = ?, tecnica = ?, tipologia_gara = ?, modello_sci = ?,
-                                temperatura_aria = ?, temperatura_neve = ?, temperatura_aria_finale = ?, temperatura_neve_finale = ?, umidita = ?, umidita_aria_finale = ?, snow_umidita_finale = ?, meteo = ?,
+                                temperatura_aria = ?, temperatura_neve = ?, temperatura_aria_finale = ?, temperatura_neve_finale = ?, umidita = ?, umidita_aria_finale = ?, umidita_neve_iniziale = ?, umidita_neve_finale = ?, meteo = ?,
                                 snow_origine = ?, snow_consistenza = ?, snow_fondo = ?, snow_umidita = ?,
                                 snow_forma_grano = ?, snow_granulometria = ?, snow_caratteristiche = ?,
                                 note_clima = ?, note = ?
@@ -10863,7 +10882,7 @@ def _gara_archivio_clima_html(gara):
     e = html_escape
     ora = _testo_pulito(gara.get("ora"))[:5] or "N/D"
     ur = _gara_umidita_coppia(gara.get("umidita"), gara.get("umidita_aria_finale"))
-    un = _gara_umidita_coppia(gara.get("snow_umidita"), gara.get("snow_umidita_finale"), neve=True)
+    un = _gara_umidita_coppia(gara.get("umidita_neve_iniziale"), gara.get("umidita_neve_finale"), neve=True)
     meteo = _testo_pulito(gara.get("meteo")) or "N/D"
     # Icone lineari, statiche; i valori registrati sono sempre escapati.
     paths = {
@@ -10890,11 +10909,14 @@ def _gara_archivio_clima_html(gara):
                                '<div class="sdp-race-measure-label">Inizio → Fine</div></div>')
     snow_html = []
     for label, field in [("Origine", "snow_origine"), ("Consistenza", "snow_consistenza"),
-                         ("Fondo sottostante", "snow_fondo"),
+                         ("Fondo sottostante", "snow_fondo"), ("Umidità neve", "snow_umidita"),
                          ("Forma grano", "snow_forma_grano"), ("Granulometria", "snow_granulometria"),
                          ("Caratteristiche", "snow_caratteristiche")]:
         val = _testo_pulito(gara.get(field)) or "—"
         snow_html.append(f'<div class="sdp-race-snow-item"><span>{e(label)}</span><b>{e(val)}</b></div>')
+    umidita_storica = _testo_pulito(gara.get("snow_umidita_finale"))
+    if umidita_storica:
+        snow_html.append(f'<div class="sdp-race-snow-item"><span>Umidità qualitativa finale (dato storico)</span><b>{e(umidita_storica)}</b></div>')
     return ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
             f'<span>Condizioni climatiche</span><span>Ora · {e(ora)}</span></div>'
             '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>'
