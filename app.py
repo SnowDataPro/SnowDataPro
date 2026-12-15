@@ -10798,18 +10798,26 @@ def _gara_trend_delta(delta):
     return f"{delta:+.1f}".replace(".", ",").replace("-", "−") + " °C" if delta else "0,0 °C"
 
 
-def _gara_trend_html(iniziale, finale):
+def _gara_trend_html(iniziale, finale, *, schematico=False):
     stato, label, delta = _gara_trend(iniziale, finale)
     if delta is None:
         return '<div class="sdp-race-trend sdp-race-trend-nd">Trend non disponibile</div>'
-    # Solo due punti misurati: nessuna interpolazione di misure intermedie.
+    # Due soli punti misurati. La spezzata nel dettaglio è un'icona
+    # schematica di direzione, non una serie temporale interpolata.
     y1, y2 = {"up": (22, 6), "down": (6, 22), "flat": (14, 14)}[stato]
+    path = f"M5 {y1}L59 {y2}"
+    if schematico:
+        path = {"up": "M5 22L17 19L27 19L41 9L49 9L59 6",
+                "down": "M5 6L17 9L27 9L41 19L49 19L59 22",
+                "flat": "M5 14L17 14L27 14L41 14L49 14L59 14"}[stato]
     svg = (f'<svg aria-hidden="true" viewBox="0 0 64 28" fill="none">'
            f'<path d="M4 26H60" stroke="#344650" stroke-width="1"/>'
-           f'<path d="M5 {y1}L59 {y2}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'
+           f'<path d="{path}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
            f'<circle cx="5" cy="{y1}" r="2.5" fill="currentColor"/>'
            f'<circle cx="59" cy="{y2}" r="2.5" fill="currentColor"/></svg>')
-    return (f'<div class="sdp-race-trend sdp-race-trend-{stato}">{svg}'
+    hint = (' title="Trend schematico: solo misure iniziale e finale; nessuna rilevazione intermedia."'
+            if schematico else '')
+    return (f'<div class="sdp-race-trend sdp-race-trend-{stato}"{hint}>{svg}'
             f'<span>{html_escape(label)} <small>({html_escape(_gara_trend_delta(delta))})</small></span></div>')
 
 
@@ -10939,7 +10947,7 @@ def _gara_archivio_clima_html(gara):
             metric_html.append(f'<div class="sdp-race-metric sdp-race-metric-temperature"><span>{svg}{e(label)}</span>'
                 f'<b class="sdp-race-pair">{_gara_temperatura_coppia_html(start, end)}</b>'
                 f'<div class="sdp-race-measure-label">{"Inizio → Fine" if _gara_temperatura_valore(end) is not None else "Misura registrata · finale N/D" if _gara_temperatura_valore(start) is not None else "Misure non disponibili"}</div>'
-                + _gara_trend_html(start, end) + '</div>')
+                + _gara_trend_html(start, end, schematico=True) + '</div>')
         else:
             measure_label = "Misure non disponibili" if value == "N/D" else "Inizio → Fine"
             a, sep, b = value.partition(" → ")
@@ -18860,5 +18868,29 @@ html [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) button[aria-label="
         max-height:calc(100vh - 20px) !important;max-height:calc(100dvh - 20px) !important;
         border-radius:8px !important;
     }
+}
+</style>""", unsafe_allow_html=True)
+
+# SnowDataPro v39 — spaziatura e micrografici, esclusivamente nella scheda gara.
+st.markdown("""<style>
+[class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading {padding-bottom:1.05rem;margin-bottom:.3rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-section-heading {margin:.55rem 0 1.05rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-metric b.sdp-race-pair {margin-top:.45rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-measure-label {margin-top:.3rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-trend {margin-top:.85rem;min-height:32px;gap:.6rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-trend svg {width:64px;height:28px;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-overall {margin-top:1.3rem;padding-top:1.1rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-snow-heading {margin-top:1.3rem;padding-top:1.1rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-snow-grid {row-gap:1.05rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-note {margin-top:1.25rem;margin-bottom:.5rem;}
+[class*="st-key-sdp_race_detail_"] .sdp-race-climate {margin-bottom:.85rem;}
+html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab-list"] {margin-top:.4rem !important;}
+@media(max-width:640px) {
+    [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading {padding-bottom:.8rem;margin-bottom:.2rem;}
+    [class*="st-key-sdp_race_detail_"] .sdp-race-section-heading {margin-bottom:.85rem;}
+    [class*="st-key-sdp_race_detail_"] .sdp-race-overall,
+    [class*="st-key-sdp_race_detail_"] .sdp-race-snow-heading {margin-top:1.05rem;padding-top:.85rem;}
+    [class*="st-key-sdp_race_detail_"] .sdp-race-trend {margin-top:.65rem;}
+    [class*="st-key-sdp_race_detail_"] .sdp-race-snow-grid {row-gap:.85rem;}
 }
 </style>""", unsafe_allow_html=True)
