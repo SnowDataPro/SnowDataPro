@@ -19001,7 +19001,7 @@ html body .sdp-race-snow-photo[open] img.sdp-race-snow-cover {height:auto!import
 </style>""", unsafe_allow_html=True)
 
 
-# SnowDataPro v41 — anteprima hover della foto neve, solo nelle gare.
+# SnowDataPro v42 — anteprima hover della foto neve, solo nelle gare.
 st.markdown("""<style>
 .sdp-race-photo-hover {display:none!important;pointer-events:none!important;}
 @media (hover:hover) and (pointer:fine) {
@@ -19011,21 +19011,21 @@ st.markdown("""<style>
     html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-photo:not([open]) summary:hover > .sdp-race-photo-hover {
         display:flex!important;position:fixed!important;inset:0!important;z-index:2147483000!important;
         width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;
-        margin:0!important;padding:24px!important;box-sizing:border-box!important;
+        margin:0!important;padding:6px!important;box-sizing:border-box!important;
         align-items:center!important;justify-content:center!important;
         background:rgba(3,6,9,.78)!important;pointer-events:none!important;
         border:0!important;border-radius:0!important;
     }
     html body [class*="st-key-sdp_race_detail_"] .sdp-race-photo-hover img.sdp-race-photo-hover-image {
         display:block!important;width:auto!important;height:auto!important;
-        max-width:min(86vw,1300px)!important;max-height:85vh!important;max-height:85dvh!important;
+        max-width:calc(100vw - 12px)!important;max-height:calc(100vh - 12px)!important;max-height:calc(100dvh - 12px)!important;
         object-fit:contain!important;object-position:center!important;pointer-events:none!important;
         border:1px solid #52616D!important;border-radius:8px!important;margin:0!important;padding:0!important;
         box-shadow:0 24px 80px rgba(0,0,0,.7)!important;background:#10161D!important;
     }
     /* Ingrandisce anche foto di dimensioni contenute, senza deformarle o tagliarle. */
     html body [class*="st-key-sdp_race_detail_"] .sdp-race-photo-hover img.sdp-race-photo-hover-image {
-        width:min(86vw,1300px)!important;height:85vh!important;height:85dvh!important;
+        width:calc(100vw - 12px)!important;height:calc(100vh - 12px)!important;height:calc(100dvh - 12px)!important;
         border:0!important;background:transparent!important;box-shadow:none!important;
     }
 }
