@@ -453,6 +453,9 @@ def inizializza_database():
             snow_caratteristiche TEXT,
             note_clima TEXT,
             note TEXT,
+            foto_neve_data TEXT,
+            foto_neve_mime TEXT,
+            foto_neve_nome TEXT,
             creato_il TEXT NOT NULL
         )
     """)
@@ -462,7 +465,9 @@ def inizializza_database():
     colonne_gare = {r[1] for r in conn.execute("PRAGMA table_info(gare)").fetchall()}
     for colonna, tipo in (("temperatura_aria_finale", "REAL"), ("temperatura_neve_finale", "REAL"),
                           ("umidita_aria_finale", "REAL"), ("snow_umidita_finale", "TEXT"),
-                          ("umidita_neve_iniziale", "REAL"), ("umidita_neve_finale", "REAL")):
+                          ("umidita_neve_iniziale", "REAL"), ("umidita_neve_finale", "REAL"),
+                          ("foto_neve_data", "TEXT"), ("foto_neve_mime", "TEXT"),
+                          ("foto_neve_nome", "TEXT")):
         if colonna not in colonne_gare:
             conn.execute(f"ALTER TABLE gare ADD COLUMN {colonna} {tipo}")
 
@@ -9632,6 +9637,39 @@ def _gara_foto_src(foto_data, foto_mime):
 
 
 
+def _gara_foto_corrente(gara_id):
+    if gara_id is None:
+        return {}
+    df = leggi_df("SELECT foto_neve_data, foto_neve_mime, foto_neve_nome FROM gare WHERE id = ?", (int(gara_id),))
+    return {} if df.empty else df.iloc[0].to_dict()
+
+
+def _gara_foto_neve_html(gara):
+    """Una sola foto, ingrandibile dentro la scheda (senza aprire una seconda modale)."""
+    dati = _testo_pulito(gara.get("foto_neve_data"))
+    if not dati:
+        return ""
+    mime = _testo_pulito(gara.get("foto_neve_mime")).lower()
+    if mime not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+        mime = "image/jpeg"
+    src = html_escape(f"data:{mime};base64,{dati}", quote=True)
+    return (f'<details class="sdp-race-snow-photo"><summary aria-label="Ingrandisci o riduci la foto neve">'
+            f'<img class="sdp-race-snow-cover" src="{src}" alt="Foto neve della gara">'
+            '<span class="sdp-race-photo-label">Foto neve</span>'
+            '<span class="sdp-race-photo-action"><span class="sdp-race-photo-expand">Ingrandisci ↗</span>'
+            '<span class="sdp-race-photo-collapse">Riduci ↙</span></span></summary></details>')
+
+
+def _gara_salva_foto_conn(conn, gara_id, preparata=None, rimuovi=False):
+    # Nessun nuovo upload: non toccare la foto esistente.
+    if preparata is not None:
+        conn.execute("UPDATE gare SET foto_neve_data = ?, foto_neve_mime = ?, foto_neve_nome = ? WHERE id = ?",
+                     tuple(preparata) + (int(gara_id),))
+    elif rimuovi:
+        conn.execute("UPDATE gare SET foto_neve_data = NULL, foto_neve_mime = NULL, foto_neve_nome = NULL WHERE id = ?",
+                     (int(gara_id),))
+
+
 def _gara_data_value(valore):
     try:
         return date.fromisoformat(str(valore or "")[:10])
@@ -10525,6 +10563,21 @@ def pagina_gare():
         if st.session_state.get("gara_snow_umidita_finale_storica"):
             st.caption("Umidità qualitativa finale (dato storico): " + st.session_state["gara_snow_umidita_finale_storica"])
 
+        # Una sola fotografia, facoltativa, indipendente dalla classificazione.
+        foto_gara_corrente = _gara_foto_corrente(gara_edit_id)
+        foto_gara_upload = st.file_uploader("Foto neve (facoltativa)", type=["jpg", "jpeg", "png", "webp"],
+                                           key="gara_foto_neve_upload", accept_multiple_files=False,
+                                           help="La fotografia viene orientata e compressa come nei test.")
+        foto_gara_rimuovi = False
+        if foto_gara_upload is not None:
+            _anteprima_foto_test_upload(foto_gara_upload, width=260)
+            if _testo_pulito(foto_gara_corrente.get("foto_neve_data")):
+                st.caption("La nuova foto sostituirà quella salvata solo al salvataggio della gara.")
+        elif _testo_pulito(foto_gara_corrente.get("foto_neve_data")):
+            foto_gara_rimuovi = st.checkbox("Elimina foto neve salvata", key="gara_foto_neve_rimuovi")
+            if not foto_gara_rimuovi:
+                _mostra_foto_db(foto_gara_corrente.get("foto_neve_data"), width=260)
+
         # Cataloghi condivisi con le altre pagine.
         scroll_labels, scroll_ids, _ = _gara_catalog_options("scorrimento")
         tenuta_labels, tenuta_ids, _ = _gara_catalog_options("tenuta")
@@ -10642,6 +10695,19 @@ def pagina_gare():
             _reset_gara_form()
             st.rerun()
 
+        foto_gara_preparata = None
+        if salva_gara and foto_gara_upload is not None:
+            try:
+                # Verifica l'immagine prima di scrivere qualunque dato della gara.
+                from PIL import Image as _PILImage
+                from io import BytesIO as _PhotoBytesIO
+                with _PILImage.open(_PhotoBytesIO(foto_gara_upload.getvalue())) as _foto:
+                    _foto.verify()
+                foto_gara_preparata = _prepara_foto_test_upload(foto_gara_upload)
+            except Exception as exc:
+                st.error(f"Foto neve non valida: {exc}")
+                salva_gara = False
+
         if salva_gara:
             if not str(luogo or "").strip():
                 st.error("Inserisci il luogo della gara.")
@@ -10690,6 +10756,8 @@ def pagina_gare():
                         )
                         conn.execute("DELETE FROM gara_prodotti WHERE gara_id = ?", (gara_id,))
                         conn.execute("DELETE FROM gara_rigature WHERE gara_id = ?", (gara_id,))
+
+                    _gara_salva_foto_conn(conn, gara_id, foto_gara_preparata, foto_gara_rimuovi)
 
                     for famiglia, table, id_map in [
                         ("scorrimento", st.session_state.get("gara_scroll_table", pd.DataFrame()), scroll_ids),
@@ -10964,6 +11032,9 @@ def _gara_archivio_clima_html(gara):
     umidita_storica = _testo_pulito(gara.get("snow_umidita_finale"))
     if umidita_storica:
         snow_html.append(f'<div class="sdp-race-snow-item"><span>Umidità qualitativa finale (dato storico)</span><b>{e(umidita_storica)}</b></div>')
+    foto_html = _gara_foto_neve_html(gara)
+    neve_grid = '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + '</div>'
+    neve_section = ('<div class="sdp-race-snow-with-photo">' + neve_grid + foto_html + '</div>') if foto_html else neve_grid
     return ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
             '<span>Condizioni climatiche</span></div>' 
             '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>'
@@ -10971,7 +11042,7 @@ def _gara_archivio_clima_html(gara):
             f'<div class="sdp-race-weather"><span class="sdp-race-weather-label">Meteo</span>'
             f'<b>{meteo_svg}{e(meteo)}</b></div></div>'
             '<div class="sdp-race-section-heading sdp-race-snow-heading"><span>Classificazione neve</span></div>'
-            '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + '</div>'
+            + neve_section
             + _gara_archivio_note_html("Note meteo / clima", gara.get("note_clima")) + '</div>')
 
 
@@ -11013,7 +11084,13 @@ def _apri_gara_dialog(gara, gid):
 
 def _render_archivio_gare():
     st.markdown("### Archivio gare")
-    gare = leggi_df("SELECT * FROM gare ORDER BY data DESC, COALESCE(ora,'') DESC, id DESC")
+    # La foto viene letta soltanto all'apertura della singola scheda.
+    gare = leggi_df("""SELECT id, data, ora, luogo, tecnica, tipologia_gara, modello_sci,
+        temperatura_aria, temperatura_neve, temperatura_aria_finale, temperatura_neve_finale,
+        umidita, umidita_aria_finale, snow_umidita_finale, umidita_neve_iniziale, umidita_neve_finale,
+        meteo, snow_origine, snow_consistenza, snow_fondo, snow_umidita, snow_forma_grano,
+        snow_granulometria, snow_caratteristiche, note_clima, note, creato_il
+        FROM gare ORDER BY data DESC, COALESCE(ora,'') DESC, id DESC""")
     if gare.empty:
         st.session_state.pop("sdp_race_open_id", None)
         st.info("Non hai ancora registrato gare.")
@@ -11068,6 +11145,7 @@ def _render_archivio_gare():
 
 
 def _render_gara_archivio_dettaglio(gara, gid):
+    gara = {**gara, **_gara_foto_corrente(gid)}
     st.markdown(_gara_archivio_clima_html(gara), unsafe_allow_html=True)
     prod = leggi_df(
         """SELECT gp.id, gp.famiglia, gp.ordine, gp.ruolo, gp.note,
@@ -18893,4 +18971,28 @@ html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab-list"] {margin-t
     [class*="st-key-sdp_race_detail_"] .sdp-race-trend {margin-top:.65rem;}
     [class*="st-key-sdp_race_detail_"] .sdp-race-snow-grid {row-gap:.85rem;}
 }
+</style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v40 — foto neve nella sola scheda gara.
+st.markdown("""<style>
+.sdp-race-snow-with-photo {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:clamp(1rem,2.1vw,2rem);align-items:start;}
+.sdp-race-snow-with-photo .sdp-race-snow-grid {min-width:0;align-content:start;}
+.sdp-race-snow-photo {min-width:0;width:100%;margin:0;padding:0;border:0;background:transparent;}
+.sdp-race-snow-photo summary {display:block;position:relative;cursor:zoom-in;list-style:none;border-radius:12px;overflow:hidden;background:#0b1015;aspect-ratio:4/3;}
+.sdp-race-snow-photo summary::-webkit-details-marker {display:none;}
+.sdp-race-snow-photo summary::marker {content:"";}
+.sdp-race-snow-photo summary:focus-visible {outline:2px solid #00D4E8;outline-offset:3px;}
+html body .sdp-race-snow-photo img.sdp-race-snow-cover {display:block!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important;object-position:center!important;border:0!important;border-radius:0!important;margin:0!important;padding:0!important;}
+.sdp-race-photo-label,.sdp-race-photo-action {position:absolute;z-index:1;background:rgba(8,11,15,.76);color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:.35rem .65rem;font-size:.73rem;font-weight:600;backdrop-filter:blur(8px);pointer-events:none;}
+.sdp-race-photo-label {top:12px;left:12px;}
+.sdp-race-photo-action {bottom:12px;right:12px;}
+.sdp-race-photo-collapse {display:none;}
+.sdp-race-snow-photo[open] {grid-column:1/-1;}
+.sdp-race-snow-with-photo:has(.sdp-race-snow-photo[open]) .sdp-race-snow-grid {grid-column:1/-1;}
+.sdp-race-snow-photo[open] summary {aspect-ratio:auto;cursor:zoom-out;}
+html body .sdp-race-snow-photo[open] img.sdp-race-snow-cover {height:auto!important;max-height:72vh!important;object-fit:contain!important;}
+.sdp-race-snow-photo[open] .sdp-race-photo-expand {display:none;}
+.sdp-race-snow-photo[open] .sdp-race-photo-collapse {display:inline;}
+@media(max-width:850px) {.sdp-race-snow-with-photo {grid-template-columns:1fr;gap:1rem;} .sdp-race-snow-photo summary {max-width:100%;}}
 </style>""", unsafe_allow_html=True)
