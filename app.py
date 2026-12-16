@@ -23,7 +23,7 @@ st.set_page_config(
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "ski_material_lab.db")
-VERSIONE_DATABASE_APP = 27
+VERSIONE_DATABASE_APP = 28
 
 
 # ============================================================
@@ -456,6 +456,7 @@ def inizializza_database():
             foto_neve_data TEXT,
             foto_neve_mime TEXT,
             foto_neve_nome TEXT,
+            valutazione_sci INTEGER,
             creato_il TEXT NOT NULL
         )
     """)
@@ -467,7 +468,7 @@ def inizializza_database():
                           ("umidita_aria_finale", "REAL"), ("snow_umidita_finale", "TEXT"),
                           ("umidita_neve_iniziale", "REAL"), ("umidita_neve_finale", "REAL"),
                           ("foto_neve_data", "TEXT"), ("foto_neve_mime", "TEXT"),
-                          ("foto_neve_nome", "TEXT")):
+                          ("foto_neve_nome", "TEXT"), ("valutazione_sci", "INTEGER")):
         if colonna not in colonne_gare:
             conn.execute(f"ALTER TABLE gare ADD COLUMN {colonna} {tipo}")
 
@@ -9623,6 +9624,30 @@ def _gara_empty_rigature(rows=3):
     })
 
 
+_GARA_VALUTAZIONI_SCI = {0: "Non valutati", 1: "Pessimi", 2: "Scarsi", 3: "Nella media", 4: "Ottimi", 5: "Eccezionali"}
+
+
+def _gara_valutazione_sci(value):
+    """0 è solo il valore del widget per dato non disponibile; nel DB si salva NULL."""
+    try:
+        numero = float(value)
+        if numero in (1, 2, 3, 4, 5):
+            return int(numero)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return 0
+
+
+def _gara_valutazione_sci_html(value):
+    voto = _gara_valutazione_sci(value)
+    label = _GARA_VALUTAZIONI_SCI[voto]
+    colore = {0: "#8998A6", 1: "#F18C8C", 2: "#E7B17A", 3: "#C2CED8", 4: "#76D4B2", 5: "#00D4E8"}[voto]
+    indicatori = "".join(f'<span style="background:{colore if i <= voto else "#344650"}"></span>' for i in range(1, 6))
+    return (f'<div class="sdp49-valutazione"><div><div class="sdp49-valutazione-label">RENDIMENTO DEGLI SCI</div>'
+            f'<div class="sdp49-valutazione-value" style="color:{colore};-webkit-text-fill-color:{colore}">{html_escape(label)}</div></div>'
+            + (f'<div class="sdp49-valutazione-scale" aria-label="{voto} su 5">{indicatori}<b>{voto}/5</b></div>' if voto else '') + '</div>')
+
+
 def _reset_gara_form():
     for key in list(st.session_state.keys()):
         if str(key).startswith("gara_"):
@@ -9750,6 +9775,7 @@ def _carica_gara_in_modifica(gara_id):
     st.session_state["gara_snow_umidita_finale_storica"] = _testo_pulito(g.get("snow_umidita_finale"))
     st.session_state["gara_note_clima"] = _testo_pulito(g.get("note_clima"))
     st.session_state["gara_note"] = _testo_pulito(g.get("note"))
+    st.session_state["gara_valutazione_sci"] = _gara_valutazione_sci(g.get("valutazione_sci"))
     st.session_state["gara_snow_origine"] = _valori_sessione_neve(g.get("snow_origine"), snow["Origine"])
     st.session_state["gara_snow_consistenza"] = _valori_sessione_neve(g.get("snow_consistenza"), snow["Consistenza"])
     st.session_state["gara_snow_fondo"] = _valori_sessione_neve(g.get("snow_fondo"), snow["Fondo sottostante"])
@@ -9975,6 +10001,8 @@ def _crea_pdf_gara(gara, df_prodotti, df_rigature):
 
     if _testo_pulito(gara.get("note_clima")):
         story += [Spacer(1,3*mm), Paragraph("Note meteo / clima", section_style), para(gara.get("note_clima"))]
+    voto_sci = _gara_valutazione_sci(gara.get("valutazione_sci"))
+    story += [Spacer(1,3*mm), Paragraph("Rendimento degli sci", section_style), para(_GARA_VALUTAZIONI_SCI[voto_sci] + (f" ({voto_sci}/5)" if voto_sci else ""))]
     if _testo_pulito(gara.get("note")):
         story += [Spacer(1,2*mm), Paragraph("Note preparazione", section_style), para(gara.get("note"))]
 
@@ -10418,6 +10446,12 @@ def pagina_gare():
         )
         st.session_state["gara_rig_table"] = edited_rig.copy()
 
+        st.markdown('<div class="insert-test-title">Rendimento degli sci</div>', unsafe_allow_html=True)
+        valutazione_sci = st.selectbox(
+            "Valutazione complessiva in gara", list(_GARA_VALUTAZIONI_SCI),
+            format_func=_GARA_VALUTAZIONI_SCI.__getitem__, key="gara_valutazione_sci",
+            help="Giudizio complessivo degli sci rispetto agli altri sci in gara. Lascia Non valutati se il dato non è disponibile.",
+        )
         note_generali = st.text_area("Note preparazione", placeholder="Eventuali dettagli finali sulla preparazione o sulle modifiche fatte prima della partenza.", key="gara_note")
 
         if gara_edit_id is not None:
@@ -10468,6 +10502,7 @@ def pagina_gare():
                         _compatta_neve_sessione(snow_gran, snow["Granulometria"]),
                         _compatta_neve_sessione(snow_car, snow["Caratteristiche"]),
                         str(note_clima or "").strip(), str(note_generali or "").strip(),
+                        _gara_valutazione_sci(valutazione_sci) or None,
                     )
                     if gara_edit_id is None:
                         cur = conn.execute(
@@ -10476,8 +10511,8 @@ def pagina_gare():
                                 temperatura_aria, temperatura_neve, temperatura_aria_finale, temperatura_neve_finale, umidita, umidita_aria_finale, umidita_neve_iniziale, umidita_neve_finale, meteo,
                                 snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                                 snow_forma_grano, snow_granulometria, snow_caratteristiche,
-                                note_clima, note, creato_il
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                note_clima, note, valutazione_sci, creato_il
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                             valori_gara + (datetime.now().isoformat(timespec="seconds"),),
                         )
                         gara_id = int(cur.lastrowid)
@@ -10489,7 +10524,7 @@ def pagina_gare():
                                 temperatura_aria = ?, temperatura_neve = ?, temperatura_aria_finale = ?, temperatura_neve_finale = ?, umidita = ?, umidita_aria_finale = ?, umidita_neve_iniziale = ?, umidita_neve_finale = ?, meteo = ?,
                                 snow_origine = ?, snow_consistenza = ?, snow_fondo = ?, snow_umidita = ?,
                                 snow_forma_grano = ?, snow_granulometria = ?, snow_caratteristiche = ?,
-                                note_clima = ?, note = ?
+                                note_clima = ?, note = ?, valutazione_sci = ?
                                WHERE id = ?""",
                             valori_gara + (gara_id,),
                         )
@@ -10859,7 +10894,7 @@ def _render_archivio_gare():
         temperatura_aria, temperatura_neve, temperatura_aria_finale, temperatura_neve_finale,
         umidita, umidita_aria_finale, snow_umidita_finale, umidita_neve_iniziale, umidita_neve_finale,
         meteo, snow_origine, snow_consistenza, snow_fondo, snow_umidita, snow_forma_grano,
-        snow_granulometria, snow_caratteristiche, note_clima, note, creato_il
+        snow_granulometria, snow_caratteristiche, note_clima, note, valutazione_sci, creato_il
         FROM gare ORDER BY data DESC, COALESCE(ora,'') DESC, id DESC""")
     if gare.empty:
         st.session_state.pop("sdp_race_open_id", None)
@@ -10964,6 +10999,8 @@ def _render_gara_archivio_dettaglio(gara, gid):
         else:
             _render_gara_rigature_visuale(rig, _testo_pulito(gara.get("tecnica")) or "Skating")
 
+
+    st.markdown(_gara_valutazione_sci_html(gara.get("valutazione_sci")), unsafe_allow_html=True)
 
     note = _gara_archivio_note_html("Note preparazione", gara.get("note"), preparazione=True)
     if note:
@@ -18975,5 +19012,27 @@ html body [class*="st-key-sdp_race_detail_"] .sdp48-prep-note > div {
         padding:.9rem 1rem; margin:1.5rem 0 1.2rem;
     }
     html body [class*="st-key-sdp_race_detail_"] .sdp48-prep-note > div {font-size:.95rem;}
+}
+</style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v49 — valutazione facoltativa del rendimento degli sci in gara.
+st.markdown("""<style>
+html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+    gap:1rem 2rem; margin:2rem 0 .4rem; padding:1.15rem 0 1.25rem;
+    border-top:1px solid #344650; border-bottom:1px solid #344650;
+}
+html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione-label {
+    color:#AAB7C2 !important; -webkit-text-fill-color:#AAB7C2 !important;
+    font-weight:700; font-size:.86rem; letter-spacing:.045em; margin-bottom:.45rem;
+}
+html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione-value {font-weight:750;font-size:1.32rem;line-height:1.35;}
+html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione-scale {display:flex;align-items:center;gap:6px;}
+html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione-scale span {display:block;width:25px;height:7px;border-radius:2px;}
+html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione-scale b {margin-left:7px;color:#AAB7C2 !important;font-size:.88rem;}
+@media(max-width:640px) {
+ html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione {margin-top:1.35rem;gap:.8rem;}
+ html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione-scale span {width:19px;}
 }
 </style>""", unsafe_allow_html=True)
