@@ -10704,11 +10704,12 @@ def _gara_archivio_riga_html(gara):
             f'<b>{e(luogo)}</b><span>{e(meta)}</span></div></div>')
 
 
-def _gara_archivio_note_html(label, value):
+def _gara_archivio_note_html(label, value, *, preparazione=False):
     value = _testo_pulito(value)
     if not value:
         return ""
-    return (f'<div class="sdp-race-note"><span>{html_escape(label)}</span>'
+    css_class = "sdp-race-note sdp48-prep-note" if preparazione else "sdp-race-note"
+    return (f'<div class="{css_class}"><span>{html_escape(label)}</span>'
             f'<div>{html_escape(value)}</div></div>')
 
 
@@ -10964,7 +10965,7 @@ def _render_gara_archivio_dettaglio(gara, gid):
             _render_gara_rigature_visuale(rig, _testo_pulito(gara.get("tecnica")) or "Skating")
 
 
-    note = _gara_archivio_note_html("Note preparazione", gara.get("note"))
+    note = _gara_archivio_note_html("Note preparazione", gara.get("note"), preparazione=True)
     if note:
         st.markdown(note, unsafe_allow_html=True)
 
@@ -18948,5 +18949,31 @@ html body [class*="st-key-sdp_race_detail_"] .sdp47-meta-item svg {width:17px;he
     html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading {min-height:60px;padding:.4rem 2.2rem .7rem 0;}
     html body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading .sdp47-meta-item {font-size:.77rem;padding-right:.5rem;padding-left:.5rem;}
     html body [class*="st-key-sdp_race_detail_"] .sdp47-meta-item svg {width:15px;height:15px;flex-basis:15px;}
+}
+</style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v48 — note di preparazione più leggibili, solo scheda gara.
+st.markdown("""<style>
+html body [class*="st-key-sdp_race_detail_"] .sdp-race-note.sdp48-prep-note {
+    box-sizing:border-box; width:100%; margin:2rem 0 1.65rem;
+    padding:1.15rem 1.35rem 1.2rem; background:#151F27;
+    border:0; border-left:3px solid #00D4E8; border-radius:0 5px 5px 0;
+}
+html body [class*="st-key-sdp_race_detail_"] .sdp48-prep-note > span {
+    display:block; font-size:.92rem; font-weight:750; line-height:1.35;
+    letter-spacing:.045em; text-transform:uppercase; margin:0 0 .72rem;
+    color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important;
+}
+html body [class*="st-key-sdp_race_detail_"] .sdp48-prep-note > div {
+    color:#F2F5F8 !important; -webkit-text-fill-color:#F2F5F8 !important;
+    font-size:1.02rem; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere;
+    max-width:90ch;
+}
+@media(max-width:640px) {
+    html body [class*="st-key-sdp_race_detail_"] .sdp-race-note.sdp48-prep-note {
+        padding:.9rem 1rem; margin:1.5rem 0 1.2rem;
+    }
+    html body [class*="st-key-sdp_race_detail_"] .sdp48-prep-note > div {font-size:.95rem;}
 }
 </style>""", unsafe_allow_html=True)
