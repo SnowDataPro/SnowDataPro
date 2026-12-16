@@ -9655,7 +9655,6 @@ def _gara_foto_neve_html(gara):
     src = html_escape(f"data:{mime};base64,{dati}", quote=True)
     return (f'<details class="sdp-race-snow-photo"><summary aria-label="Ingrandisci o riduci la foto neve">'
             f'<img class="sdp-race-snow-cover" src="{src}" alt="Foto neve della gara">'
-            '<span class="sdp-race-photo-label">Foto neve</span>'
             '<span class="sdp-race-photo-action sdp-race-photo-collapse">Riduci ↙</span>'
             '<span class="sdp-race-photo-hover" aria-hidden="true">'
             f'<img class="sdp-race-photo-hover-image" src="{src}" alt="" decoding="async">'
@@ -10004,296 +10003,64 @@ def _gara_bool_db(valore):
         return bool(valore)
 
 
+def _gara_detail_field(label, value, src=None):
+    value = _testo_pulito(value)
+    if not value or value in {"—", "-"}:
+        return ""
+    image = f'<img src="{html_escape(src, quote=True)}" alt="">' if src else ""
+    return (f'<div class="sdp46-field">{image}<div><span>{html_escape(label)}</span>'
+            f'<b>{html_escape(value)}</b></div></div>')
+
+
+def _gara_detail_number(value):
+    try:
+        if pd.isna(value):
+            return ""
+        return f"{float(value):g}".replace(".", ",")
+    except (ValueError, TypeError):
+        return _testo_pulito(value)
+
+
 def _render_gara_preparazione_visuale(df_prodotti, famiglia):
-    """Preparazione gara con immagini + e gli stessi hover tecnici dei test."""
+    """Una sola vista: prodotto, strato, operazioni e note, senza tabella duplicata."""
     if df_prodotti is None or df_prodotti.empty:
         return
-
-    def _valido(v):
-        if v is None:
-            return False
-        try:
-            if pd.isna(v):
-                return False
-        except Exception:
-            pass
-        return str(v).strip().lower() not in {"", "none", "nan", "<na>", "—"}
-
-    def _fmt_num(v, dec=0):
-        if not _valido(v):
-            return ""
-        try:
-            n = float(v)
-            if dec == 0 and n.is_integer():
-                return str(int(n))
-            return f"{n:.{dec}f}".replace(".", ",")
-        except Exception:
-            return html_escape(str(v))
-
-    def _hover_scroll(record, nome):
-        mapping = {
-            "Ferro": SCROLL_FERRO_DATA_URI,
-            "Lana": SCROLL_LANA_DATA_URI,
-            "Tampone": SCROLL_TAMPONE_DATA_URI,
-            "Spray": SCROLL_SPRAY_DATA_URI,
-            "Cork": SCROLL_CORK_DATA_URI,
-            "Fleece": SCROLL_FLEECE_DATA_URI,
-            "Acciaio": SCROLL_ACCIAIO_DATA_URI,
-            "Crine": SCROLL_CRINE_DATA_URI,
-            "Nylon": SCROLL_NYLON_DATA_URI,
-        }
-        blocchi = []
-        for etichetta, campo in [
-            ("Applicazione", "metodo_app"),
-            ("Lavorazione", "lavorazione"),
-            ("Lucidatura", "lucidatura"),
-        ]:
-            valore = _testo_pulito(record.get(campo))
-            if not valore or valore == "—":
-                continue
-            src = mapping.get(valore)
-            if not src:
-                continue
-            blocchi.append(
-                '<div class="gara-scroll-tech-block">'
-                f'<div class="gara-scroll-tech-label">{html_escape(etichetta)}</div>'
-                f'<img src="{src}" alt="{html_escape(valore)}">'
-                f'<div class="gara-scroll-tech-value">{html_escape(valore)}</div>'
-                '</div>'
-            )
-        note = _testo_pulito(record.get("note"))
-        if note:
-            blocchi.append(
-                '<div class="gara-hover-note">'
-                '<div class="gara-hover-note-label">Note</div>'
-                f'<div class="gara-hover-note-text">{html_escape(note)}</div>'
-                '</div>'
-            )
-        if not blocchi:
-            blocchi.append('<div class="gara-hover-empty">Nessun dettaglio tecnico registrato</div>')
-        return (
-            '<div class="gara-product-tooltip gara-scroll-tooltip">'
-            f'<div class="gara-product-tooltip-title">{html_escape(nome)}</div>'
-            '<div class="gara-scroll-tooltip-body">' + ''.join(blocchi) + '</div>'
-            '</div>'
-        )
-
-    def _hover_tenuta(record, nome):
-        righe = []
-        if _valido(record.get("mani")):
-            mani_txt = _fmt_num(record.get("mani"), 0)
-            suff = "mano" if mani_txt == "1" else "mani"
-            righe.append(
-                '<div class="gara-tenuta-info-row gara-tenuta-hands">'
-                f'<img src="{TENUTA_MANO_DATA_URI}" alt="Mani">'
-                f'<span><strong>{mani_txt}</strong> {suff}</span>'
-                '</div>'
-            )
-        macchinetta = _gara_bool_db(record.get("macchinetta"))
-        ferro = _gara_bool_db(record.get("ferro"))
-        if macchinetta:
-            temp_txt = _fmt_num(record.get("temp_app"), 0)
-            label = f"{temp_txt} °C" if temp_txt else "Macchinetta"
-            righe.append(
-                '<div class="gara-tenuta-info-row gara-tenuta-machine">'
-                f'<img src="{TENUTA_MACCHINETTA_DATA_URI}" alt="Macchinetta">'
-                f'<span>{html_escape(label)}</span>'
-                '</div>'
-            )
-        elif _valido(record.get("temp_app")):
-            temp_txt = _fmt_num(record.get("temp_app"), 0)
-            righe.append(
-                '<div class="gara-tenuta-temp-only">'
-                f'<span>T applicazione&nbsp; <strong>{html_escape(temp_txt)} °C</strong></span>'
-                '</div>'
-            )
-        if ferro:
-            righe.append(
-                '<div class="gara-tenuta-info-row gara-tenuta-iron">'
-                f'<img src="{TENUTA_FERRO_DATA_URI}" alt="Ferro">'
-                '<span>Ferro</span>'
-                '</div>'
-            )
-        note = _testo_pulito(record.get("note"))
-        if note:
-            righe.append(
-                '<div class="gara-hover-note gara-tenuta-note">'
-                '<div class="gara-hover-note-label">Note</div>'
-                f'<div class="gara-hover-note-text">{html_escape(note)}</div>'
-                '</div>'
-            )
-        if not righe:
-            righe.append('<div class="gara-hover-empty">Nessun dettaglio applicazione registrato</div>')
-        return (
-            '<div class="gara-product-tooltip gara-tenuta-tooltip">'
-            f'<div class="gara-product-tooltip-title">{html_escape(nome)}</div>'
-            '<div class="gara-tenuta-tooltip-body">' + ''.join(righe) + '</div>'
-            '</div>'
-        )
-
-    def _nome_record(record):
-        marca = _testo_pulito(record.get("marca"))
-        nome = _testo_pulito(record.get("nome"))
-        return " - ".join([v for v in [marca, nome] if v]).strip() or "—"
-
-    def _visual_record(record, css_class="gara-prep-image"):
-        nome_completo = _nome_record(record)
-        src = _gara_foto_src(record.get("foto_data"), record.get("foto_mime"))
-        if src:
-            return f'<img class="{css_class}" src="{src}" alt="{html_escape(nome_completo)}">'
-        return '<div class="gara-prep-placeholder"><span>IMG</span></div>'
-
-    def _ruolo_tenuta_gruppo(record):
-        ruolo = (_testo_pulito(record.get("ruolo")) or "Prodotto").strip()
-        low = ruolo.lower()
-        if low.startswith("base"):
-            return "Base"
-        if "copert" in low:
-            return "Copertura"
-        if low in {"sciolina", "kick wax", "klister"} or "kick wax" in low or "klister" in low:
-            return "Sciolina"
-        return ruolo
-
-    records = (
-        df_prodotti.sort_values(["ordine", "id"], kind="stable").to_dict("records")
-        if "id" in df_prodotti.columns
-        else df_prodotti.sort_values(["ordine"], kind="stable").to_dict("records")
-    )
-
-    # Nelle gare classico raggruppiamo tutti i prodotti che appartengono allo
-    # stesso ruolo logico (Base / Sciolina / Copertura). In questo modo due
-    # prodotti usati come Base vengono letti come una singola preparazione,
-    # non come due strati indipendenti.
-    if famiglia == "tenuta":
-        gruppi = []
-        by_key = {}
-        for record in records:
-            ruolo_gruppo = _ruolo_tenuta_gruppo(record)
-            chiave = ruolo_gruppo.casefold()
-            if chiave not in by_key:
-                gruppo = {"ruolo": ruolo_gruppo, "records": [], "ordine": record.get("ordine")}
-                by_key[chiave] = gruppo
-                gruppi.append(gruppo)
-            by_key[chiave]["records"].append(record)
-
-        blocchi = []
-        for gi, gruppo in enumerate(gruppi):
-            gruppo_records = gruppo["records"]
-            immagini = []
-            nomi_html = []
-            for pi, record in enumerate(gruppo_records):
-                nome_completo = _nome_record(record)
-                immagini.append(
-                    '<div class="gara-tenuta-group-photo">'
-                    f'{_visual_record(record, "gara-tenuta-group-image")}'
-                    '</div>'
-                )
-                if pi < len(gruppo_records) - 1:
-                    immagini.append('<div class="gara-tenuta-group-plus">+</div>')
-
-                hover = _hover_tenuta(record, nome_completo)
-                nomi_html.append(
-                    '<div class="gara-tenuta-group-name-cell">'
-                    '<div class="gara-prep-hover-wrap">'
-                    f'<div class="gara-prep-name">{html_escape(nome_completo)}</div>'
-                    f'{hover}'
-                    '</div>'
-                    '</div>'
-                )
-
-            blocchi.append(
-                '<div class="gara-tenuta-group">'
-                f'<div class="gara-tenuta-group-role">{html_escape(gruppo["ruolo"])}</div>'
-                '<div class="gara-tenuta-group-images">' + ''.join(immagini) + '</div>'
-                '<div class="gara-tenuta-group-names">' + ''.join(nomi_html) + '</div>'
-                '</div>'
-            )
-    else:
-        blocchi = []
-        for indice, record in enumerate(records):
-            nome_completo = _nome_record(record)
-            ruolo = _testo_pulito(record.get("ruolo")) or "Prodotto"
-            hover = _hover_scroll(record, nome_completo)
-            note = _testo_pulito(record.get("note"))
-            note_html = f'<div class="gara-prep-note">{html_escape(note)}</div>' if note else ''
-            blocchi.append(
-                '<div class="gara-prep-item">'
-                f'{_visual_record(record)}'
-                f'<div class="gara-prep-role">{html_escape(ruolo)}</div>'
-                '<div class="gara-prep-hover-wrap">'
-                f'<div class="gara-prep-name">{html_escape(nome_completo)}</div>'
-                f'{hover}'
-                '</div>'
-                f'{note_html}'
-                '</div>'
-            )
-            if indice < len(records) - 1:
-                blocchi.append('<div class="gara-prep-plus">+</div>')
-
-    st.markdown(
-        """
-        <style>
-        .gara-prep-wrap {margin: .4rem 0 1rem;padding: .95rem 1rem;border: 1px solid #26323B;border-radius: 14px;background: linear-gradient(180deg,#121920 0%,#121920 100%);overflow-x: auto;overflow-y: visible}
-        .gara-prep-flow {display: flex;align-items: center;gap: .7rem;min-width: max-content;flex-wrap: nowrap}
-        .gara-prep-item {width: 170px;min-width: 170px;text-align: center;padding: .4rem .25rem;position: relative}
-        .gara-prep-image,.gara-prep-placeholder {width: 100%;height: 118px;object-fit: contain;display: flex;align-items: center;justify-content: center;margin: 0 auto .42rem;background: transparent;border: 0;box-shadow: none}
-        .gara-prep-placeholder span {color: #8C9CA9;font-size: .64rem;font-weight: 800;letter-spacing: .08em}
-        .gara-prep-role {color: #AAB7C2;font-size: .66rem;line-height: 1.08;font-weight: 800;text-transform: uppercase;letter-spacing: .045em;margin-bottom: .2rem}
-        .gara-prep-hover-wrap {position: relative;display: inline-flex;justify-content: center;max-width: 100%}
-        .gara-prep-name {color: #F2F5F8;font-size: .86rem;line-height: 1.16;font-weight: 700;overflow-wrap: anywhere;cursor: help;border-bottom: 1px dotted rgba(38,50,56,.34)}
-        .gara-prep-note {color: #AAB7C2;font-size: .71rem;line-height: 1.16;margin-top: .24rem;overflow-wrap: anywhere}
-        .gara-prep-plus {color: #AAB7C2;font-size: 2rem;font-weight: 800;line-height: 1;align-self: center;flex: 0 0 auto;margin: 0 .05rem}
-        .gara-product-tooltip {position: fixed;top: 150px;right: 32px;padding: 1rem 1.05rem;background: #121920;color: #F2F5F8;border: 1px solid #26323B;border-radius: 16px;box-shadow: 0 22px 58px rgba(25,39,52,.26);text-align: left;white-space: normal;opacity: 0;visibility: hidden;transform: translateY(8px) scale(.985);pointer-events: none;transition: opacity .14s ease,transform .14s ease,visibility .14s ease;z-index: 2147483647}
-        .gara-prep-hover-wrap:hover .gara-product-tooltip {opacity: 1;visibility: visible;transform: translateY(0) scale(1)}
-        .gara-product-tooltip-title {font-size: 1rem;line-height: 1.2;font-weight: 850;margin: 0 0 .65rem;color: #F2F5F8;padding-bottom: .55rem;border-bottom: 1px solid #26323B}
-        .gara-scroll-tooltip {width: min(720px,56vw)}
-        .gara-scroll-tooltip-body {display: flex;align-items: stretch;justify-content: flex-start;gap: 1rem;min-height: 96px;flex-wrap: wrap}
-        .gara-scroll-tech-block {min-width: 130px;max-width: 150px;text-align: center;display: flex;flex-direction: column;align-items: center;gap: .28rem}
-        .gara-scroll-tech-label {font-size: .72rem;font-weight: 800;letter-spacing: .04em;text-transform: uppercase;color: #AAB7C2}
-        .gara-scroll-tech-block img {width: 118px;height: 90px;object-fit: contain;display: block;background: #fff}
-        .gara-scroll-tech-value {font-size: .9rem;font-weight: 700;color: #F2F5F8;line-height: 1.1}
-        .gara-tenuta-tooltip {width: min(560px,44vw)}
-        .gara-tenuta-tooltip-body {display: flex;align-items: center;justify-content: flex-start;gap: 1.35rem;min-height: 96px;flex-wrap: wrap}
-        .gara-tenuta-info-row {display: flex;align-items: center;gap: .7rem;min-height: 82px}
-        .gara-tenuta-hands img {width: 53px;height: 60px;object-fit: contain;display: block;filter: grayscale(1)}
-        .gara-tenuta-hands span {font-size: .9rem;font-weight: 600;color: #F2F5F8;white-space: nowrap}
-        .gara-tenuta-machine img {width: 128px;height: 82px;object-fit: contain;display: block;border: 0;background: #fff}
-        .gara-tenuta-machine span {font-size: .95rem;font-weight: 700;color: #F2F5F8;white-space: nowrap}
-        .gara-tenuta-iron img {width: 88px;height: 82px;object-fit: contain;display: block;border: 0;background: #fff}
-        .gara-tenuta-iron span {font-size: .9rem;font-weight: 700;color: #F2F5F8;white-space: nowrap}
-        .gara-tenuta-temp-only {display: flex;align-items: center;min-height: 50px;padding: .2rem .15rem;color: #F2F5F8;font-size: .88rem}
-        .gara-hover-note {width: 100%;border-top: 1px solid #26323B;padding-top: .7rem;margin-top: .05rem}
-        .gara-hover-note-label {color: #AAB7C2;font-size: .7rem;font-weight: 800;text-transform: uppercase;letter-spacing: .045em;margin-bottom: .2rem}
-        .gara-hover-note-text {color: #F2F5F8;font-size: .86rem;line-height: 1.3;font-weight: 500;overflow-wrap: anywhere}
-        .gara-tenuta-note {flex-basis: 100%}
-        .gara-hover-empty {color: #AAB7C2;font-size: .84rem;padding: .6rem 0}
-
-        /* Gara classico: un blocco unico per Base / Sciolina / Copertura. */
-        .gara-tenuta-group {min-width: max-content;text-align: center;padding: .35rem .25rem;position: relative}
-        .gara-tenuta-group-images {display: flex;align-items: center;justify-content: center;gap: .55rem;min-height: 130px}
-        .gara-tenuta-group-photo {width: 155px;min-width: 155px;display: flex;align-items: center;justify-content: center}
-        .gara-tenuta-group-image {width: 155px;height: 118px;object-fit: contain;display: block;margin: 0 auto;background: transparent;border: 0;box-shadow: none}
-        .gara-tenuta-group-plus {color: #AAB7C2;font-size: 1.8rem;font-weight: 800;line-height: 1;flex: 0 0 auto;margin: 0 .05rem}
-        .gara-tenuta-group-role {color: #AAB7C2;font-size: .78rem;line-height: 1.1;font-weight: 850;text-transform: uppercase;letter-spacing: .055em;margin: 0 0 .55rem}
-        .gara-tenuta-group-names {display: grid;grid-auto-flow: column;grid-auto-columns: 155px;gap: calc(.55rem + 29px);justify-content: center;align-items: start}
-        .gara-tenuta-group-name-cell {width: 155px;min-width: 155px;text-align: center;display: flex;justify-content: center}
-
-        @media (max-width:900px){
-            .gara-prep-item{width: 148px;min-width: 148px}
-            .gara-prep-image,.gara-prep-placeholder{height: 102px}
-            .gara-product-tooltip{right: 12px;top: 120px}
-            .gara-scroll-tooltip{width: min(720px,88vw)}
-            .gara-tenuta-tooltip{width: min(520px,84vw)}
-            .gara-tenuta-group-photo,.gara-tenuta-group-name-cell{width: 138px;min-width: 138px}
-            .gara-tenuta-group-image{width: 138px;height: 104px}
-            .gara-tenuta-group-names{grid-auto-columns: 138px}
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-    classe_famiglia = "sdp-race-scroll-flow" if famiglia == "scorrimento" else "sdp-race-kick-flow"
-    st.markdown(f'<div class="gara-prep-wrap {classe_famiglia}"><div class="gara-prep-flow">' + ''.join(blocchi) + '</div></div>', unsafe_allow_html=True)
+    tools = {"Ferro": SCROLL_FERRO_DATA_URI, "Lana": SCROLL_LANA_DATA_URI,
+             "Tampone": SCROLL_TAMPONE_DATA_URI, "Spray": SCROLL_SPRAY_DATA_URI,
+             "Cork": SCROLL_CORK_DATA_URI, "Fleece": SCROLL_FLEECE_DATA_URI,
+             "Acciaio": SCROLL_ACCIAIO_DATA_URI, "Crine": SCROLL_CRINE_DATA_URI,
+             "Nylon": SCROLL_NYLON_DATA_URI}
+    rows = []
+    ordered = df_prodotti.sort_values([c for c in ("ordine", "id") if c in df_prodotti.columns], kind="stable")
+    for index, (_, group) in enumerate(ordered.groupby("ordine", sort=False, dropna=False), 1):
+        items = []
+        for record in group.to_dict("records"):
+            name = " - ".join(filter(None, (_testo_pulito(record.get("marca")), _testo_pulito(record.get("nome"))))) or "Prodotto"
+            role = _testo_pulito(record.get("ruolo")) or "Prodotto"
+            src = _gara_foto_src(_testo_pulito(record.get("foto_data")), _testo_pulito(record.get("foto_mime")))
+            photo = f'<img src="{html_escape(src, quote=True)}" alt="{html_escape(name, quote=True)}">' if src else '<span>IMG</span>'
+            fields = []
+            if famiglia == "scorrimento":
+                for label, key in (("Applicazione", "metodo_app"), ("Lavorazione", "lavorazione"), ("Lucidatura", "lucidatura")):
+                    value = _testo_pulito(record.get(key))
+                    fields.append(_gara_detail_field(label, value, tools.get(value)))
+            else:
+                hands = _gara_detail_number(record.get("mani"))
+                temp = _gara_detail_number(record.get("temp_app"))
+                fields.append(_gara_detail_field("Mani", hands, TENUTA_MANO_DATA_URI))
+                fields.append(_gara_detail_field("T. applicazione", temp + " °C" if temp else ""))
+                if _gara_bool_db(record.get("macchinetta")):
+                    fields.append(_gara_detail_field("Applicazione", "Macchinetta", TENUTA_MACCHINETTA_DATA_URI))
+                if _gara_bool_db(record.get("ferro")):
+                    fields.append(_gara_detail_field("Applicazione", "Ferro", TENUTA_FERRO_DATA_URI))
+            note = _gara_archivio_note_html("Note", record.get("note"))
+            items.append(f'<div class="sdp46-product"><div class="sdp46-photo">{photo}</div>'
+                         f'<div class="sdp46-product-info"><div class="sdp46-role">{html_escape(role)}</div>'
+                         f'<div class="sdp46-name">{html_escape(name)}</div>'
+                         f'<div class="sdp46-fields">{"".join(fields)}</div>{note}</div></div>')
+        rows.append(f'<div class="sdp46-row"><span class="sdp46-index">{index:02d}</span>'
+                    '<div class="sdp46-group">' + '<div class="sdp46-mix">+</div>'.join(items) + '</div></div>')
+    st.markdown('<div class="sdp46-preparation">' + ''.join(rows) + '</div>', unsafe_allow_html=True)
 
 
 def _gara_prodotti_tabella_visuale(df_prodotti, famiglia):
@@ -10333,7 +10100,7 @@ def _gara_prodotti_tabella_visuale(df_prodotti, famiglia):
 
 
 def _render_gara_rigature_visuale(df_rigature, tecnica="Skating"):
-    """Rigature gara con la stessa logica hover del podio dei test rigature manuali."""
+    """Rigature gara con immagini, direzione e schema delle zone direttamente visibili."""
     if df_rigature is None or df_rigature.empty:
         return
 
@@ -10379,51 +10146,21 @@ def _render_gara_rigature_visuale(df_rigature, tecnica="Skating"):
             if schema_src else ""
         )
 
-        direction_html = ""
         direction_src = _direzione_rigatura_src(direzione)
-        if direction_src:
-            direction_html = (
-                '<div class="gara-rig-tooltip-direction-row">'
-                f'<img class="gara-rig-tooltip-direction-img" src="{direction_src}" alt="Direzione {html_escape(direzione)}">'
-                '</div>'
-            )
 
-        handdrive_html = ""
+        fields = _gara_detail_field("Direzione", _testo_pulito(rr.get("direzione")), direction_src)
+        zone = " → ".join(v for v in (_testo_pulito(rr.get("zona_da")), _testo_pulito(rr.get("zona_a"))) if v and v != "—")
+        fields += _gara_detail_field("Zona", zone)
         if hand_drive:
-            wheel_src = _HAND_DRIVE_WHEEL_DATA_URL
-            wheel_html = f'<img class="gara-rig-tooltip-wheel" src="{wheel_src}" alt="Rotella Hand drive">' if wheel_src else ""
-            handdrive_html = (
-                f'<div class="gara-rig-tooltip-handdrive-row">{wheel_html}'
-                '<div class="gara-rig-tooltip-handdrive-text">Hand drive</div></div>'
-            )
-        tech_html = ""
-        if direction_html or handdrive_html:
-            tech_html = f'<div class="gara-rig-tooltip-tech-row">{handdrive_html}{direction_html}</div>'
-
-        tooltip = (
-            '<div class="gara-rig-work-tooltip">'
-            f'<div class="gara-rig-tooltip-title">{html_escape(label)}</div>'
-            f'{ski_html}{tech_html}'
-            '</div>'
-        )
-        note_html = f'<div class="gara-rig-note">{html_escape(note)}</div>' if note else ''
-        return (
-            '<div class="gara-rig-work-block">'
-            f'<div class="gara-rig-pair-images {pair_class}">{immagini_html}</div>'
-            '<div class="gara-rig-work-name-wrap">'
-            f'<div class="gara-rig-work-name">{html_escape(label)}</div>'
-            f'{tooltip}'
-            '</div>'
-            f'{note_html}'
-            '</div>'
-        )
+            fields += _gara_detail_field("Hand drive", "Sì", _HAND_DRIVE_WHEEL_DATA_URL)
+        note_html = _gara_archivio_note_html("Note", note)
+        return (f'<div class="sdp46-product sdp46-rig-product"><div class="sdp46-rig-photos">{immagini_html}</div>'
+                f'<div class="sdp46-product-info"><div class="sdp46-role">Rigatura</div><div class="sdp46-name">{html_escape(label)}</div>'
+                f'<div class="sdp46-fields">{fields}</div><div class="sdp46-schema">{ski_html}</div>{note_html}</div></div>')
 
     records = df_rigature.sort_values("ordine", kind="stable").to_dict("records")
-    works = []
-    for idx, rr in enumerate(records):
-        if idx > 0:
-            works.append('<div class="gara-rig-work-plus">+</div>')
-        works.append(_work_html(rr))
+    works = [f'<div class="sdp46-row"><span class="sdp46-index">{idx:02d}</span><div class="sdp46-group">{_work_html(rr)}</div></div>'
+             for idx, rr in enumerate(records, 1)]
 
     st.markdown(
         """
@@ -10456,7 +10193,7 @@ def _render_gara_rigature_visuale(df_rigature, tecnica="Skating"):
         """,
         unsafe_allow_html=True,
     )
-    st.markdown('<div class="gara-rig-wrap"><div class="gara-rig-work-row">' + ''.join(works) + '</div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="sdp46-preparation">' + ''.join(works) + '</div>', unsafe_allow_html=True)
 
 
 @st.fragment
@@ -11195,6 +10932,7 @@ def _render_gara_archivio_dettaglio(gara, gid):
            WHERE gr.gara_id = ? ORDER BY gr.ordine""", (gid,)
     )
 
+    st.markdown('<div class="sdp46-prep-heading">PREPARAZIONE SCI</div>', unsafe_allow_html=True)
     tecnica_gara = (_testo_pulito(gara.get("tecnica")) or "Skating").lower()
     if tecnica_gara == "classico":
         tab_scroll, tab_tenuta, tab_rig = st.tabs(["Scorrimento", "Tenuta", "Rigature"])
@@ -11208,9 +10946,6 @@ def _render_gara_archivio_dettaglio(gara, gid):
             st.caption("Nessun prodotto di scorrimento registrato.")
         else:
             _render_gara_preparazione_visuale(sub, "scorrimento")
-            tabella_gara = _gara_prodotti_tabella_visuale(sub, "scorrimento")
-            if not tabella_gara.empty:
-                st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
 
     if tab_tenuta is not None:
         with tab_tenuta:
@@ -11219,26 +10954,13 @@ def _render_gara_archivio_dettaglio(gara, gid):
                 st.caption("Nessuna sciolina di tenuta registrata.")
             else:
                 _render_gara_preparazione_visuale(sub, "tenuta")
-                tabella_gara = _gara_prodotti_tabella_visuale(sub, "tenuta")
-                if not tabella_gara.empty:
-                    st.dataframe(tabella_gara, hide_index=True, use_container_width=True)
 
     with tab_rig:
         if rig.empty:
             st.caption("Nessuna rigatura registrata.")
         else:
             _render_gara_rigature_visuale(rig, _testo_pulito(gara.get("tecnica")) or "Skating")
-            rigshow = []
-            for rr in rig.to_dict("records"):
-                n1, n2 = _testo_pulito(rr.get("nome1")), _testo_pulito(rr.get("nome2"))
-                rigshow.append({
-                    "Rigatura": f"{n1}/{n2}" if n2 else n1,
-                    "Direzione": _testo_pulito(rr.get("direzione")) or "—",
-                    "Hand drive": "Sì" if rr.get("hand_drive") else "—",
-                    "Zona": f"{_testo_pulito(rr.get('zona_da'))} → {_testo_pulito(rr.get('zona_a'))}",
-                    "Note": _testo_pulito(rr.get("note")),
-                })
-            st.dataframe(pd.DataFrame(rigshow), hide_index=True, use_container_width=True)
+
 
     note = _gara_archivio_note_html("Note preparazione", gara.get("note"))
     if note:
@@ -11255,7 +10977,7 @@ def _render_gara_archivio_dettaglio(gara, gid):
         pdf_gara = b""
         pdf_gara_err = str(exc)
 
-    a_download, a_edit, a_delete = st.columns(3)
+    a_download, a_edit, _, a_delete = st.columns([1.2, 1.2, 3.2, 1.2])
     with a_download:
         st.download_button(
             "Scarica gara",
@@ -11263,7 +10985,7 @@ def _render_gara_archivio_dettaglio(gara, gid):
             file_name=_nome_file_pdf_gara(gara),
             mime="application/pdf",
             icon=":material/download:",
-            use_container_width=True,
+            use_container_width=False,
             disabled=bool(pdf_gara_err),
             key=f"download_gara_{gid}",
         )
@@ -11271,7 +10993,7 @@ def _render_gara_archivio_dettaglio(gara, gid):
         if st.button(
             "Modifica gara",
             icon=":material/edit:",
-            use_container_width=True,
+            use_container_width=False,
             key=f"edit_gara_{gid}",
         ):
             _avvia_modifica_gara(gid)
@@ -11280,7 +11002,7 @@ def _render_gara_archivio_dettaglio(gara, gid):
         st.button(
             "Elimina gara",
             icon=":material/delete:",
-            use_container_width=True,
+            use_container_width=False,
             key=f"delete_gara_{gid}",
             type="secondary",
             on_click=st.session_state.__setitem__,
@@ -19188,3 +18910,6 @@ html body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab-list"] {margin-t
     html body [class*="st-key-sdp_race_detail_"] .sdp-race-snow-heading {margin-top:1.45rem;padding-top:1.25rem;}
 }
 </style>""", unsafe_allow_html=True)
+
+# SnowDataPro v46 — preparazione sci unificata
+st.markdown('<style>\n/* v46: scheda preparazione unificata, solo gare */\n.sdp46-prep-heading{font-size:.86rem;font-weight:750;letter-spacing:.045em;color:#AAB7C2!important;border-top:1px solid #293640;padding-top:1.55rem;margin-top:1.4rem;}\n.sdp46-preparation{margin:.5rem 0 1.5rem;}\n.sdp46-row{display:grid;grid-template-columns:1.6rem minmax(0,1fr);gap:.75rem;border-bottom:1px solid #293640;padding:1rem 0;align-items:start;}\n.sdp46-index{color:#AAB7C2;font-size:.75rem;padding-top:.4rem;font-variant-numeric:tabular-nums;}\n.sdp46-group{min-width:0;display:grid;gap:.45rem;}\n.sdp46-product{display:grid;grid-template-columns:84px minmax(0,1fr);gap:1.05rem;align-items:start;min-width:0;}\n.sdp46-photo{width:84px;height:84px;background:#fff;border-radius:5px;display:grid;place-items:center;overflow:hidden;color:#52616D;font-size:.7rem;}\n.sdp46-photo img{width:100%;height:100%;object-fit:contain;display:block;}\n.sdp46-product-info{min-width:0;}\n.sdp46-role{font-size:.7rem;font-weight:750;letter-spacing:.045em;text-transform:uppercase;color:#AAB7C2!important;margin-bottom:.3rem;}\n.sdp46-name{font-size:1rem;line-height:1.35;font-weight:700;color:#F2F5F8!important;overflow-wrap:anywhere;}\n.sdp46-fields{display:flex;flex-wrap:wrap;gap:.8rem 1.65rem;margin-top:.85rem;}\n.sdp46-fields:empty{display:none;}\n.sdp46-field{display:flex;gap:.55rem;align-items:center;min-width:0;}\n.sdp46-field img{width:43px;height:38px;object-fit:contain;background:#fff;border-radius:3px;flex-shrink:0;}\n.sdp46-field span,.sdp46-field b{display:block;overflow-wrap:anywhere;line-height:1.35;}\n.sdp46-field span{font-size:.73rem;color:#AAB7C2!important;}\n.sdp46-field b{font-size:.86rem;color:#F2F5F8!important;font-weight:550;}\n.sdp46-mix{color:#AAB7C2;font-size:1.25rem;font-weight:650;width:84px;text-align:center;line-height:1;}\n.sdp46-rig-product{grid-template-columns:minmax(84px,180px) minmax(0,1fr);}\n.sdp46-rig-photos{display:flex;gap:.3rem;flex-wrap:wrap;align-items:center;}\n.sdp46-rig-photos img,.sdp46-rig-photos .gara-rig-image-placeholder{width:84px;height:84px;object-fit:contain;background:#fff;border-radius:5px;}\n.sdp46-schema{max-width:380px;margin-top:.75rem;}\n.sdp46-schema:empty{display:none;}\n.sdp46-schema .gara-rig-tooltip-ski{min-height:0;border-radius:4px;}\n.sdp46-schema .gara-rig-tooltip-ski img{min-height:0;}\nhtml body [class*="st-key-sdp_race_detail_"] .sdp46-product-info .sdp-race-note{margin:.8rem 0 0;padding-left:.85rem;}\nhtml body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab-list"]{gap:1.65rem!important;margin-top:.1rem!important;}\nhtml body [class*="st-key-sdp_race_detail_"] [data-baseweb="tab"]{font-size:.96rem!important;font-weight:600!important;display:flex!important;align-items:center!important;}\nhtml body [class*="st-key-sdp_race_detail_"] [class*="st-key-delete_gara_"] button{border-color:transparent!important;}\n/* Copre il margine del contenuto che scorre sotto il titolo fisso. */\nhtml body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading{background:#10161D!important;position:relative;}\nhtml body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading::before{content:"";position:absolute;inset:-1rem -1px 0;background:#10161D;z-index:-1;pointer-events:none;}\nhtml body [class*="st-key-sdp_race_detail_"] .sdp-race-dialog-heading::after{content:"";position:absolute;left:0;right:0;bottom:-.7rem;height:.7rem;background:#10161D;pointer-events:none;}\nhtml [role="dialog"]:has([class*="st-key-sdp_race_detail_"]) button[aria-label="Close"]{position:absolute!important;top:1rem!important;z-index:120!important;}\n@media(max-width:640px){.sdp46-row{grid-template-columns:1.2rem minmax(0,1fr);gap:.4rem;}.sdp46-product,.sdp46-rig-product{grid-template-columns:62px minmax(0,1fr);gap:.65rem;}.sdp46-photo,.sdp46-rig-photos img,.sdp46-rig-photos .gara-rig-image-placeholder{width:62px;height:62px;}.sdp46-fields{gap:.65rem;}.sdp46-field img{width:33px;height:32px;}.sdp46-mix{width:62px;}}\nhtml body [class*="st-key-sdp_race_detail_"] [role="tab"]:nth-child(1 of [role="tab"])::before{content:"";display:inline-block;width:19px;height:19px;flex:0 0 19px;margin-right:.45rem;background:center/contain no-repeat url("data:image/png;base64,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");}\nhtml body [class*="st-key-sdp_race_detail_"] [role="tab"]:nth-child(2 of [role="tab"]):not(:nth-last-child(1 of [role="tab"]))::before{content:"";display:inline-block;width:19px;height:19px;flex:0 0 19px;margin-right:.45rem;background:center/contain no-repeat url("data:image/png;base64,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");}\nhtml body [class*="st-key-sdp_race_detail_"] [role="tab"]:nth-last-child(1 of [role="tab"])::before{content:"";display:inline-block;width:19px;height:19px;flex:0 0 19px;margin-right:.45rem;background:center/contain no-repeat url("data:image/png;base64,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");}\n</style>', unsafe_allow_html=True)
