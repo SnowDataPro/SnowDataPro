@@ -9655,7 +9655,7 @@ def _gara_valutazione_sci_html(value, commento=None):
 
 def _reset_gara_form():
     for key in list(st.session_state.keys()):
-        if str(key).startswith("gara_"):
+        if str(key).startswith(("gara_", "gara51_")):
             st.session_state.pop(key, None)
 
 def _gara_foto_src(foto_data, foto_mime):
@@ -10241,6 +10241,7 @@ def pagina_gare():
         "Archivio delle preparazioni complete utilizzate in gara, con condizioni, prodotti, tenuta e rigature.",
     )
     _stile_moduli_test()
+    st.markdown('\n<style>\nhtml [data-baseweb="modal"]:has(.st-key-sdp51_race_form){background:rgba(2,5,9,.80)!important;backdrop-filter:blur(8px) brightness(.6)!important;}\nhtml [role="dialog"]:has(.st-key-sdp51_race_form){position:fixed!important;top:50%!important;left:50%!important;transform:translate(-50%,-50%)!important;margin:0!important;width:min(1240px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px)!important;max-height:calc(100dvh - 28px)!important;overflow-y:auto!important;background:#10161D!important;border:1px solid #344650!important;border-radius:10px!important;scrollbar-color:#41515e #121920;}\nhtml [role="dialog"]:has(.st-key-sdp51_race_form) :is(h1,h2,h3,h4,[data-testid="stDialogTitle"]):not(.st-key-sdp51_race_form *){position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)!important;margin:0!important;padding:0!important;}\nhtml [role="dialog"]:has(.st-key-sdp51_race_form) button[aria-label="Close"]{display:none!important;}\n.st-key-sdp51_race_form{background:#10161D!important;}\n:is(html,#sdp-contrast-priority) body .st-key-sdp51_race_form :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"],[role="combobox"],input,textarea),\n:is(html,#sdp-contrast-priority) body .st-key-sdp51_race_form :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="select"],[data-baseweb="textarea"]) div{background:#19222B!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;border-color:#344650!important;color-scheme:dark!important;}\n:is(html,#sdp-contrast-priority) body .st-key-sdp51_race_form :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) :is([data-baseweb="input"],[data-baseweb="select"] > div,[data-baseweb="textarea"]){border:1px solid #344650!important;border-radius:5px!important;box-shadow:none!important;}\n:is(html,#sdp-contrast-priority) body .st-key-sdp51_race_form :is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"]) svg{color:#AAB7C2!important;fill:currentColor!important;}\n:is(html,#sdp-contrast-priority) body .st-key-sdp51_race_form :is([data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stNumberInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"]) :is(button,[role="button"],[data-baseweb="select"]>div>div){background:#19222B!important;color:#D0DBE3!important;}\n:is(html,#sdp-contrast-priority) body .st-key-sdp51_race_form :is(input,textarea)::placeholder{color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;}\n:is(html,#sdp-contrast-priority) body .st-key-sdp51_race_form [data-testid="stWidgetLabel"] p{color:#C4D0DA!important;-webkit-text-fill-color:#C4D0DA!important;font-size:.82rem!important;}\n.st-key-gara51_header,.st-key-gara51_footer{position:sticky!important;z-index:20!important;background:#10161D!important;isolation:isolate;}\n.st-key-gara51_header{top:0;padding:.6rem 0 1rem;border-bottom:1px solid #344650;}\n.st-key-gara51_footer{bottom:0;padding:.85rem 0 .4rem;border-top:1px solid #344650;box-shadow:0 -8px 0 #10161D;}\n.sdp51-title{font-size:1.55rem;font-weight:750;color:#F2F5F8;line-height:1.3;}\n.sdp51-subtitle{color:#AAB7C2;font-size:.85rem;margin-top:.25rem;}\n.sdp51-section{display:flex;align-items:center;gap:.55rem;border-top:1px solid #344650;padding-top:1.5rem;margin:1.55rem 0 .6rem;color:#AAB7C2;font-size:.94rem;letter-spacing:.04em;text-transform:uppercase;}\n.sdp51-section .material-symbols-rounded{font-size:20px;color:#00D4E8;font-family:"Material Symbols Rounded";font-weight:normal;font-style:normal;line-height:1;letter-spacing:normal;text-transform:none;white-space:nowrap;}\n.st-key-gara51_climate [data-testid="stHorizontalBlock"]{gap:1.2rem;}\n.st-key-gara51_climate [data-testid="stColumn"]{min-width:0;}\n.st-key-gara51_climate .sdp-race-trend{flex-wrap:wrap;min-height:32px;}\n.sdp51-photo-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;min-height:230px;border:1px dashed #344650;border-radius:6px;background:#151D25;color:#AAB7C2;}\n.sdp51-photo-empty .material-symbols-rounded{font-size:36px;color:#82929F;}\n.st-key-sdp51_race_form [data-testid="stFileUploaderDropzone"]{background:#19222B!important;border:1px dashed #344650!important;}\n.st-key-sdp51_race_form [class*="st-key-gara51_row_"]{background:#151D25!important;border:1px solid #293640!important;border-radius:5px!important;padding:.65rem .7rem!important;}\n.st-key-sdp51_race_form [class*="st-key-gara51_row_"] [data-testid="stHorizontalBlock"]{gap:.5rem!important;}\n.st-key-sdp51_race_form [class*="st-key-gara51_row_"] [data-testid="stColumn"]{min-width:0;}\n.st-key-sdp51_race_form [class*="st-key-gara51_row_"] [data-testid="stWidgetLabel"] p{font-size:.72rem!important;overflow-wrap:anywhere;}\n.st-key-sdp51_race_form [class*="st-key-gara51_remove_"] button{color:#E58A8A!important;border-color:#63383C!important;}\n.st-key-gara51_rating button{min-height:48px!important;border-radius:5px!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_0 button[kind="primary"]{background:#202C35!important;border:1px solid #8998A6!important;color:#8998A6!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_0 button[kind="primary"] p{color:#8998A6!important;-webkit-text-fill-color:#8998A6!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_1 button[kind="primary"]{background:#202C35!important;border:1px solid #F18C8C!important;color:#F18C8C!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_1 button[kind="primary"] p{color:#F18C8C!important;-webkit-text-fill-color:#F18C8C!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_2 button[kind="primary"]{background:#202C35!important;border:1px solid #E7B17A!important;color:#E7B17A!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_2 button[kind="primary"] p{color:#E7B17A!important;-webkit-text-fill-color:#E7B17A!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_3 button[kind="primary"]{background:#202C35!important;border:1px solid #C2CED8!important;color:#C2CED8!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_3 button[kind="primary"] p{color:#C2CED8!important;-webkit-text-fill-color:#C2CED8!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_4 button[kind="primary"]{background:#202C35!important;border:1px solid #76D4B2!important;color:#76D4B2!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_4 button[kind="primary"] p{color:#76D4B2!important;-webkit-text-fill-color:#76D4B2!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_5 button[kind="primary"]{background:#202C35!important;border:1px solid #00D4E8!important;color:#00D4E8!important;}\n:is(html,#sdp-contrast-priority) body .st-key-gara51_rate_5 button[kind="primary"] p{color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;}\n@media(max-width:850px){.st-key-sdp51_race_form [class*="st-key-gara51_row_"] [data-testid="stHorizontalBlock"],.st-key-gara51_climate > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;}.st-key-sdp51_race_form [class*="st-key-gara51_row_"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]{flex:1 1 28%!important;min-width:105px!important;}.st-key-gara51_climate [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]{flex:1 1 44%!important;min-width:130px!important;}}\n@media(max-width:640px){html [role="dialog"]:has(.st-key-sdp51_race_form){width:calc(100vw - 14px)!important;max-width:calc(100vw - 14px)!important;max-height:calc(100dvh - 16px)!important;}.st-key-gara51_snow > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;}.st-key-gara51_snow > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]{flex:1 1 100%!important;}.st-key-gara51_rating [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;}.st-key-gara51_rating [data-testid="stColumn"]{flex:1 1 28%!important;}.sdp51-section{margin-top:1rem;padding-top:1rem;}}\n</style>', unsafe_allow_html=True)
 
     if "gara_notice" in st.session_state:
         st.success(st.session_state.pop("gara_notice"))
@@ -10254,235 +10255,262 @@ def pagina_gare():
         else:
             gara_edit_id = int(gara_edit_id)
 
-    gara_form_label = "✎ Modifica gara" if gara_edit_id is not None else "➕ Nuova gara"
-    with st.expander(gara_form_label, expanded=bool(gara_edit_id is not None or st.session_state.get("gara_keep_open", False))):
-        st.session_state["gara_keep_open"] = True
-        st.markdown('<div class="insert-test-title">Dati gara</div>', unsafe_allow_html=True)
-        st.caption("Registra le condizioni effettive e la preparazione completa usata quel giorno.")
+    form_open = bool(gara_edit_id is not None or st.session_state.get("gara_keep_open", False))
+    if st.button("Riprendi compilazione" if form_open else "Nuova gara", icon=":material/add:", type="primary", key="sdp51_new_race"):
+        if not form_open:
+            _reset_gara_form()
+            st.session_state["gara_keep_open"] = True
+        form_open = True
+    _render_archivio_gare(form_open=form_open)
+    if form_open:
+        _apri_gara_editor(gara_edit_id)
 
+
+def _gara51_sezione(titolo, icona):
+    st.markdown(f'<div class="sdp51-section"><span class="material-symbols-rounded" aria-hidden="true">{html_escape(icona)}</span><b>{html_escape(titolo)}</b></div>', unsafe_allow_html=True)
+
+
+def _gara51_righe_action(table_key, ids_key, template, remove_id=None):
+    state = st.session_state
+    df = state[table_key]
+    ids = list(state[ids_key])
+    if remove_id is None:
+        seq = int(state.get("gara51_row_seq", 0)) + 1
+        state["gara51_row_seq"] = seq
+        ids.append(seq)
+        df = pd.concat([df, template], ignore_index=True)
+    elif remove_id in ids:
+        pos = ids.index(remove_id)
+        ids.pop(pos)
+        df = df.drop(df.index[pos]).reset_index(drop=True)
+        prefix = f"gara51_cell_{table_key}_{remove_id}_"
+        for k in list(state):
+            if str(k).startswith(prefix):
+                state.pop(k, None)
+    state[ids_key] = ids
+    state[table_key] = df
+
+
+def _gara51_editor(table_key, template, fields, add_label):
+    # Native widgets rather than a canvas grid: the dark theme can be scoped to this form.
+    # Stable row IDs keep selections aligned when rows are removed or appended.
+    state = st.session_state
+    ids_key = "gara51_ids_" + table_key
+    if table_key not in state:
+        state[table_key] = template.iloc[:0].copy()
+    df = state[table_key].reset_index(drop=True)
+    if ids_key not in state or len(state[ids_key]) != len(df):
+        seq = int(state.get("gara51_row_seq", 0))
+        state[ids_key] = list(range(seq + 1, seq + 1 + len(df)))
+        state["gara51_row_seq"] = seq + len(df)
+    ids = list(state[ids_key])
+    rows = []
+    # Each row has its own labels (also legible when columns wrap on small screens).
+    for i, rid in enumerate(ids):
+        rec = df.iloc[i].to_dict()
+        values = {}
+        with st.container(key=f"gara51_row_{table_key}_{rid}"):
+            cols = st.columns([f[2] for f in fields] + [.55], vertical_alignment="bottom")
+            for j, (name, kind, _, options) in enumerate(fields):
+                k = f"gara51_cell_{table_key}_{rid}_{j}"
+                val = rec.get(name)
+                with cols[j]:
+                    if kind == "select":
+                        opts = list(options)
+                        val = _testo_pulito(val) or "—"
+                        if val not in opts:
+                            val = opts[0]
+                        # A technique change may invalidate an old ski segment.
+                        if k not in state or state[k] not in opts:
+                            state[k] = val
+                        values[name] = st.selectbox(name, opts, key=k)
+                    elif kind == "multi":
+                        opts = list(options)
+                        val = [x for x in _gara_lista_prodotti(val) if x in opts]
+                        if k not in state:
+                            state[k] = val
+                        values[name] = st.multiselect(name, opts, key=k, placeholder="Seleziona")
+                    elif kind == "bool":
+                        if k not in state:
+                            state[k] = _gara_bool_db(val)
+                        values[name] = st.checkbox(name, key=k)
+                    elif kind == "number":
+                        lo, hi, step = options
+                        try:
+                            val = None if val is None or pd.isna(val) else (int(val) if isinstance(step, int) else float(val))
+                        except (TypeError, ValueError):
+                            val = None
+                        if val is not None and not lo <= val <= hi:
+                            val = None
+                        if k not in state:
+                            state[k] = val
+                        values[name] = st.number_input(name, min_value=lo, max_value=hi, step=step, value=None, key=k, placeholder="—")
+                    else:
+                        if k not in state:
+                            state[k] = _testo_pulito(val)
+                        values[name] = st.text_input(name, key=k, placeholder="—")
+            with cols[-1]:
+                st.button("✕", key=f"gara51_remove_{table_key}_{rid}", help=f"Rimuovi riga {i+1}", on_click=_gara51_righe_action, args=(table_key, ids_key, template, rid), use_container_width=True)
+        rows.append(values)
+    if not rows:
+        st.caption("Nessuna riga inserita.")
+    state[table_key] = pd.DataFrame(rows, columns=template.columns) if rows else template.iloc[:0].copy()
+    st.button(add_label, icon=":material/add:", key="gara51_add_"+table_key, on_click=_gara51_righe_action, args=(table_key, ids_key, template))
+    return state[table_key]
+
+
+def _gara51_rating():
+    state = st.session_state
+    if "gara_valutazione_sci" not in state:
+        state["gara_valutazione_sci"] = 0
+    voto = _gara_valutazione_sci(state["gara_valutazione_sci"])
+    with st.container(key="gara51_rating"):
+        cols = st.columns(5)
+        for i in range(1, 6):
+            with cols[i-1]:
+                st.button(f"{i} · {_GARA_VALUTAZIONI_SCI[i]}", key=f"gara51_rate_{i}", type="primary" if voto == i else "secondary", use_container_width=True, on_click=state.__setitem__, args=("gara_valutazione_sci", i))
+        st.button("Non valutati" + (" ✓" if voto == 0 else ""), key="gara51_rate_0", type="primary" if voto == 0 else "secondary", on_click=state.__setitem__, args=("gara_valutazione_sci", 0))
+    return voto
+
+
+def _apri_gara_editor(gara_edit_id):
+    import inspect
+    # Recent Streamlit versions allow disabling implicit dismissal: explicit cancel protects unsaved work.
+    opts = {"width": "large"}
+    if "dismissible" in inspect.signature(st.dialog).parameters:
+        opts["dismissible"] = False
+    @st.dialog("Modifica gara" if gara_edit_id is not None else "Nuova gara", **opts)
+    def _editor():
+        _render_gara_editor(gara_edit_id)
+    _editor()
+
+
+def _render_gara_editor(gara_edit_id):
+    with st.container(key="sdp51_race_form"):
+        with st.container(key="gara51_header"):
+            st.markdown('<div class="sdp51-title">'+("Modifica gara" if gara_edit_id is not None else "Nuova gara")+'</div><div class="sdp51-subtitle">Dati gara e preparazione sci</div>', unsafe_allow_html=True)
+        _gara51_sezione("Dati gara", "calendar_month")
         c1, c2, c3, c4 = st.columns([1, 0.8, 1.1, 1.1])
         with c1:
-            data_gara = st.date_input("Data", value=date.today(), key="gara_data")
+            data_gara = st.date_input("Data", value=date.today(), key="gara_data", format="DD/MM/YYYY")
         with c2:
             ora_gara = st.time_input("Orario inizio gara", value=datetime.now().time().replace(second=0, microsecond=0), key="gara_ora")
         with c3:
             tecnica = st.selectbox("Tecnica", ["Skating", "Classico"], key="gara_tecnica")
         with c4:
-            tipologia = st.selectbox(
-                "Tipologia gara",
-                ["Individuale", "Sprint", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"],
-                key="gara_tipologia",
-            )
-
+            tipologia = st.selectbox("Tipologia gara", ["Individuale", "Sprint", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"], key="gara_tipologia")
         c1, c2 = st.columns([1.25, 1])
         with c1:
             luogo = st.text_input("Luogo *", placeholder="es. Davos (SUI)", key="gara_luogo")
         with c2:
-            meteo = st.multiselect(
-                "Meteo",
-                METEO_OPZIONI,
-                key="gara_meteo",
-                placeholder="Seleziona una o più condizioni",
-            )
-        # Il modello sci non viene più gestito a livello gara: ogni atleta può utilizzare sci diversi.
+            meteo = st.multiselect("Meteo", METEO_OPZIONI, key="gara_meteo", placeholder="Seleziona condizioni")
         modello_sci = ""
 
-        st.markdown("### Condizioni climatiche")
-        st.caption("Inserisci le misure effettive di inizio e fine sessione. Lascia vuoti i valori non rilevati. Il trend è calcolato automaticamente.")
-        if gara_edit_id is not None:
-            st.caption("Per le gare archiviate con una sola rilevazione, i dati originali sono riportati nei campi iniziali: puoi correggerli o spostarli se necessario.")
+        _gara51_sezione("Condizioni climatiche", "thermostat")
+        st.caption("Lascia vuoti i valori non rilevati. Il trend è automatico.")
         snow = _snow_option_groups_standard()
-        c1, c2 = st.columns(2)
-        with c1:
-            temp_aria = st.number_input("T aria iniziale (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria")
-            temp_aria_finale = st.number_input("T aria finale (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria_finale")
-            st.markdown(_gara_trend_html(temp_aria, temp_aria_finale), unsafe_allow_html=True)
-        with c2:
-            temp_neve = st.number_input("T neve iniziale (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve")
-            temp_neve_finale = st.number_input("T neve finale (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve_finale")
-            st.markdown(_gara_trend_html(temp_neve, temp_neve_finale), unsafe_allow_html=True)
-        c1, c2 = st.columns(2)
-        with c1:
-            umidita = st.number_input("Umidità aria iniziale (%)", min_value=0, max_value=100,
-                value=None, step=1, placeholder="N/D", key="gara_umidita")
-            umidita_aria_finale = st.number_input("Umidità aria finale (%)", min_value=0, max_value=100,
-                value=None, step=1, placeholder="N/D", key="gara_umidita_aria_finale")
-        with c2:
-            umidita_neve_iniziale = st.number_input("Umidità neve iniziale (%)", min_value=0.0, max_value=100.0,
-                value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_iniziale")
-            umidita_neve_finale = st.number_input("Umidità neve finale (%)", min_value=0.0, max_value=100.0,
-                value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_finale")
-        st.caption("Umidità: lascia vuoto ogni campo non rilevato. Le misure in percentuale sono indipendenti dalla classificazione della neve.")
+        with st.container(key="gara51_climate"):
+            c1, c2, c3, c4 = st.columns(4)
+            with c1:
+                st.markdown("**Temperatura dell’aria**")
+                temp_aria = st.number_input("Inizio (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria", placeholder="N/D")
+                temp_aria_finale = st.number_input("Fine (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria_finale", placeholder="N/D")
+                st.markdown(_gara_trend_html(temp_aria, temp_aria_finale, schematico=True), unsafe_allow_html=True)
+            with c2:
+                st.markdown("**Temperatura della neve**")
+                temp_neve = st.number_input("Inizio (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve", placeholder="N/D")
+                temp_neve_finale = st.number_input("Fine (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve_finale", placeholder="N/D")
+                st.markdown(_gara_trend_html(temp_neve, temp_neve_finale, schematico=True), unsafe_allow_html=True)
+            with c3:
+                st.markdown("**Umidità aria**")
+                umidita = st.number_input("Inizio (%)", min_value=0, max_value=100, value=None, step=1, placeholder="N/D", key="gara_umidita")
+                umidita_aria_finale = st.number_input("Fine (%)", min_value=0, max_value=100, value=None, step=1, placeholder="N/D", key="gara_umidita_aria_finale")
+                st.markdown(_gara_trend_html(umidita, umidita_aria_finale, schematico=True, umidita=True) or '<div class="sdp-race-trend sdp-race-trend-nd">Trend N/D</div>', unsafe_allow_html=True)
+            with c4:
+                st.markdown("**Umidità neve**")
+                umidita_neve_iniziale = st.number_input("Inizio (%)", min_value=0.0, max_value=100.0, value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_iniziale")
+                umidita_neve_finale = st.number_input("Fine (%)", min_value=0.0, max_value=100.0, value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_finale")
+                st.markdown(_gara_trend_html(umidita_neve_iniziale, umidita_neve_finale, schematico=True, umidita=True) or '<div class="sdp-race-trend sdp-race-trend-nd">Trend N/D</div>', unsafe_allow_html=True)
 
-        note_clima = st.text_area(
-            "Note meteo / clima",
-            placeholder="Considerazioni sul giorno della gara o sui giorni precedenti: rigelo, pioggia, nevicate, vento, andamento termico...",
-            key="gara_note_clima",
-        )
+        _gara51_sezione("Classificazione neve", "ac_unit")
+        with st.container(key="gara51_snow"):
+            left, right = st.columns([1.4, 1])
+            with left:
+                a, b = st.columns(2)
+                with a:
+                    snow_origine = st.multiselect("Origine", snow["Origine"], key="gara_snow_origine", placeholder="Seleziona")
+                    snow_fondo = st.multiselect("Fondo sottostante", snow["Fondo sottostante"], key="gara_snow_fondo", placeholder="Seleziona")
+                    snow_forma = st.multiselect("Forma grano", snow["Forma grano"], key="gara_snow_forma", placeholder="Seleziona")
+                with b:
+                    snow_consistenza = st.multiselect("Consistenza superficiale", snow["Consistenza"], key="gara_snow_consistenza", placeholder="Seleziona")
+                    snow_umidita = st.multiselect("Umidità neve", snow["Umidità neve"], key="gara_snow_umidita", placeholder="Seleziona")
+                    snow_gran = st.multiselect("Granulometria", snow["Granulometria"], key="gara_snow_gran", placeholder="Seleziona")
+                snow_car = st.multiselect("Caratteristiche", snow["Caratteristiche"], key="gara_snow_car", placeholder="Seleziona caratteristiche")
+                if st.session_state.get("gara_snow_umidita_finale_storica"):
+                    st.caption("Umidità qualitativa finale (dato storico): " + st.session_state["gara_snow_umidita_finale_storica"])
+                note_clima = st.text_area("Note meteo / clima", placeholder="Considerazioni sulle condizioni della neve e sulla loro evoluzione…", key="gara_note_clima", height=125)
+            with right:
+                foto_gara_corrente = _gara_foto_corrente(gara_edit_id)
+                foto_gara_upload = st.file_uploader("Fotografia neve (facoltativa)", type=["jpg", "jpeg", "png", "webp"], key="gara_foto_neve_upload", accept_multiple_files=False, help="Orientamento e compressione automatici.")
+                foto_gara_rimuovi = False
+                if foto_gara_upload is not None:
+                    try:
+                        dati_preview, _ = _normalizza_orientamento_foto_test(foto_gara_upload.getvalue(), max_dim=900, quality=86)
+                        st.image(dati_preview, use_container_width=True)
+                    except Exception:
+                        st.warning("Anteprima non disponibile: verifica il formato della foto.")
+                    if _testo_pulito(foto_gara_corrente.get("foto_neve_data")):
+                        st.caption("La nuova foto sostituirà quella salvata al salvataggio.")
+                elif _testo_pulito(foto_gara_corrente.get("foto_neve_data")):
+                    foto_gara_rimuovi = st.checkbox("Elimina foto salvata", key="gara_foto_neve_rimuovi")
+                    if not foto_gara_rimuovi:
+                        _mostra_foto_db(foto_gara_corrente.get("foto_neve_data"))
+                else:
+                    st.markdown('<div class="sdp51-photo-empty"><span class="material-symbols-rounded">add_photo_alternate</span><b>Fotografia neve</b><small>JPG · PNG · WEBP</small></div>', unsafe_allow_html=True)
 
-        st.markdown("### Classificazione neve")
-        a, b, c = st.columns(3)
-        with a:
-            snow_origine = st.multiselect("Origine", snow["Origine"], key="gara_snow_origine")
-        with b:
-            snow_consistenza = st.multiselect("Consistenza superficiale", snow["Consistenza"], key="gara_snow_consistenza")
-        with c:
-            snow_fondo = st.multiselect("Fondo sottostante", snow["Fondo sottostante"], key="gara_snow_fondo")
-        a, b, c = st.columns(3)
-        with a:
-            snow_umidita = st.multiselect("Umidità neve", snow["Umidità neve"], key="gara_snow_umidita",
-                placeholder="Seleziona una o più condizioni")
-        with b:
-            snow_forma = st.multiselect("Forma grano", snow["Forma grano"], key="gara_snow_forma")
-        with c:
-            snow_gran = st.multiselect("Granulometria", snow["Granulometria"], key="gara_snow_gran")
-        snow_car = st.multiselect("Caratteristiche", snow["Caratteristiche"], key="gara_snow_car")
-        if st.session_state.get("gara_snow_umidita_finale_storica"):
-            st.caption("Umidità qualitativa finale (dato storico): " + st.session_state["gara_snow_umidita_finale_storica"])
-
-        # Una sola fotografia, facoltativa, indipendente dalla classificazione.
-        foto_gara_corrente = _gara_foto_corrente(gara_edit_id)
-        foto_gara_upload = st.file_uploader("Foto neve (facoltativa)", type=["jpg", "jpeg", "png", "webp"],
-                                           key="gara_foto_neve_upload", accept_multiple_files=False,
-                                           help="La fotografia viene orientata e compressa come nei test.")
-        foto_gara_rimuovi = False
-        if foto_gara_upload is not None:
-            _anteprima_foto_test_upload(foto_gara_upload, width=260)
-            if _testo_pulito(foto_gara_corrente.get("foto_neve_data")):
-                st.caption("La nuova foto sostituirà quella salvata solo al salvataggio della gara.")
-        elif _testo_pulito(foto_gara_corrente.get("foto_neve_data")):
-            foto_gara_rimuovi = st.checkbox("Elimina foto neve salvata", key="gara_foto_neve_rimuovi")
-            if not foto_gara_rimuovi:
-                _mostra_foto_db(foto_gara_corrente.get("foto_neve_data"), width=260)
-
-        # Cataloghi condivisi con le altre pagine.
+        _gara51_sezione("Preparazione sci", "build")
         scroll_labels, scroll_ids, _ = _gara_catalog_options("scorrimento")
         tenuta_labels, tenuta_ids, _ = _gara_catalog_options("tenuta")
-        scroll_labels_multi = [x for x in scroll_labels if x != "—"]
-        tenuta_labels_multi = [x for x in tenuta_labels if x != "—"]
         rig_labels, rig_ids = _gara_rigature_options()
-
-        st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-        st.markdown("### Prodotti di scorrimento")
-        st.caption("Puoi selezionare più prodotti nella stessa cella e registrare applicazione, lavorazione e lucidatura esattamente come nei test scorrimento.")
-        scroll_roles = ["—", "Base", "Paraffina", "Top coating", "Liquido", "Altro"]
-        if "gara_scroll_table" not in st.session_state:
-            st.session_state["gara_scroll_table"] = _gara_empty_products(5, "scorrimento")
-        st.session_state["gara_scroll_table"] = _gara_normalizza_tabella_prodotti(st.session_state["gara_scroll_table"], "scorrimento")
-        gara_scroll_editor_key = "gara_scroll_editor"
-        edited_scroll = st.data_editor(
-            st.session_state["gara_scroll_table"],
-            hide_index=True,
-            use_container_width=True,
-            num_rows="dynamic",
-            key=gara_scroll_editor_key,
-            on_change=_sincronizza_modifiche_data_editor,
-            args=("gara_scroll_table", gara_scroll_editor_key, "gara_keep_open"),
-            column_config={
-                "Strato / ruolo": st.column_config.SelectboxColumn("Strato / ruolo", options=scroll_roles, required=True),
-                "Prodotto": st.column_config.MultiselectColumn("Prodotto", options=scroll_labels_multi, required=False, default=[], width="large", help="Puoi inserire più prodotti nella stessa cella."),
-                "Applicazione": st.column_config.SelectboxColumn("Applicazione", options=["—", "Ferro", "Lana", "Tampone", "Spray"], required=False, width="small"),
-                "Lavorazione": st.column_config.SelectboxColumn("Lavorazione", options=["—", "Cork", "Fleece"], required=False, width="small"),
-                "Lucidatura": st.column_config.SelectboxColumn("Lucidatura", options=["—", "Acciaio", "Crine", "Nylon", "Lana"], required=False, width="small"),
-                "Note": st.column_config.TextColumn("Note"),
-            },
-        )
-        st.session_state["gara_scroll_table"] = edited_scroll.copy()
-
+        st.markdown("#### Prodotti di scorrimento")
+        _gara51_editor("gara_scroll_table", _gara_empty_products(1, "scorrimento"), [
+            ("Strato / ruolo", "select", 1.1, ["—", "Base", "Paraffina", "Top coating", "Liquido", "Altro"]),
+            ("Prodotto", "multi", 2.7, [x for x in scroll_labels if x != "—"]),
+            ("Applicazione", "select", 1.1, ["—", "Ferro", "Lana", "Tampone", "Spray"]),
+            ("Lavorazione", "select", 1.1, ["—", "Cork", "Fleece"]),
+            ("Lucidatura", "select", 1.1, ["—", "Acciaio", "Crine", "Nylon", "Lana"]),
+            ("Note", "text", 1.4, None)], "Aggiungi prodotto")
         if tecnica == "Classico":
-            st.markdown("### Scioline di tenuta")
-            st.caption("Puoi inserire più scioline nella stessa cella e registrare mani, temperatura, macchinetta e ferro come nei test scioline di tenuta.")
-            tenuta_roles = ["—", "Base", "Sciolina", "Copertura", "Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Altro"]
-            if "gara_tenuta_table" not in st.session_state:
-                st.session_state["gara_tenuta_table"] = _gara_empty_products(5, "tenuta")
-            st.session_state["gara_tenuta_table"] = _gara_normalizza_tabella_prodotti(st.session_state["gara_tenuta_table"], "tenuta")
-            gara_tenuta_editor_key = "gara_tenuta_editor"
-            edited_tenuta = st.data_editor(
-                st.session_state["gara_tenuta_table"],
-                hide_index=True,
-                use_container_width=True,
-                num_rows="dynamic",
-                key=gara_tenuta_editor_key,
-                on_change=_sincronizza_modifiche_data_editor,
-                args=("gara_tenuta_table", gara_tenuta_editor_key, "gara_keep_open"),
-                column_config={
-                    "Strato / ruolo": st.column_config.SelectboxColumn("Strato / ruolo", options=tenuta_roles, required=True),
-                    "Prodotto": st.column_config.MultiselectColumn("Prodotto", options=tenuta_labels_multi, required=False, default=[], width="large", help="Puoi inserire più scioline/prodotti nella stessa cella."),
-                    "Mani": st.column_config.NumberColumn("Mani", min_value=1, max_value=20, step=1, format="%d", width="small"),
-                    "T app. °C": st.column_config.NumberColumn("T app. °C", min_value=0.0, max_value=200.0, step=1.0, format="%.0f", width="small"),
-                    "Macchinetta": st.column_config.CheckboxColumn("Macch.", width="small"),
-                    "Ferro": st.column_config.CheckboxColumn("Ferro", width="small"),
-                    "Note": st.column_config.TextColumn("Note"),
-                },
-            )
-            st.session_state["gara_tenuta_table"] = edited_tenuta.copy()
-        else:
-            edited_tenuta = _gara_empty_products(0, "tenuta")
+            st.markdown("#### Scioline di tenuta")
+            _gara51_editor("gara_tenuta_table", _gara_empty_products(1, "tenuta"), [
+                ("Strato / ruolo", "select", 1.2, ["—", "Base", "Sciolina", "Copertura", "Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Altro"]),
+                ("Prodotto", "multi", 2.5, [x for x in tenuta_labels if x != "—"]),
+                ("Mani", "number", .85, (1, 20, 1)), ("T app. °C", "number", 1, (0.0, 200.0, 1.0)),
+                ("Macchinetta", "bool", .85, None), ("Ferro", "bool", .65, None), ("Note", "text", 1.25, None)], "Aggiungi sciolina")
+        st.markdown("#### Rigature manuali")
+        zone = ["—", "Coda", "Fine attacco", "Inizio attacco", "Inizio canalina", "Punta"] if tecnica == "Skating" else ["—", "Coda", "Fine ponte", "Inizio ponte", "Inizio canalina", "Punta"]
+        _gara51_editor("gara_rig_table", _gara_empty_rigature(1), [
+            ("Rigatura", "select", 2.2, rig_labels), ("Direzione", "select", 1, ["—", "Λ", "V", "ΛV"]),
+            ("Hand drive", "bool", .85, None), ("Da", "select", 1.25, zone), ("A", "select", 1.25, zone), ("Note", "text", 1.4, None)], "Aggiungi rigatura")
 
-        st.markdown("### Rigatura del giorno")
-        st.caption("Puoi inserire una rigatura singola o una coppia nella stessa cella, come nei test rigature manuali.")
-        zone = (
-            ["—", "Coda", "Fine attacco", "Inizio attacco", "Inizio canalina", "Punta"]
-            if tecnica == "Skating"
-            else ["—", "Coda", "Fine ponte", "Inizio ponte", "Inizio canalina", "Punta"]
-        )
-        if "gara_rig_table" not in st.session_state:
-            st.session_state["gara_rig_table"] = _gara_empty_rigature(2)
-        # Ripulisce eventuali zone incompatibili quando si cambia tecnica.
-        rig_df = st.session_state["gara_rig_table"].copy()
-        for col in ("Da", "A"):
-            if col in rig_df.columns:
-                rig_df[col] = rig_df[col].apply(lambda x: x if _testo_pulito(x) in zone else "—")
-        # Salva subito anche la versione normalizzata delle zone, così il callback
-        # lavora sempre sulla stessa tabella che l'utente vede.
-        st.session_state["gara_rig_table"] = rig_df.copy()
-        gara_rig_editor_key = "gara_rig_editor"
-        edited_rig = st.data_editor(
-            rig_df,
-            hide_index=True,
-            use_container_width=True,
-            num_rows="dynamic",
-            key=gara_rig_editor_key,
-            on_change=_sincronizza_modifiche_data_editor,
-            args=("gara_rig_table", gara_rig_editor_key, "gara_keep_open"),
-            column_config={
-                "Rigatura": st.column_config.SelectboxColumn("Rigatura", options=rig_labels, required=True),
-                "Direzione": st.column_config.SelectboxColumn("Direzione", options=["—", "Λ", "V", "ΛV"], required=True),
-                "Hand drive": st.column_config.CheckboxColumn("Hand drive"),
-                "Da": st.column_config.SelectboxColumn("Da", options=zone, required=True),
-                "A": st.column_config.SelectboxColumn("A", options=zone, required=True),
-                "Note": st.column_config.TextColumn("Note"),
-            },
-        )
-        st.session_state["gara_rig_table"] = edited_rig.copy()
-
-        st.markdown('<div class="insert-test-title">Rendimento degli sci</div>', unsafe_allow_html=True)
-        valutazione_sci = st.selectbox(
-            "Valutazione complessiva in gara", list(_GARA_VALUTAZIONI_SCI),
-            format_func=_GARA_VALUTAZIONI_SCI.__getitem__, key="gara_valutazione_sci",
-            help="Giudizio complessivo degli sci rispetto agli altri sci in gara. Lascia Non valutati se il dato non è disponibile.",
-        )
-        commento_rendimento = st.text_area(
-            "Commento sul rendimento (facoltativo)",
-            placeholder="Descrivi come andavano gli sci in gara: scorrevolezza, tenuta, confronto con gli altri...",
-            key="gara_commento_rendimento", height=100,
-        )
-        note_generali = st.text_area("Note preparazione", placeholder="Eventuali dettagli finali sulla preparazione o sulle modifiche fatte prima della partenza.", key="gara_note")
-
-        if gara_edit_id is not None:
+        _gara51_sezione("Rendimento degli sci", "monitoring")
+        valutazione_sci = _gara51_rating()
+        commento_rendimento = st.text_area("Commento sul rendimento (facoltativo)", placeholder="Considerazioni sul comportamento degli sci durante la gara…", key="gara_commento_rendimento", height=100)
+        _gara51_sezione("Note preparazione", "description")
+        note_generali = st.text_area("Note preparazione", placeholder="Dettagli tecnici, modifiche e considerazioni sulla preparazione…", key="gara_note", label_visibility="collapsed", height=125)
+        with st.container(key="gara51_footer"):
             save_col, cancel_col = st.columns([3, 1])
             with save_col:
-                salva_gara = st.button("Salva modifiche gara", type="primary", use_container_width=True, key="gara_save")
+                salva_gara = st.button("Salva modifiche gara" if gara_edit_id is not None else "Salva gara", icon=":material/check:", type="primary", use_container_width=True, key="gara_save")
             with cancel_col:
-                annulla_modifica_gara = st.button("Annulla modifica", use_container_width=True, key="gara_cancel_edit")
-        else:
-            salva_gara = st.button("Salva gara", type="primary", use_container_width=True, key="gara_save")
-            annulla_modifica_gara = False
-
-        if annulla_modifica_gara:
-            _reset_gara_form()
-            st.rerun()
-
+                st.button("Annulla", key="gara51_cancel", use_container_width=True, on_click=st.session_state.__setitem__, args=("gara51_confirm_cancel", True))
+            if st.session_state.get("gara51_confirm_cancel"):
+                st.warning("Vuoi uscire senza salvare? Le modifiche non salvate saranno perse.")
+                a, b = st.columns(2)
+                if a.button("Esci senza salvare", key="gara51_discard", use_container_width=True):
+                    _reset_gara_form()
+                    st.rerun()
+                b.button("Continua a compilare", key="gara51_continue", use_container_width=True, on_click=st.session_state.__setitem__, args=("gara51_confirm_cancel", False))
         foto_gara_preparata = None
         if salva_gara and foto_gara_upload is not None:
             try:
@@ -10623,9 +10651,6 @@ def pagina_gare():
                 _reset_gara_form()
                 st.session_state["gara_notice"] = "Gara modificata correttamente." if modificata else "Gara salvata correttamente."
                 st.rerun()
-
-    _render_archivio_gare()
-
 
 def _gara_temperatura_valore(value):
     try:
@@ -10903,7 +10928,7 @@ def _apri_gara_dialog(gara, gid):
     _scheda()
 
 
-def _render_archivio_gare():
+def _render_archivio_gare(form_open=False):
     st.markdown("### Archivio gare")
     # La foto viene letta soltanto all'apertura della singola scheda.
     gare = leggi_df("""SELECT id, data, ora, luogo, tecnica, tipologia_gara, modello_sci,
@@ -10959,7 +10984,7 @@ def _render_archivio_gare():
                     st.markdown(_gara_archivio_riga_html(gara), unsafe_allow_html=True)
                 with c_open:
                     if st.button("Apri gara", key=f"sdp_race_open_{gid}",
-                                 icon=":material/chevron_right:", use_container_width=True):
+                                 icon=":material/chevron_right:", use_container_width=True, disabled=form_open):
                         scelta = (gara, gid)
         if scelta is not None:
             _apri_gara_dialog(*scelta)
