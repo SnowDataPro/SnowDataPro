@@ -13829,7 +13829,12 @@ def render_form_test_rigature():
             d[f"Da {i}"] = ["—"] * n
             d[f"A {i}"] = ["—"] * n
         d["Note"] = [""] * n
-        return pd.DataFrame(d)
+        tabella = pd.DataFrame(d)
+        # Il codice sci è testuale per Aste e numerico per Parallel/Fotocellula.
+        # Durante il ridimensionamento deve accettare entrambi i tipi (Pandas 3).
+        # Il tipo finale viene impostato prima di mostrare il data_editor.
+        tabella["Numero sci"] = pd.Series(d["Numero sci"], dtype=object)
+        return tabella
 
     state_key = "rig_test_table_data"
     if "rig_test_table_version" not in st.session_state:
@@ -13905,7 +13910,7 @@ def render_form_test_rigature():
     # Parallel e Fotocellula lavorano sulla coppia completa: Numero sci è quindi il numero
     # della coppia (es. 10 = 10A/10B), non il codice della singola asta.
     def _numero_coppia_rigature(valore):
-        if valore is None or (isinstance(valore, float) and pd.isna(valore)):
+        if valore is None or pd.isna(valore):
             return None
         testo = str(valore).strip()
         if not testo or testo.lower() in {"nan", "none", "—"}:
@@ -13914,7 +13919,7 @@ def render_form_test_rigature():
         return int(match.group(0)) if match else None
 
     def _numero_asta_rigature(valore):
-        if valore is None or (isinstance(valore, float) and pd.isna(valore)):
+        if valore is None or pd.isna(valore):
             return ""
         testo = str(valore).strip()
         if not testo or testo.lower() in {"nan", "none", "—"}:
@@ -13930,9 +13935,14 @@ def render_form_test_rigature():
 
     if "Numero sci" in df_tab.columns:
         if test_a_coppie:
-            df_tab["Numero sci"] = df_tab["Numero sci"].apply(_numero_coppia_rigature)
+            # Int64 nullable anche quando tutte le coppie sono ancora vuote.
+            df_tab["Numero sci"] = pd.array(
+                [_numero_coppia_rigature(v) for v in df_tab["Numero sci"]], dtype="Int64"
+            )
         else:
-            df_tab["Numero sci"] = df_tab["Numero sci"].apply(_numero_asta_rigature)
+            df_tab["Numero sci"] = pd.array(
+                [_numero_asta_rigature(v) for v in df_tab["Numero sci"]], dtype="string"
+            )
 
     # Normalizza la classifica prima del data_editor. Valori residui fuori range
     # (per esempio dopo aver ridotto il numero di righe) vengono svuotati invece
@@ -13978,7 +13988,9 @@ def render_form_test_rigature():
         config[a_col] = st.column_config.SelectboxColumn(a_col, options=["—"] + zone_tecnica, width="medium", required=False, help="Punto in cui termina la rigatura sullo sci.")
         visible_cols.extend([col, dir_col, hd_col, da_col, a_col])
     visible_cols.append("Note")
-    rig_editor_key = f"rig_test_editor_{n_aste}_{n_cols}_{st.session_state['rig_test_table_version']}"
+    # Non riutilizzare i delta di un editor testuale in una NumberColumn (o viceversa).
+    tipo_numero_sci = "coppie" if test_a_coppie else "aste"
+    rig_editor_key = f"rig_test_editor_{n_aste}_{n_cols}_{st.session_state['rig_test_table_version']}_{tipo_numero_sci}"
     edited = st.data_editor(
         df_tab[visible_cols], hide_index=True, use_container_width=True,
         height=min(650, 38 + n_aste * 36), column_config=config,
