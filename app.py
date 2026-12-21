@@ -9763,7 +9763,7 @@ def _carica_gara_in_modifica(gara_id):
     st.session_state["gara_ora"] = _gara_ora_value(g.get("ora"))
     st.session_state["gara_tecnica"] = _testo_pulito(g.get("tecnica")) or "Skating"
     tipologia = _testo_pulito(g.get("tipologia_gara")) or "Individuale"
-    tipologie_valide = ["Individuale", "Sprint", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"]
+    tipologie_valide = ["Individuale", "Sprint", "Prologo", "Inseguimento", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"]
     st.session_state["gara_tipologia"] = tipologia if tipologia in tipologie_valide else "Altro"
     st.session_state["gara_luogo"] = _testo_pulito(g.get("luogo"))
     st.session_state["gara_modello_sci"] = _testo_pulito(g.get("modello_sci"))
@@ -10345,7 +10345,10 @@ def _gara51_editor(table_key, template, fields, add_label):
                             val = None
                         if k not in state:
                             state[k] = val
-                        values[name] = st.number_input(name, min_value=lo, max_value=hi, step=step, value=None, key=k, placeholder="—")
+                        # La temperatura della macchinetta si visualizza in gradi interi;
+                        # manteniamo il tipo float per non alterare i valori storici salvati.
+                        formato = {"format": "%.0f"} if name == "T app. °C" else {}
+                        values[name] = st.number_input(name, min_value=lo, max_value=hi, step=step, value=None, key=k, placeholder="—", **formato)
                     else:
                         if k not in state:
                             state[k] = _testo_pulito(val)
@@ -10399,7 +10402,7 @@ def _render_gara_editor(gara_edit_id):
         with c3:
             tecnica = st.selectbox("Tecnica", ["Skating", "Classico"], key="gara_tecnica")
         with c4:
-            tipologia = st.selectbox("Tipologia gara", ["Individuale", "Sprint", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"], key="gara_tipologia")
+            tipologia = st.selectbox("Tipologia gara", ["Individuale", "Sprint", "Prologo", "Inseguimento", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"], key="gara_tipologia")
         c1, c2 = st.columns([1.25, 1])
         with c1:
             luogo = st.text_input("Luogo *", placeholder="es. Davos (SUI)", key="gara_luogo")
