@@ -433,6 +433,7 @@ def inizializza_database():
             luogo TEXT NOT NULL,
             tecnica TEXT NOT NULL,
             tipologia_gara TEXT,
+            circuito_gara TEXT,
             modello_sci TEXT,
             temperatura_aria REAL,
             temperatura_neve REAL,
@@ -470,7 +471,7 @@ def inizializza_database():
                           ("umidita_neve_iniziale", "REAL"), ("umidita_neve_finale", "REAL"),
                           ("foto_neve_data", "TEXT"), ("foto_neve_mime", "TEXT"),
                           ("foto_neve_nome", "TEXT"), ("valutazione_sci", "INTEGER"),
-                          ("commento_rendimento", "TEXT")):
+                          ("commento_rendimento", "TEXT"), ("circuito_gara", "TEXT")):
         if colonna not in colonne_gare:
             conn.execute(f"ALTER TABLE gare ADD COLUMN {colonna} {tipo}")
 
@@ -9816,6 +9817,7 @@ def _carica_gara_in_modifica(gara_id):
     tipologia = _testo_pulito(g.get("tipologia_gara")) or "Individuale"
     tipologie_valide = ["Individuale", "Sprint", "Prologo", "Inseguimento", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"]
     st.session_state["gara_tipologia"] = tipologia if tipologia in tipologie_valide else "Altro"
+    st.session_state["gara_circuito"] = _testo_pulito(g.get("circuito_gara"))
     st.session_state["gara_luogo"] = _testo_pulito(g.get("luogo"))
     st.session_state["gara_modello_sci"] = _testo_pulito(g.get("modello_sci"))
     st.session_state["gara_meteo"] = _meteo_lista(g.get("meteo"))
@@ -10002,7 +10004,11 @@ def _crea_pdf_gara(gara, df_prodotti, df_rigature):
     ]
     t = Table(summary, colWidths=[42*mm, 75*mm, 45*mm, 55*mm], hAlign="LEFT")
     t.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eef1f4")),("BOX",(0,0),(-1,-1),0.6,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#d8dde3")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),6),("RIGHTPADDING",(0,0),(-1,-1),6),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
-    story += [t, Spacer(1,4*mm), Paragraph("Condizioni", section_style)]
+    story += [t]
+    circuito = _testo_pulito(gara.get("circuito_gara"))
+    if circuito:
+        story += [Spacer(1,2*mm), Paragraph("Circuito gara: " + xml_escape(circuito), value_style)]
+    story += [Spacer(1,4*mm), Paragraph("Condizioni", section_style)]
 
     def pdf_temp(val):
         return _gara_archivio_temperatura(val).replace("−", "-")
@@ -10445,15 +10451,27 @@ def _render_gara_editor(gara_edit_id):
         with st.container(key="gara51_header"):
             st.markdown('<div class="sdp51-title">'+("Modifica gara" if gara_edit_id is not None else "Nuova gara")+'</div><div class="sdp51-subtitle">Dati gara e preparazione sci</div>', unsafe_allow_html=True)
         _gara51_sezione("Dati gara", "calendar_month")
-        c1, c2, c3, c4 = st.columns([1, 0.8, 1.1, 1.1])
-        with c1:
-            data_gara = st.date_input("Data", value=date.today(), key="gara_data", format="DD/MM/YYYY")
-        with c2:
-            ora_gara = st.time_input("Orario inizio gara", value=datetime.now().time().replace(second=0, microsecond=0), key="gara_ora")
-        with c3:
-            tecnica = st.selectbox("Tecnica", ["Skating", "Classico"], key="gara_tecnica")
-        with c4:
-            tipologia = st.selectbox("Tipologia gara", ["Individuale", "Sprint", "Prologo", "Inseguimento", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"], key="gara_tipologia")
+        st.markdown("""<style>
+@media (max-width: 850px) {
+  .st-key-gara60_identita [data-testid="stHorizontalBlock"] {flex-wrap:wrap!important;}
+  .st-key-gara60_identita [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {flex:1 1 42%!important;min-width:135px!important;}
+}
+@media (max-width: 420px) {
+  .st-key-gara60_identita [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {flex:1 1 100%!important;min-width:0!important;}
+}
+</style>""", unsafe_allow_html=True)
+        with st.container(key="gara60_identita"):
+            c1, c2, c3, c4, c5 = st.columns([1.05, 0.95, 1.1, 1.6, 1.05])
+            with c1:
+                data_gara = st.date_input("Data", value=date.today(), key="gara_data", format="DD/MM/YYYY")
+            with c2:
+                tecnica = st.selectbox("Tecnica", ["Skating", "Classico"], key="gara_tecnica")
+            with c3:
+                tipologia = st.selectbox("Tipologia gara", ["Individuale", "Sprint", "Prologo", "Inseguimento", "Mass start", "Staffetta", "Team sprint", "Skiathlon", "Altro"], key="gara_tipologia")
+            with c4:
+                circuito = st.text_input("Circuito gara", placeholder="es. Coppa Italia", key="gara_circuito", help="Facoltativo. Es. Coppa Italia, Campionati Italiani, Coppa del Mondo, Universiadi, FESA Cup o altro circuito.")
+            with c5:
+                ora_gara = st.time_input("Orario inizio gara", value=datetime.now().time().replace(second=0, microsecond=0), key="gara_ora")
         c1, c2 = st.columns([1.25, 1])
         with c1:
             luogo = st.text_input("Luogo *", placeholder="es. Davos (SUI)", key="gara_luogo")
@@ -10587,6 +10605,7 @@ def _render_gara_editor(gara_edit_id):
                 try:
                     valori_gara = (
                         data_gara.isoformat(), ora_gara.strftime("%H:%M"), str(luogo).strip(), tecnica, tipologia,
+                        _testo_pulito(circuito) or None,
                         str(modello_sci or "").strip(), _gara_temperatura_valore(temp_aria), _gara_temperatura_valore(temp_neve),
                         _gara_temperatura_valore(temp_aria_finale), _gara_temperatura_valore(temp_neve_finale),
                         _gara_umidita_valore(umidita), _gara_umidita_valore(umidita_aria_finale),
@@ -10606,12 +10625,12 @@ def _render_gara_editor(gara_edit_id):
                     if gara_edit_id is None:
                         cur = conn.execute(
                             """INSERT INTO gare (
-                                data, ora, luogo, tecnica, tipologia_gara, modello_sci,
+                                data, ora, luogo, tecnica, tipologia_gara, circuito_gara, modello_sci,
                                 temperatura_aria, temperatura_neve, temperatura_aria_finale, temperatura_neve_finale, umidita, umidita_aria_finale, umidita_neve_iniziale, umidita_neve_finale, meteo,
                                 snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                                 snow_forma_grano, snow_granulometria, snow_caratteristiche,
                                 note_clima, note, valutazione_sci, commento_rendimento, creato_il
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                             valori_gara + (datetime.now().isoformat(timespec="seconds"),),
                         )
                         gara_id = int(cur.lastrowid)
@@ -10619,7 +10638,7 @@ def _render_gara_editor(gara_edit_id):
                         gara_id = int(gara_edit_id)
                         conn.execute(
                             """UPDATE gare SET
-                                data = ?, ora = ?, luogo = ?, tecnica = ?, tipologia_gara = ?, modello_sci = ?,
+                                data = ?, ora = ?, luogo = ?, tecnica = ?, tipologia_gara = ?, circuito_gara = ?, modello_sci = ?,
                                 temperatura_aria = ?, temperatura_neve = ?, temperatura_aria_finale = ?, temperatura_neve_finale = ?, umidita = ?, umidita_aria_finale = ?, umidita_neve_iniziale = ?, umidita_neve_finale = ?, meteo = ?,
                                 snow_origine = ?, snow_consistenza = ?, snow_fondo = ?, snow_umidita = ?,
                                 snow_forma_grano = ?, snow_granulometria = ?, snow_caratteristiche = ?,
@@ -10829,7 +10848,7 @@ def _gara_archivio_riga_html(gara):
     e = html_escape
     giorno, mese, anno = _gara_archivio_data(gara.get("data"))
     luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
-    meta = " · ".join(filter(None, (_testo_pulito(gara.get("tecnica")), _testo_pulito(gara.get("tipologia_gara")))))
+    meta = " · ".join(filter(None, (_testo_pulito(gara.get("tecnica")), _testo_pulito(gara.get("tipologia_gara")), _testo_pulito(gara.get("circuito_gara")))))
     return (f'<div class="sdp-race-row"><div class="sdp-race-date"><b>{e(giorno)}</b>'
             f'<span>{e(mese)} {e(anno)}</span></div><div class="sdp-race-location">'
             f'<b>{e(luogo)}</b><span>{e(meta)}</span></div></div>')
@@ -10961,10 +10980,13 @@ def _gara_dialog_intestazione_html(gara):
     luogo = _testo_pulito(gara.get("luogo")) or "Località non indicata"
     titolo, meta = _gara_dialog_intestazione(gara)
     periodo = " ".join(filter(None, (mese, anno)))
-    return (f'<div class="sdp-race-dialog-heading"><div class="sdp-race-dialog-identity" role="heading" aria-level="2" aria-label="{e(titolo + (" · " + meta if meta else ""), quote=True)}"><div class="sdp-race-date"><b>{e(giorno)}</b>'
+    circuito = _testo_pulito(gara.get("circuito_gara"))
+    meta_accessibile = " · ".join(filter(None, (meta, circuito)))
+    return (f'<div class="sdp-race-dialog-heading"><div class="sdp-race-dialog-identity" role="heading" aria-level="2" aria-label="{e(titolo + (" · " + meta_accessibile if meta_accessibile else ""), quote=True)}"><div class="sdp-race-date"><b>{e(giorno)}</b>'
             f'<span>{e(periodo)}</span></div><div class="sdp-race-location">'
             f'<b>{e(luogo)}</b><div class="sdp47-meta-line">'
             + (f'<span class="sdp47-meta-item sdp47-meta-technique">{e(meta)}</span>' if meta else '')
+            + (f'<span class="sdp47-meta-item sdp60-meta-circuit" title="Circuito gara"><span>{e(circuito)}</span></span>' if circuito else '')
             + _gara_dialog_contesto_html(gara) + '</div></div></div></div>')
 
 
@@ -10986,7 +11008,7 @@ def _apri_gara_dialog(gara, gid):
 def _render_archivio_gare(form_open=False):
     st.markdown("### Archivio gare")
     # La foto viene letta soltanto all'apertura della singola scheda.
-    gare = leggi_df("""SELECT id, data, ora, luogo, tecnica, tipologia_gara, modello_sci,
+    gare = leggi_df("""SELECT id, data, ora, luogo, tecnica, tipologia_gara, circuito_gara, modello_sci,
         temperatura_aria, temperatura_neve, temperatura_aria_finale, temperatura_neve_finale,
         umidita, umidita_aria_finale, snow_umidita_finale, umidita_neve_iniziale, umidita_neve_finale,
         meteo, snow_origine, snow_consistenza, snow_fondo, snow_umidita, snow_forma_grano,
@@ -11010,7 +11032,7 @@ def _render_archivio_gare(form_open=False):
 
         c_search, c_season, c_order = st.columns([2.5, 1.35, 1.3])
         with c_search:
-            ricerca = st.text_input("Cerca gara o località", placeholder="Cerca gara o località…", key="sdp_race_search", label_visibility="collapsed")
+            ricerca = st.text_input("Cerca gara, località o circuito", placeholder="Cerca gara, località o circuito…", key="sdp_race_search", label_visibility="collapsed")
         with c_season:
             stagione = st.selectbox("Stagione", opzioni_stagione, key="sdp_race_season", label_visibility="collapsed",
                                    help="Stagione sportiva: dal 1 luglio al 30 giugno successivo.")
@@ -11020,7 +11042,7 @@ def _render_archivio_gare(form_open=False):
         needle = ricerca.strip().casefold()
         visibili = [g for g in records if (filtro == "Tutte" or _testo_pulito(g.get("tecnica")).casefold() == filtro.casefold())
                     and (stagione == "Tutte le stagioni" or _gara_archivio_stagione(g.get("data")) == stagione)
-                    and (not needle or needle in " ".join(_testo_pulito(g.get(k)) for k in ("data", "luogo", "tecnica", "tipologia_gara")).casefold())]
+                    and (not needle or needle in " ".join(_testo_pulito(g.get(k)) for k in ("data", "luogo", "tecnica", "tipologia_gara", "circuito_gara")).casefold())]
         if ordine == "Meno recenti":
             visibili.reverse()
         st.caption(f"{len(visibili)} gare visualizzate · {len(records)} registrate")
