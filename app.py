@@ -5118,7 +5118,7 @@ def _aggiorna_foto_test_sessione(sessione_id, foto_pista_preparata, foto_neve_pr
     _invalida_cache_dati()
 
 
-def _render_foto_test_storico(sessione_id):
+def _render_foto_test_storico(sessione_id, *, in_dialog=False):
     """Galleria a tutta larghezza; il clic apre la foto salvata senza ritagli."""
     foto = _foto_test_correnti(sessione_id)
     items = []
@@ -5247,6 +5247,15 @@ def _render_foto_test_storico(sessione_id):
     </style>
     """, unsafe_allow_html=True)
 
+    zoom_key = f"sdp62_photo_zoom_{sessione_id}"
+    if in_dialog:
+        selected = next((item for item in items if item[1] == st.session_state.get(zoom_key)), None)
+        if selected is not None:
+            titolo, _, src = selected
+            st.button("Torna alle fotografie", icon=":material/arrow_back:", key=zoom_key+"_back", on_click=st.session_state.pop, args=(zoom_key, None))
+            st.markdown(f'<div class="sdp62-photo-full"><img src="{src}" alt="{html_escape(titolo, quote=True)}"></div>', unsafe_allow_html=True)
+            return
+
     with st.container(key=f"sdp25_gallery_{sessione_id}"):
         colonne = st.columns(2, gap="small") if len(items) == 2 else [st.container()]
         for col, (titolo, data_key, src) in zip(colonne, items):
@@ -5259,7 +5268,11 @@ def _render_foto_test_storico(sessione_id):
                         f'<span class="sdp25-photo-label">{html_escape(titolo)}</span></div>',
                         unsafe_allow_html=True,
                     )
-                    if st.button("Ingrandisci ↗", key=f"sdp25_photo_open_{sessione_id}_{data_key}",
+                    if in_dialog:
+                        st.button("Ingrandisci ↗", key=f"sdp25_photo_open_{sessione_id}_{data_key}",
+                                  use_container_width=True, help=f"Apri {titolo.lower()} per intero",
+                                  on_click=st.session_state.__setitem__, args=(zoom_key, data_key))
+                    elif st.button("Ingrandisci ↗", key=f"sdp25_photo_open_{sessione_id}_{data_key}",
                                  use_container_width=True, help=f"Apri {titolo.lower()} per intero"):
                         @st.dialog(titolo, width="large")
                         def _apri_foto_test(src=src, titolo=titolo):
@@ -16561,6 +16574,939 @@ if st.sidebar.button(
     cambia_pagina("Tipologie di neve")
 
 
+# SnowDataPro v62 — un archivio condiviso per le quattro famiglie di test.
+_ARCHIVIO_TEST_TITOLI = {
+    "zero": "Zero test", "scroll": "Test prodotti scorrimento",
+    "tenuta": "Test scioline di tenuta", "rig": "Test rigature manuali",
+}
+
+
+def _archivio_test_metodo(test, kind):
+    titolo = _ARCHIVIO_TEST_TITOLI[kind]
+    if kind == "zero":
+        return titolo
+    valore = _testo_pulito(test.get("tipo_test"))
+    if valore.casefold().startswith(titolo.casefold()):
+        valore = valore[len(titolo):].strip(" ·-–:")
+    return valore or "—"
+
+
+def _archivio_test_meta(test, kind):
+    if kind == "zero":
+        return " · ".join(filter(None, ("Zero test", _testo_pulito(test.get("zero_batteria")))))
+    metodo = _archivio_test_metodo(test, kind)
+    categoria = ""
+    if kind == "scroll" and _testo_pulito(test.get("categoria_test_scorrimento")):
+        categoria = _normalizza_tipo_prodotti_test_scorrimento(test.get("categoria_test_scorrimento")).replace("Test ", "", 1).capitalize()
+    return " · ".join(filter(None, (metodo if metodo != "—" else _ARCHIVIO_TEST_TITOLI[kind], categoria)))
+
+
+def _archivio_test_record_match(test, kind, ricerca, stagione, metodo):
+    if stagione != "Tutte le stagioni" and _gara_archivio_stagione(test.get("data")) != stagione:
+        return False
+    if metodo != "Tutti" and _archivio_test_metodo(test, kind) != metodo:
+        return False
+    testo = " ".join((_testo_pulito(test.get("data")), _testo_pulito(test.get("luogo")),
+                      _archivio_test_meta(test, kind), _testo_pulito(test.get("zero_modello_sci")),
+                      _ARCHIVIO_TEST_TITOLI[kind]))
+    return not ricerca or ricerca.strip().casefold() in testo.casefold()
+
+
+def _archivio_test_riga_html(test, kind):
+    # Riutilizza esattamente il renderer delle gare, senza temperature.
+    return _gara_archivio_riga_html({"data": test.get("data"), "luogo": test.get("luogo"),
+                                    "tecnica": _archivio_test_meta(test, kind)})
+
+
+def _archivio_test_select(label, options, key, **kwargs):
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = options[0]
+    return st.selectbox(label, options, key=key, **kwargs)
+
+
+def _render_archivio_test(df, kind):
+    st.markdown("### Archivio test")
+    if df.empty:
+        st.info("Non ci sono ancora test registrati.")
+        return
+    records = df.to_dict("records")
+    prefix = f"sdp_test_archive_{kind}"
+    with st.container(key=f"sdp_race_archive_test_{kind}"):
+        stagioni = {_gara_archivio_stagione(r.get("data")) for r in records}
+        nd = "Stagione non disponibile"
+        opzioni = ["Tutte le stagioni"] + sorted(stagioni - {nd}, reverse=True)
+        if nd in stagioni:
+            opzioni.append(nd)
+        c_search, c_season, c_order = st.columns([2.5, 1.35, 1.3])
+        with c_search:
+            ricerca = st.text_input("Cerca test o località", placeholder="Cerca test o località…", key=prefix+"_search", label_visibility="collapsed")
+        with c_season:
+            stagione = _archivio_test_select("Stagione", opzioni, prefix+"_season", label_visibility="collapsed", help="Dal 1 luglio al 30 giugno successivo.")
+        with c_order:
+            ordine = _archivio_test_select("Ordine test", ["Più recenti", "Meno recenti"], prefix+"_order", label_visibility="collapsed")
+        metodo = "Tutti"
+        if kind != "zero":
+            metodi = ["Tutti"] + sorted({_archivio_test_metodo(r, kind) for r in records})
+            if st.session_state.get(prefix+"_method") not in metodi:
+                st.session_state[prefix+"_method"] = "Tutti"
+            metodo = st.radio("Metodo test", metodi, horizontal=True, key=prefix+"_method", label_visibility="collapsed")
+        # I filtri preesistenti restano disponibili, ma non appesantiscono la lista.
+        with st.expander("Altri filtri", expanded=False, icon=":material/tune:"):
+            luoghi = ["Tutti"] + sorted({_testo_pulito(r.get("luogo")) for r in records} - {"", "Tutti"})
+            cols = st.columns(4 if kind == "zero" else 2)
+            with cols[0]:
+                luogo = _archivio_test_select("Luogo", luoghi, prefix+"_place")
+            with cols[1]:
+                periodi = ["Tutti", "Ultimi 15 giorni", "Ultimi 30 giorni", "Ultimi 90 giorni"]
+                if kind == "zero":
+                    periodi.append("Periodo personalizzato")
+                periodo = _archivio_test_select("Intervallo", periodi, prefix+"_period")
+            consistenza, fondo = "Tutte", "Tutti"
+            if kind == "zero":
+                with cols[2]:
+                    consistenza = _archivio_test_select("Consistenza superficiale", ["Tutte"] + _snow_option_groups_standard()["Consistenza"], prefix+"_consistenza")
+                with cols[3]:
+                    fondo = _archivio_test_select("Fondo sottostante", ["Tutti"] + _snow_option_groups_standard()["Fondo sottostante"], prefix+"_fondo")
+            personalizzato = None
+            if periodo == "Periodo personalizzato":
+                date_valide = pd.to_datetime(df["data"], errors="coerce").dropna()
+                minimo = date_valide.min().date() if not date_valide.empty else date.today()
+                massimo = date_valide.max().date() if not date_valide.empty else date.today()
+                personalizzato = st.date_input("Periodo personalizzato", value=(minimo, massimo), min_value=minimo, max_value=massimo, key=prefix+"_custom", format="DD/MM/YYYY")
+        visibili = [r for r in records if _archivio_test_record_match(r, kind, ricerca, stagione, metodo)]
+        if luogo != "Tutti":
+            visibili = [r for r in visibili if _testo_pulito(r.get("luogo")) == luogo]
+        for campo, valore, tutti in (("snow_consistenza", consistenza, "Tutte"), ("snow_fondo", fondo, "Tutti")):
+            if valore != tutti:
+                visibili = [r for r in visibili if {valore, "Tutte"} & {v.strip() for v in _testo_pulito(r.get(campo)).split(",")}]
+        limiti = None
+        if periodo in ("Ultimi 15 giorni", "Ultimi 30 giorni", "Ultimi 90 giorni"):
+            giorni = int(periodo.split()[1]); oggi = pd.Timestamp.today().normalize()
+            limiti = (oggi-pd.Timedelta(days=giorni-1), oggi)
+        elif isinstance(personalizzato, (tuple,list)) and len(personalizzato) == 2:
+            limiti = tuple(sorted(pd.Timestamp(d).normalize() for d in personalizzato))
+        if limiti is not None:
+            def _nel_periodo(r):
+                d = pd.to_datetime(r.get("data"), errors="coerce")
+                return pd.notna(d) and limiti[0] <= d.normalize() <= limiti[1]
+            visibili = [r for r in visibili if _nel_periodo(r)]
+        if ordine == "Meno recenti":
+            visibili.reverse()
+        st.caption(f"{len(visibili)} test visualizzati · {len(records)} registrati")
+        if not visibili:
+            st.info("Nessun test corrisponde ai filtri selezionati.")
+            return
+        scelta = None
+        for test in visibili:
+            sid = int(test["id"])
+            with st.container(key=f"sdp_race_row_test_{kind}_{sid}"):
+                c_info, c_open = st.columns([5,1], vertical_alignment="center")
+                with c_info:
+                    st.markdown(_archivio_test_riga_html(test, kind), unsafe_allow_html=True)
+                with c_open:
+                    if st.button("Apri test", key=f"sdp_race_open_test_{kind}_{sid}", icon=":material/chevron_right:", use_container_width=True):
+                        scelta = test
+        if scelta is not None:
+            _apri_archivio_test_dialog(scelta, kind)
+
+
+def _apri_archivio_test_dialog(test, kind):
+    sid = int(test["id"])
+    st.session_state.pop(f"confirm_delete_{kind}_{sid}", None)
+    st.session_state.pop(f"sdp62_photo_zoom_{sid}", None)
+    render = {"zero": _render_archivio_test_zero_dettaglio,
+              "scroll": _render_archivio_test_scroll_dettaglio,
+              "rig": _render_archivio_test_rig_dettaglio,
+              "tenuta": _render_archivio_test_tenuta_dettaglio}[kind]
+    @st.dialog("Dettaglio test", width="large")
+    def _scheda_test():
+        with st.container(key=f"sdp_test_detail_{kind}_{sid}"):
+            giorno, mese, anno = _gara_archivio_data(test.get("data"))
+            luogo = _testo_pulito(test.get("luogo")) or "Località non indicata"
+            meta = _archivio_test_meta(test, kind)
+            st.markdown(f'<div class="sdp62-test-heading" role="heading" aria-level="2"><div class="sdp-race-date"><b>{html_escape(giorno)}</b><span>{html_escape(mese)} {html_escape(anno)}</span></div><div class="sdp-race-location"><b>{html_escape(luogo)}</b><span>{html_escape(meta)}</span></div></div>', unsafe_allow_html=True)
+            render(test)
+    _scheda_test()
+
+
+def _render_archivio_test_zero_dettaglio(sessione_zero):
+    sessione_id_zero = int(sessione_zero["id"])
+    try:
+        data_zero_label = pd.to_datetime(sessione_zero["data"]).strftime("%d/%m/%Y")
+    except Exception:
+        data_zero_label = _testo_pulito(sessione_zero.get("data"))
+    ora_zero_label = _testo_pulito(sessione_zero.get("ora"))
+    luogo_zero_label = _testo_pulito(sessione_zero.get("luogo")) or "—"
+    paia_zero_label = int(sessione_zero.get("paia_testati") or 0)
+    batteria_zero_label = _testo_pulito(sessione_zero.get("zero_batteria")) or "Batteria non specificata"
+    df_prove_sessione = leggi_df("""
+        SELECT z.sessione_id, z.sci_id, s.codice AS sci, s.marca, s.modello,
+               z.prova_numero, z.tempo_sec, z.note
+        FROM zero_test z JOIN sci s ON s.id = z.sci_id
+        WHERE z.sessione_id = ? ORDER BY s.codice, z.prova_numero
+        """, (sessione_id_zero,))
+    df_tabella_zero = tabella_zero_test_da_risultati(df_prove_sessione)
+    coppia_vicina = coppia_zero_test_piu_vicina(df_tabella_zero)
+
+    if coppia_vicina:
+        paio_a, paio_b, delta_vicino = coppia_vicina
+        coppia_label = f"{paio_a} ↔ {paio_b} · Δ {delta_vicino:.2f} s"
+    else:
+        coppia_label = "—"
+
+    met1, met2, met3 = st.columns(3)
+    with met1:
+        st.metric("Paia testati", paia_zero_label)
+    with met2:
+        st.metric("Passaggi registrati", int(sessione_zero.get("passaggi_registrati") or 0))
+    with met3:
+        st.metric("Coppia più vicina", coppia_label)
+
+    st.markdown("##### Sessione")
+    info1, info2, info3 = st.columns(3)
+    with info1:
+        st.markdown(f"**Luogo:** {luogo_zero_label or '—'}")
+        st.markdown(f"**Data:** {data_zero_label}")
+        st.markdown(f"**Ora:** {ora_zero_label or '—'}")
+        modello_zero = str(sessione_zero.get("zero_modello_sci") or "").strip()
+        st.markdown(f"**Modello sci:** {modello_zero or '—'}")
+    with info2:
+        t_aria = sessione_zero.get("temperatura_aria")
+        t_neve = sessione_zero.get("temperatura_neve")
+        t_aria_txt = f"{float(t_aria):.1f} °C" if pd.notna(t_aria) else "—"
+        t_neve_txt = f"{float(t_neve):.1f} °C" if pd.notna(t_neve) else "—"
+        st.markdown(f"**Temperatura aria:** {t_aria_txt}")
+        st.markdown(f"**Temperatura neve:** {t_neve_txt}")
+    with info3:
+        umidita_zero = sessione_zero.get("umidita")
+        ur_txt = f"{float(umidita_zero):.0f} %" if pd.notna(umidita_zero) else "Non disponibile"
+        st.markdown(f"**Umidità relativa:** {ur_txt}")
+        meteo_zero = str(sessione_zero.get("meteo") or "").strip()
+        st.markdown(f"**Meteo:** {meteo_zero or '—'}")
+        note_zero = str(sessione_zero.get("note") or "").strip()
+        st.markdown(f"**Note:** {note_zero or '—'}")
+
+    st.markdown("##### Classificazione neve")
+    classificazione_zero = [
+        ("Origine", sessione_zero.get("snow_origine")),
+        ("Consistenza superficiale", sessione_zero.get("snow_consistenza")),
+        ("Fondo sottostante", sessione_zero.get("snow_fondo")),
+        ("Umidità neve", sessione_zero.get("snow_umidita")),
+        ("Forma grano", _normalizza_forma_grano_testo(sessione_zero.get("snow_forma_grano"))),
+        ("Granulometria", sessione_zero.get("snow_granulometria")),
+        ("Caratteristiche", sessione_zero.get("snow_caratteristiche")),
+    ]
+    class_html = '<div class="zero-history-classification">'
+    for etichetta_zero, valore_zero in classificazione_zero:
+        valore_pulito = str(valore_zero or "").strip() or "—"
+        class_html += (
+            '<div class="zero-history-classification-item">'
+            f'<div class="zero-history-classification-label">{html_escape(etichetta_zero)}</div>'
+            f'<div class="zero-history-classification-value">{html_escape(valore_pulito)}</div>'
+            '</div>'
+        )
+    class_html += '</div>'
+    st.markdown(class_html, unsafe_allow_html=True)
+    _render_foto_test_storico(sessione_id_zero, in_dialog=True)
+
+    st.markdown("##### Dettaglio zero test")
+    st.dataframe(
+        df_tabella_zero,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Paio": st.column_config.NumberColumn("Paio", format="%d", width="small"),
+            "P1 (s)": st.column_config.NumberColumn("P1", format="%.2f", width="small"),
+            "P2 (s)": st.column_config.NumberColumn("P2", format="%.2f", width="small"),
+            "P3 (s)": st.column_config.NumberColumn("P3", format="%.2f", width="small"),
+            "P4 (s)": st.column_config.NumberColumn("P4", format="%.2f", width="small"),
+            "Media (s)": st.column_config.NumberColumn("Media", format="%.2f", width="small"),
+            "SD (s)": st.column_config.NumberColumn("Dev. std.", format="%.2f", width="small"),
+            "Paio più simile": st.column_config.NumberColumn("Paio simile", format="%d", width="medium"),
+            "Δ dal più simile (s)": st.column_config.NumberColumn("Δ simile", format="%.2f", width="medium"),
+            "Note": st.column_config.TextColumn("Note", width="medium"),
+        },
+    )
+
+    st.markdown('<div style="height:0.75rem"></div>', unsafe_allow_html=True)
+    az1, az2 = st.columns(2)
+    with az1:
+        if st.button(
+            "Modifica test",
+            icon=":material/edit:",
+            use_container_width=True,
+            key=f"edit_zero_history_{sessione_id_zero}",
+        ):
+            st.session_state["zero_edit_session_id"] = int(sessione_id_zero)
+            st.session_state["zero_insert_open"] = True
+            st.rerun()
+    with az2:
+        if st.button(
+            "Elimina test",
+            icon=":material/delete:",
+            use_container_width=True,
+            key=f"delete_zero_history_{sessione_id_zero}",
+        ):
+            st.session_state[f"confirm_delete_zero_{sessione_id_zero}"] = True
+            st.rerun(scope="fragment")
+
+    if st.session_state.get(f"confirm_delete_zero_{sessione_id_zero}", False):
+        st.warning(
+            "Confermi l'eliminazione di questo Zero Test? I tempi registrati verranno cancellati. "
+            "La sessione ambientale rimarrà disponibile per eventuali altri test."
+        )
+        conf1, conf2 = st.columns(2)
+        with conf1:
+            if st.button(
+                "Conferma eliminazione",
+                type="primary",
+                use_container_width=True,
+                key=f"confirm_delete_zero_yes_{sessione_id_zero}",
+            ):
+                esegui(
+                    "DELETE FROM zero_test WHERE sessione_id = ?",
+                    (int(sessione_id_zero),),
+                )
+                st.session_state.pop(f"confirm_delete_zero_{sessione_id_zero}", None)
+                st.session_state["zero_history_notice"] = "Zero test eliminato correttamente."
+                st.rerun()
+        with conf2:
+            if st.button(
+                "Annulla",
+                use_container_width=True,
+                key=f"confirm_delete_zero_no_{sessione_id_zero}",
+            ):
+                st.session_state.pop(f"confirm_delete_zero_{sessione_id_zero}", None)
+                st.rerun(scope="fragment")
+
+
+def _render_archivio_test_scroll_dettaglio(test):
+    sid = int(test["id"])
+    data_label = _formatta_data_storico(test.get("data")) if "_formatta_data_storico" in globals() else _testo_pulito(test.get("data"))
+    luogo = _testo_pulito(test.get("luogo")) or "—"
+    metodo = _archivio_test_metodo(test, "scroll")
+    df_righe = leggi_df(
+        """
+        SELECT a.posizione, a.numero_sci,
+               a.base_prodotto_id AS base_id,
+               a.paraffina_prodotto_id AS paraffina_id,
+               a.top_coating_prodotto_id AS top_coating_id,
+               a.liquido_prodotto_id AS liquido_id,
+               COALESCE(pb.marca || ' - ' || pb.nome, pb.nome, '—') AS base,
+               pb.foto_data AS base_foto, pb.foto_mime AS base_mime,
+               COALESCE(pp.marca || ' - ' || pp.nome, pp.nome, '—') AS paraffina,
+               pp.foto_data AS paraffina_foto, pp.foto_mime AS paraffina_mime,
+               COALESCE(pt.marca || ' - ' || pt.nome, pt.nome, '—') AS top_coating,
+               pt.foto_data AS top_foto, pt.foto_mime AS top_mime,
+               COALESCE(pl.marca || ' - ' || pl.nome, pl.nome, '—') AS liquido,
+               pl.foto_data AS liquido_foto, pl.foto_mime AS liquido_mime,
+               a.base_metodo_app, a.base_lavorazione, a.base_lucidatura,
+               a.paraffina_metodo_app, a.paraffina_lavorazione, a.paraffina_lucidatura,
+               a.top_coating_metodo_app, a.top_coating_lavorazione, a.top_coating_lucidatura,
+               a.liquido_metodo_app, a.liquido_lavorazione, a.liquido_lucidatura,
+               a.note
+        FROM test_scorrimento_aste a
+        LEFT JOIN catalogo_prodotti pb ON pb.id = a.base_prodotto_id
+        LEFT JOIN catalogo_prodotti pp ON pp.id = a.paraffina_prodotto_id
+        LEFT JOIN catalogo_prodotti pt ON pt.id = a.top_coating_prodotto_id
+        LEFT JOIN catalogo_prodotti pl ON pl.id = a.liquido_prodotto_id
+        WHERE a.sessione_id = ?
+        ORDER BY a.id
+        """, (sid,)
+    )
+    combinazioni_testate = len(df_righe) if not df_righe.empty else int(test.get("righe_test") or 0)
+
+    tipo_prodotti_testati_storico = _normalizza_tipo_prodotti_test_scorrimento(
+        test.get("categoria_test_scorrimento")
+    )
+    confronto_label = tipo_prodotti_testati_storico.replace("Test ", "", 1).capitalize()
+
+    c1, c2, c3, c4, c5 = st.columns(5)
+    with c1:
+        st.metric("Metodo test", metodo)
+    with c2:
+        st.metric("Confronto", confronto_label)
+    with c3:
+        st.metric("Prodotti/combinazioni testati", combinazioni_testate)
+    with c4:
+        st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
+    with c5:
+        st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
+
+    st.markdown("##### Sessione")
+    sc1, sc2, sc3 = st.columns(3)
+    with sc1:
+        st.write(f"**Data:** {data_label}")
+        st.write(f"**Luogo:** {luogo}")
+    with sc2:
+        st.write(f"**Ora:** {str(test.get('ora') or '—')[:5]}")
+        st.write(f"**Meteo:** {str(test.get('meteo') or '—')}")
+    with sc3:
+        ur = test.get("umidita")
+        st.write(f"**UR:** {'—' if pd.isna(ur) else str(int(round(float(ur)))) + ' %'}")
+        st.write(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
+
+    st.markdown(
+        """
+        <style>
+        .scroll-snow-classification {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.65rem;
+            margin: 0.35rem 0 1rem 0;
+        }
+        .scroll-snow-classification-item {
+            background: #121920;
+            border: 1px solid #26323B;
+            border-radius: 10px;
+            padding: 0.62rem 0.72rem;
+            min-height: 66px;
+        }
+        .scroll-snow-classification-label {
+            color: #AAB7C2;
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 0.055em;
+            text-transform: uppercase;
+            margin-bottom: 0.2rem;
+        }
+        .scroll-snow-classification-value {
+            color: #F2F5F8;
+            font-size: 0.86rem;
+            font-weight: 600;
+            line-height: 1.35;
+        }
+        @media (max-width: 900px) {
+            .scroll-snow-classification {
+                grid-template-columns: 1fr;
+            }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown("##### Tipologia neve")
+    classificazione_scroll = [
+        ("Origine", test.get("snow_origine")),
+        ("Consistenza superficiale", test.get("snow_consistenza")),
+        ("Fondo sottostante", test.get("snow_fondo")),
+        ("Umidità neve", test.get("snow_umidita")),
+        ("Forma grano", _normalizza_forma_grano_testo(test.get("snow_forma_grano"))),
+        ("Granulometria", test.get("snow_granulometria")),
+        ("Caratteristiche", test.get("snow_caratteristiche")),
+    ]
+    class_html_scroll = '<div class="scroll-snow-classification">'
+    for etichetta_scroll, valore_scroll in classificazione_scroll:
+        valore_pulito_scroll = str(valore_scroll or "").strip() or "—"
+        class_html_scroll += (
+            '<div class="scroll-snow-classification-item">'
+            f'<div class="scroll-snow-classification-label">{html_escape(etichetta_scroll)}</div>'
+            f'<div class="scroll-snow-classification-value">{html_escape(valore_pulito_scroll)}</div>'
+            '</div>'
+        )
+    class_html_scroll += '</div>'
+    st.markdown(class_html_scroll, unsafe_allow_html=True)
+    _render_foto_test_storico(sid, in_dialog=True)
+
+    if not df_righe.empty:
+        st.markdown("##### Podio test")
+        if tipo_prodotti_testati_storico != "Test combinazioni":
+            st.caption(
+                "Sul podio sono mostrati solo i prodotti oggetto del confronto: "
+                f"**{confronto_label}**. La tabella sotto mantiene la preparazione completa dello sci."
+            )
+        _render_test_scorrimento_podium(
+            df_righe,
+            tipo_prodotti_testati_storico,
+        )
+
+        st.markdown("##### Dettaglio test")
+
+        ordine_key = f"scroll_history_order_{sid}"
+        if ordine_key not in st.session_state:
+            st.session_state[ordine_key] = "sci"
+
+        ord1, ord2, ord_spacer = st.columns([1.35, 1.15, 4.5])
+        with ord1:
+            if st.button(
+                "↕ Riordina per classifica",
+                use_container_width=True,
+                key=f"scroll_history_rank_{sid}",
+            ):
+                st.session_state[ordine_key] = "classifica"
+                st.rerun(scope="fragment")
+        with ord2:
+            if st.button(
+                "↺ Ordine sci",
+                use_container_width=True,
+                key=f"scroll_history_ski_{sid}",
+            ):
+                st.session_state[ordine_key] = "sci"
+                st.rerun(scope="fragment")
+
+        df_righe_visual = df_righe.copy()
+        if st.session_state.get(ordine_key) == "classifica":
+            df_righe_visual["_pos_sort"] = pd.to_numeric(
+                df_righe_visual["posizione"], errors="coerce"
+            )
+            df_righe_visual = df_righe_visual.sort_values(
+                by=["_pos_sort"], na_position="last", kind="stable"
+            ).drop(columns=["_pos_sort"]).reset_index(drop=True)
+        else:
+            df_righe_visual["_ski_sort"] = df_righe_visual["numero_sci"].apply(
+                _chiave_ordine_numero_sci
+            )
+            df_righe_visual = df_righe_visual.sort_values(
+                by=["_ski_sort"], kind="stable"
+            ).drop(columns=["_ski_sort"]).reset_index(drop=True)
+
+        stato_ordine = (
+            "Classifica per posizione"
+            if st.session_state.get(ordine_key) == "classifica"
+            else "Ordine per numero sci"
+        )
+        st.caption(f"Visualizzazione: {stato_ordine}")
+        _render_test_scorrimento_detail_table(df_righe_visual)
+
+    st.markdown(
+        """
+        <style>
+        /* Azioni storico test: stessa gerarchia visiva usata in Sector G2 Lab */
+        div[class*="st-key-download_scroll_test_"] button {
+            height: 48px !important;
+            background: #121920 !important;
+            border: 1px solid #26323B !important;
+            border-radius: 5px !important;
+            box-shadow: none !important;
+            font-weight: 600 !important;
+        }
+        div[class*="st-key-download_scroll_test_"] button p,
+        div[class*="st-key-download_scroll_test_"] button svg {
+            color: #F2F5F8 !important;
+            fill: #F2F5F8 !important;
+            font-weight: 600 !important;
+        }
+        div[class*="st-key-download_scroll_test_"] button:hover {
+            background: #121920 !important;
+            border-color: #26323B !important;
+        }
+
+        div[class*="st-key-edit_scroll_history_"] button {
+            height: 48px !important;
+            background: #0079CF !important;
+            border: 1px solid #0079CF !important;
+            border-radius: 5px !important;
+            box-shadow: none !important;
+            font-weight: 600 !important;
+        }
+        div[class*="st-key-edit_scroll_history_"] button p,
+        div[class*="st-key-edit_scroll_history_"] button svg {
+            color: #F2F5F8 !important;
+            fill: #F2F5F8 !important;
+            font-weight: 600 !important;
+        }
+        div[class*="st-key-edit_scroll_history_"] button:hover {
+            background: #0079CF !important;
+            border-color: #0079CF !important;
+        }
+
+        div[class*="st-key-delete_scroll_history_"] button {
+            height: 48px !important;
+            background: #121920 !important;
+            border: 1px solid #d9534f !important;
+            border-radius: 5px !important;
+            box-shadow: none !important;
+            font-weight: 600 !important;
+        }
+        div[class*="st-key-delete_scroll_history_"] button p,
+        div[class*="st-key-delete_scroll_history_"] button svg {
+            color: #d9534f !important;
+            fill: #d9534f !important;
+            font-weight: 600 !important;
+        }
+        div[class*="st-key-delete_scroll_history_"] button:hover {
+            background: #d9534f !important;
+            border-color: #d9534f !important;
+        }
+        div[class*="st-key-delete_scroll_history_"] button:hover p,
+        div[class*="st-key-delete_scroll_history_"] button:hover svg {
+            color: #F2F5F8 !important;
+            fill: #F2F5F8 !important;
+        }
+
+        div[class*="st-key-confirm_scroll_yes_"] button {
+            height: 46px !important;
+            background: #d9534f !important;
+            border: 1px solid #d9534f !important;
+            color: #F2F5F8 !important;
+            border-radius: 5px !important;
+            font-weight: 600 !important;
+        }
+        div[class*="st-key-confirm_scroll_yes_"] button p,
+        div[class*="st-key-confirm_scroll_yes_"] button svg {
+            color: #F2F5F8 !important;
+            fill: #F2F5F8 !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    try:
+        pdf_test_scorrimento = _crea_pdf_test_scorrimento(
+            test, df_righe.drop(columns=["base_foto", "base_mime", "paraffina_foto", "paraffina_mime", "top_foto", "top_mime", "liquido_foto", "liquido_mime"], errors="ignore")
+        )
+        errore_pdf_test = None
+    except Exception as exc:
+        pdf_test_scorrimento = b""
+        errore_pdf_test = str(exc)
+
+    st.markdown('<div style="height:0.45rem"></div>', unsafe_allow_html=True)
+    download_c, edit_c, delete_c = st.columns(3)
+    with download_c:
+        st.download_button(
+            "Scarica test",
+            data=pdf_test_scorrimento,
+            file_name=_nome_file_pdf_test_scorrimento(test),
+            mime="application/pdf",
+            icon=":material/download:",
+            use_container_width=True,
+            disabled=bool(errore_pdf_test),
+            key=f"download_scroll_test_{sid}",
+        )
+    with edit_c:
+        if st.button(
+            "Modifica test",
+            icon=":material/edit:",
+            use_container_width=True,
+            key=f"edit_scroll_history_{sid}",
+        ):
+            st.session_state["scroll_edit_session_id"] = sid
+            st.session_state.pop("scroll_edit_loaded_id", None)
+            for k in ["scroll_rods_table_data", "scroll_rods_table_n"]:
+                st.session_state.pop(k, None)
+            st.rerun()
+    with delete_c:
+        if st.button(
+            "Elimina test",
+            icon=":material/delete:",
+            use_container_width=True,
+            key=f"delete_scroll_history_{sid}",
+        ):
+            st.session_state[f"confirm_delete_scroll_{sid}"] = True
+            st.rerun(scope="fragment")
+
+    if errore_pdf_test:
+        st.caption(f"PDF non disponibile: {errore_pdf_test}")
+
+    if st.session_state.get(f"confirm_delete_scroll_{sid}", False):
+        st.warning("Confermi l'eliminazione definitiva di questo test prodotti scorrimento?")
+        dc1, dc2 = st.columns(2)
+        with dc1:
+            if st.button(
+                "Conferma eliminazione",
+                icon=":material/delete_forever:",
+                use_container_width=True,
+                key=f"confirm_scroll_yes_{sid}",
+            ):
+                esegui("DELETE FROM test_scorrimento_aste WHERE sessione_id = ?", (sid,))
+                esegui("DELETE FROM sessioni WHERE id = ?", (sid,))
+                st.session_state.pop(f"confirm_delete_scroll_{sid}", None)
+                _invalida_cache_dati()
+                st.session_state["scroll_history_notice"] = "Test prodotti scorrimento eliminato correttamente."
+                st.rerun()
+        with dc2:
+            if st.button(
+                "Annulla",
+                icon=":material/close:",
+                use_container_width=True,
+                key=f"confirm_scroll_no_{sid}",
+            ):
+                st.session_state.pop(f"confirm_delete_scroll_{sid}", None)
+                st.rerun(scope="fragment")
+
+
+def _render_archivio_test_rig_dettaglio(test):
+    sid = int(test["id"])
+    data_label = _formatta_data_storico(test.get("data")) if "_formatta_data_storico" in globals() else _testo_pulito(test.get("data"))
+    luogo = _testo_pulito(test.get("luogo")) or "—"
+    metodo = _archivio_test_metodo(test, "rig")
+    df_rows, df_comp = _carica_righe_test_rigature(sid)
+    max_cols = int(df_comp["colonna_numero"].max()) if not df_comp.empty else 0
+    c1,c2,c3,c4,c5 = st.columns(5)
+    with c1: st.metric("Metodo test", metodo)
+    with c2: st.metric("Combinazioni testate", len(df_rows))
+    with c3: st.metric("Rigature per sci", max_cols if max_cols else "—")
+    with c4: st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
+    with c5: st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
+
+    st.markdown("##### Sessione")
+    sc1,sc2,sc3=st.columns(3)
+    with sc1:
+        st.write(f"**Data:** {data_label}"); st.write(f"**Luogo:** {luogo}")
+    with sc2:
+        st.write(f"**Ora:** {str(test.get('ora') or '—')[:5]}"); st.write(f"**Meteo:** {str(test.get('meteo') or '—')}")
+    with sc3:
+        ur=test.get("umidita")
+        st.write(f"**UR:** {'—' if pd.isna(ur) else str(int(round(float(ur)))) + ' %'}")
+        st.write(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
+    note_clima_storico = str(test.get("note_clima") or "").strip()
+    if note_clima_storico:
+        st.write(f"**Note:** {note_clima_storico}")
+
+    st.markdown("##### Tipologia neve")
+    classif=[("Origine",test.get("snow_origine")),("Consistenza",test.get("snow_consistenza")),("Fondo",test.get("snow_fondo")),("Umidità",test.get("snow_umidita")),("Forma grano",test.get("snow_forma_grano")),("Granulometria",test.get("snow_granulometria")),("Caratteristiche",test.get("snow_caratteristiche"))]
+    cc=st.columns(4)
+    for idx,(lab,val) in enumerate(classif):
+        with cc[idx%4]:
+            st.caption(lab.upper()); st.write(str(val or "—"))
+    _render_foto_test_storico(sid, in_dialog=True)
+
+    if not df_rows.empty:
+        st.markdown("##### Podio test")
+        _render_podio_rigature(df_rows, df_comp)
+        st.markdown("##### Dettaglio test")
+        order_key=f"rig_test_history_order_{sid}"
+        if order_key not in st.session_state: st.session_state[order_key]="sci"
+        o1,o2,_=st.columns([1.35,1.15,4.5])
+        with o1:
+            if st.button("↕ Riordina per classifica",use_container_width=True,key=f"rig_hist_rank_{sid}"):
+                st.session_state[order_key]="classifica"; st.rerun(scope="fragment")
+        with o2:
+            if st.button("↺ Ordine sci",use_container_width=True,key=f"rig_hist_ski_{sid}"):
+                st.session_state[order_key]="sci"; st.rerun(scope="fragment")
+        df_vis=df_rows.copy()
+        if st.session_state[order_key]=="classifica":
+            df_vis["_sort"]=pd.to_numeric(df_vis["posizione"],errors="coerce")
+            df_vis=df_vis.sort_values("_sort",na_position="last",kind="stable").drop(columns=["_sort"]).reset_index(drop=True)
+        else:
+            df_vis["_sort"]=df_vis["numero_sci"].apply(_chiave_ordine_numero_sci)
+            df_vis=df_vis.sort_values("_sort",kind="stable").drop(columns=["_sort"]).reset_index(drop=True)
+        _render_tabella_rigature(df_vis, df_comp)
+
+    st.markdown(
+        """
+        <style>
+        div[class*="st-key-download_rig_test_"] button {height: 48px!important;background: #121920!important;border: 1px solid #26323B!important;border-radius: 5px!important;font-weight: 600!important;}
+        div[class*="st-key-edit_rig_history_"] button {height: 48px!important;background: #0079CF!important;border: 1px solid #0079CF!important;border-radius: 5px!important;font-weight: 600!important;}
+        div[class*="st-key-edit_rig_history_"] button p, div[class*="st-key-edit_rig_history_"] button svg {color: #F2F5F8!important;fill: #F2F5F8!important;}
+        div[class*="st-key-delete_rig_history_"] button {height: 48px!important;background: #121920!important;border: 1px solid #d9534f!important;border-radius: 5px!important;font-weight: 600!important;}
+        div[class*="st-key-delete_rig_history_"] button p, div[class*="st-key-delete_rig_history_"] button svg {color: #d9534f!important;fill: #d9534f!important;}
+        </style>
+        """, unsafe_allow_html=True
+    )
+
+    try:
+        pdf_rig=_crea_pdf_test_rigature(test,df_rows,df_comp.drop(columns=["foto_data", "foto_mime", "foto_data_2", "foto_mime_2"], errors="ignore")); pdf_err=None
+    except Exception as exc:
+        pdf_rig=b""; pdf_err=str(exc)
+    st.markdown('<div style="height:0.45rem"></div>',unsafe_allow_html=True)
+    d1,d2,d3=st.columns(3)
+    with d1:
+        st.download_button("Scarica test",data=pdf_rig,file_name=_nome_file_pdf_test_rigature(test),mime="application/pdf",icon=":material/download:",use_container_width=True,disabled=bool(pdf_err),key=f"download_rig_test_{sid}")
+    with d2:
+        if st.button("Modifica test",icon=":material/edit:",use_container_width=True,key=f"edit_rig_history_{sid}"):
+            _avvia_modifica_test_rigature(sid)
+            st.rerun()
+    with d3:
+        if st.button("Elimina test",icon=":material/delete:",use_container_width=True,key=f"delete_rig_history_{sid}"):
+            st.session_state[f"confirm_delete_rig_{sid}"]=True; st.rerun(scope="fragment")
+    if pdf_err: st.caption(f"PDF non disponibile: {pdf_err}")
+    if st.session_state.get(f"confirm_delete_rig_{sid}",False):
+        st.warning("Confermi l'eliminazione definitiva di questo test rigature manuali?")
+        q1,q2=st.columns(2)
+        with q1:
+            if st.button("Conferma eliminazione",icon=":material/delete_forever:",use_container_width=True,key=f"confirm_rig_yes_{sid}"):
+                conn=apri_connessione_database()
+                try:
+                    ids=[int(x[0]) for x in conn.execute("SELECT id FROM test_rigature_aste WHERE sessione_id=?",(sid,)).fetchall()]
+                    for rid in ids: conn.execute("DELETE FROM test_rigature_componenti WHERE test_rigatura_asta_id=?",(rid,))
+                    conn.execute("DELETE FROM test_rigature_aste WHERE sessione_id=?",(sid,)); conn.execute("DELETE FROM sessioni WHERE id=?",(sid,)); conn.commit()
+                finally: conn.close()
+                _invalida_cache_dati(); st.session_state.pop(f"confirm_delete_rig_{sid}",None); st.session_state["rig_test_history_notice"]="Test rigature manuali eliminato correttamente."; st.rerun()
+        with q2:
+            if st.button("Annulla",icon=":material/close:",use_container_width=True,key=f"confirm_rig_no_{sid}"):
+                st.session_state.pop(f"confirm_delete_rig_{sid}",None); st.rerun(scope="fragment")
+
+
+def _render_archivio_test_tenuta_dettaglio(test):
+    sid = int(test["id"])
+    metodo_label = _archivio_test_metodo(test, "tenuta")
+    catalogo_tenuta_map = None
+    a1,a2,a3,a4 = st.columns(4)
+    with a1: st.metric("Metodo test", metodo_label)
+    with a2: st.metric("Preparazioni testate", int(test.get("n_test") or 0))
+    with a3: st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
+    with a4: st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
+
+    st.markdown("##### Sessione")
+    i1,i2,i3=st.columns(3)
+    with i1:
+        st.markdown(f"**Data:** {str(test.get('data') or '—')}")
+        st.markdown(f"**Ora:** {str(test.get('ora') or '—')[:5]}")
+        st.markdown(f"**Luogo:** {str(test.get('luogo') or '—')}")
+    with i2:
+        st.markdown(f"**Meteo:** {str(test.get('meteo') or '—')}")
+        urv=test.get("umidita")
+        urtxt="Non disponibile" if urv is None or pd.isna(urv) else f"{int(round(float(urv)))} %"
+        st.markdown(f"**UR:** {urtxt}")
+        st.markdown(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
+    with i3:
+        st.markdown(f"**Note:** {str(test.get('note_clima') or '—')}")
+
+    st.markdown("##### Classificazione neve")
+    st.write(
+        f"Origine: **{str(test.get('snow_origine') or '—')}** · "
+        f"Consistenza: **{str(test.get('snow_consistenza') or '—')}** · "
+        f"Fondo: **{str(test.get('snow_fondo') or '—')}** · "
+        f"Umidità: **{str(test.get('snow_umidita') or '—')}**"
+    )
+    st.write(
+        f"Forma grano: **{_normalizza_forma_grano_testo(test.get('snow_forma_grano')) or '—'}** · "
+        f"Granulometria: **{str(test.get('snow_granulometria') or '—')}** · "
+        f"Caratteristiche: **{str(test.get('snow_caratteristiche') or '—')}**"
+    )
+    _render_foto_test_storico(sid, in_dialog=True)
+
+    df_det = leggi_df(
+        """
+        SELECT t.posizione AS "Posizione", t.numero_sci AS "Numero sci",
+               t.base_prodotto_id, t.sciolina_prodotto_id, t.copertura_prodotto_id,
+               t.base_prodotti_ids, t.sciolina_prodotti_ids, t.copertura_prodotti_ids,
+               CASE WHEN b.id IS NULL THEN '—' ELSE TRIM(COALESCE(b.marca,'') || CASE WHEN TRIM(COALESCE(b.marca,''))<>'' THEN ' - ' ELSE '' END || COALESCE(b.nome,'')) END AS "Base",
+               b.foto_data AS base_foto, b.foto_mime AS base_mime,
+               CASE WHEN sw.id IS NULL THEN '—' ELSE TRIM(COALESCE(sw.marca,'') || CASE WHEN TRIM(COALESCE(sw.marca,''))<>'' THEN ' - ' ELSE '' END || COALESCE(sw.nome,'')) END AS "Sciolina",
+               sw.foto_data AS sciolina_foto, sw.foto_mime AS sciolina_mime,
+               CASE WHEN c.id IS NULL THEN '—' ELSE TRIM(COALESCE(c.marca,'') || CASE WHEN TRIM(COALESCE(c.marca,''))<>'' THEN ' - ' ELSE '' END || COALESCE(c.nome,'')) END AS "Copertura",
+               c.foto_data AS copertura_foto, c.foto_mime AS copertura_mime,
+               t.base_mani AS "Mani Base", t.base_temp_app AS "T app Base (°C)",
+               t.base_macchinetta AS "Macch. Base", t.base_ferro AS "Ferro Base",
+               t.sciolina_mani AS "Mani Sciolina", t.sciolina_temp_app AS "T app Sciolina (°C)",
+               t.sciolina_macchinetta AS "Macch. Sciolina",
+               t.copertura_mani AS "Mani Copertura", t.copertura_temp_app AS "T app Copertura (°C)",
+               t.copertura_macchinetta AS "Macch. Copertura",
+               t.voto_tenuta AS "Tenuta", t.voto_scorrevolezza AS "Scorrevolezza",
+               COALESCE(t.note,'') AS "Note"
+        FROM test_tenuta_preparazioni t
+        LEFT JOIN catalogo_prodotti b ON b.id=t.base_prodotto_id
+        LEFT JOIN catalogo_prodotti sw ON sw.id=t.sciolina_prodotto_id
+        LEFT JOIN catalogo_prodotti c ON c.id=t.copertura_prodotto_id
+        WHERE t.sessione_id=?
+        ORDER BY CASE WHEN t.posizione IS NULL THEN 999999 ELSE t.posizione END, t.id
+        """, (sid,)
+    )
+    # Ricostruisce tutte le scioline presenti in ciascuna singola casella.
+    if not df_det.empty:
+        if catalogo_tenuta_map is None:
+            df_cat_tenuta_det = leggi_df(
+                """SELECT id, nome, marca, foto_data, foto_mime
+                   FROM catalogo_prodotti WHERE categoria='tenuta'"""
+            )
+            catalogo_tenuta_map = {}
+            for _, _p in df_cat_tenuta_det.iterrows():
+                _pid = int(_p["id"])
+                _marca = str(_p.get("marca") or "").strip()
+                _nome = str(_p.get("nome") or "").strip()
+                catalogo_tenuta_map[_pid] = {
+                    "nome_label": f"{_marca} - {_nome}" if _marca else _nome,
+                    "foto_data": _p.get("foto_data"),
+                    "foto_mime": _p.get("foto_mime"),
+                }
+        for _col_info in ["base_prodotti_info", "sciolina_prodotti_info", "copertura_prodotti_info"]:
+            df_det[_col_info] = pd.Series([None] * len(df_det), index=df_det.index, dtype="object")
+        for _idx, _r in df_det.iterrows():
+            for _strato, _pref in [("Base", "base"), ("Sciolina", "sciolina"), ("Copertura", "copertura")]:
+                _ids = _tenuta_ids_da_json(
+                    _r.get(f"{_pref}_prodotti_ids"),
+                    _r.get(f"{_pref}_prodotto_id"),
+                )
+                _info = _tenuta_info_prodotti_da_ids(_ids, catalogo_tenuta_map)
+                if _info:
+                    df_det.at[_idx, _strato] = " / ".join(x["nome"] for x in _info)
+                    df_det.at[_idx, f"{_pref}_foto"] = _info[0].get("foto_data")
+                    df_det.at[_idx, f"{_pref}_mime"] = _info[0].get("foto_mime")
+                df_det.at[_idx, f"{_pref}_prodotti_info"] = _info
+
+    df_cfg = leggi_df("SELECT colonne_attive, focus_test FROM test_tenuta_config WHERE sessione_id=?", (sid,))
+    cols_attive=[]
+    if not df_cfg.empty:
+        try:
+            cols_attive=[c for c in json.loads(str(df_cfg.iloc[0].get("colonne_attive") or "[]")) if c in TENUTA_FOCUS_STRATI.values()]
+        except Exception:
+            cols_attive=[]
+    if not cols_attive:
+        for _strato in TENUTA_FOCUS_STRATI.values():
+            _pref = _strato.lower()
+            if any(_tenuta_ids_da_json(r.get(f"{_pref}_prodotti_ids"), r.get(f"{_pref}_prodotto_id")) for r in df_det.to_dict("records")):
+                cols_attive.append(_strato)
+    focus_salvato = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
+    focus_storico = _tenuta_focus_normalizza(focus_salvato, cols_attive)
+    test["focus_test"] = focus_storico
+    visible=["Posizione","Numero sci"]
+    for _strato in ["Base","Sciolina","Copertura"]:
+        if _strato in cols_attive:
+            visible.extend([_strato, f"Mani {_strato}", f"T app {_strato} (°C)", f"Macch. {_strato}"])
+            if _strato == "Base":
+                visible.append("Ferro Base")
+    visible.extend(["Tenuta","Scorrevolezza","Note"])
+    visible=[c for c in visible if c in df_det.columns]
+    if not df_det.empty:
+        st.markdown("##### Podio test")
+        st.caption(f"**{focus_storico}** · La classifica è quella delle preparazioni; nel podio sono evidenziati gli strati oggetto del confronto. La tabella mantiene tutti i prodotti.")
+        _render_test_tenuta_podium(df_det, cols_attive, focus_storico)
+
+    st.markdown("##### Dettaglio test")
+    _render_test_tenuta_detail_table(df_det, cols_attive)
+
+    try:
+        pdf_tenuta=_crea_pdf_test_tenuta(test, df_det[visible])
+        pdf_err=None
+    except Exception as exc:
+        pdf_tenuta=b""
+        pdf_err=str(exc)
+
+    az1,az2,az3=st.columns(3)
+    with az1:
+        st.download_button(
+            "Scarica test", data=pdf_tenuta, file_name=_nome_file_pdf_test_tenuta(test),
+            mime="application/pdf", icon=":material/download:", use_container_width=True,
+            disabled=bool(pdf_err), key=f"download_tenuta_test_{sid}"
+        )
+    with az2:
+        if st.button("Modifica test", icon=":material/edit:", use_container_width=True, key=f"edit_tenuta_history_{sid}"):
+            _avvia_modifica_test_tenuta(sid)
+            st.rerun()
+    with az3:
+        if st.button("Elimina test", icon=":material/delete:", use_container_width=True, key=f"delete_tenuta_history_{sid}"):
+            st.session_state[f"confirm_delete_tenuta_{sid}"]=True
+            st.rerun(scope="fragment")
+
+    if pdf_err:
+        st.caption(f"PDF non disponibile: {pdf_err}")
+
+    if st.session_state.get(f"confirm_delete_tenuta_{sid}",False):
+        st.warning("Confermi l'eliminazione di questo test scioline di tenuta?")
+        q1,q2=st.columns(2)
+        with q1:
+            if st.button("Conferma eliminazione", type="primary", icon=":material/delete:", use_container_width=True, key=f"confirm_tenuta_yes_{sid}"):
+                conn=apri_connessione_database()
+                try:
+                    conn.execute("DELETE FROM test_tenuta_preparazioni WHERE sessione_id=?",(sid,))
+                    conn.execute("DELETE FROM test_tenuta_config WHERE sessione_id=?",(sid,))
+                    conn.execute("DELETE FROM sessioni WHERE id=?",(sid,))
+                    conn.commit()
+                finally:
+                    conn.close()
+                _invalida_cache_dati()
+                st.session_state.pop(f"confirm_delete_tenuta_{sid}",None)
+                st.session_state["tenuta_test_history_notice"]="Test scioline di tenuta eliminato correttamente."
+                st.rerun()
+        with q2:
+            if st.button("Annulla",icon=":material/close:",use_container_width=True,key=f"confirm_tenuta_no_{sid}"):
+                st.session_state.pop(f"confirm_delete_tenuta_{sid}",None)
+                st.rerun(scope="fragment")
+
+
 # ============================================================
 # PAGINE
 # ============================================================
@@ -16742,29 +17688,6 @@ with st.container(key="sector_page_content"):
                 border-radius: 14px 14px 0 0 !important;
             }
 
-            [data-testid="stMain"]:has([data-testid="stExpander"] > details[open])
-            [data-testid="stElementContainer"]:not(:has([data-testid="stExpander"] > details[open])):not(details[open] *) {
-                filter: blur(9px) brightness(0.78) saturate(0.72);
-                opacity: 0.38;
-                transition: filter 180ms ease, opacity 180ms ease;
-            }
-
-            [data-testid="stMain"]:has([data-testid="stExpander"] > details[open])
-            [data-testid="stExpander"] > details:not([open]):not(details[open] *) {
-                filter: blur(9px) brightness(0.78) saturate(0.72) !important;
-                opacity: 0.38 !important;
-                transition: filter 180ms ease, opacity 180ms ease;
-            }
-
-            [data-testid="stMain"] [data-testid="stElementContainer"]:has(
-                [data-testid="stExpander"] > details[open]
-            ),
-            [data-testid="stMain"] [data-testid="stExpander"]:has(> details[open]),
-            [data-testid="stMain"] [data-testid="stExpander"] > details[open] {
-                filter: none !important;
-                opacity: 1 !important;
-            }
-
             .zero-history-classification {
                 display: grid;
                 grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -16806,10 +17729,6 @@ with st.container(key="sector_page_content"):
             unsafe_allow_html=True,
         )
 
-        st.markdown(
-            '<div class="section-title">Storico zero test</div>',
-            unsafe_allow_html=True,
-        )
         if st.session_state.get("zero_history_notice"):
             st.success(st.session_state.pop("zero_history_notice"))
         st.write(
@@ -16818,7 +17737,7 @@ with st.container(key="sector_page_content"):
             "analisi di similarità."
         )
         st.caption(
-            "I test sono ordinati automaticamente dal più recente al più vecchio. "
+            "Puoi ordinare i test per data e filtrare per stagione. "
             "Media, deviazione standard, paio più simile e Δ vengono calcolati dai quattro passaggi."
         )
 
@@ -16864,310 +17783,7 @@ with st.container(key="sector_page_content"):
             """
         )
 
-        df_zero_prove_storico = leggi_df(
-            """
-            SELECT
-                z.sessione_id,
-                z.sci_id,
-                s.codice AS sci,
-                s.marca,
-                s.modello,
-                z.prova_numero,
-                z.tempo_sec,
-                z.note
-            FROM zero_test z
-            JOIN sci s ON s.id = z.sci_id
-            ORDER BY z.sessione_id, s.codice, z.prova_numero
-            """
-        )
-
-        if df_zero_storico.empty:
-            st.info("Non ci sono ancora Zero Test registrati.")
-        else:
-            st.markdown("#### Filtri")
-            filtro1, filtro2, filtro3, filtro4 = st.columns(4)
-
-            with filtro1:
-                luoghi_zero = ["Tutti"] + sorted(
-                    [
-                        str(v).strip()
-                        for v in df_zero_storico["luogo"].dropna().unique().tolist()
-                        if str(v).strip()
-                    ]
-                )
-                storico_zero_luogo = st.selectbox(
-                    "Luogo", luoghi_zero, key="zero_storico_filtro_luogo"
-                )
-
-            with filtro2:
-                storico_zero_consistenza = st.selectbox(
-                    "Consistenza superficiale",
-                    ["Tutte"] + _snow_option_groups_standard()["Consistenza"],
-                    key="zero_storico_filtro_consistenza",
-                )
-
-            with filtro3:
-                storico_zero_fondo = st.selectbox(
-                    "Fondo sottostante",
-                    ["Tutti"] + _snow_option_groups_standard()["Fondo sottostante"],
-                    key="zero_storico_filtro_fondo",
-                )
-
-            with filtro4:
-                storico_zero_intervallo = st.selectbox(
-                    "Intervallo",
-                    [
-                        "Tutti",
-                        "Ultimi 15 giorni",
-                        "Ultimi 30 giorni",
-                        "Ultimi 90 giorni",
-                        "Periodo personalizzato",
-                    ],
-                    key="zero_storico_filtro_intervallo",
-                )
-
-            date_zero = pd.to_datetime(df_zero_storico["data"], errors="coerce").dt.normalize()
-            date_valide_zero = date_zero.dropna()
-            intervallo_zero_personalizzato = None
-
-            if storico_zero_intervallo == "Periodo personalizzato":
-                if not date_valide_zero.empty:
-                    data_min_zero = date_valide_zero.min().date()
-                    data_max_zero = date_valide_zero.max().date()
-                else:
-                    oggi_zero = pd.Timestamp.today().normalize().date()
-                    data_min_zero = oggi_zero
-                    data_max_zero = oggi_zero
-
-                intervallo_zero_personalizzato = st.date_input(
-                    "Periodo personalizzato",
-                    value=(data_min_zero, data_max_zero),
-                    min_value=data_min_zero,
-                    max_value=data_max_zero,
-                    key="zero_storico_periodo_personalizzato",
-                    format="DD/MM/YYYY",
-                )
-
-            df_zero_filtrato = df_zero_storico.copy()
-            df_zero_filtrato["_data_filtraggio"] = pd.to_datetime(
-                df_zero_filtrato["data"], errors="coerce"
-            ).dt.normalize()
-
-            if storico_zero_luogo != "Tutti":
-                df_zero_filtrato = df_zero_filtrato[
-                    df_zero_filtrato["luogo"].astype(str).str.strip() == storico_zero_luogo
-                ]
-
-            if storico_zero_consistenza != "Tutte":
-                def _match_consistenza_zero(valore):
-                    voci = {v.strip() for v in str(valore or "").split(",") if v.strip()}
-                    return "Tutte" in voci or storico_zero_consistenza in voci
-
-                df_zero_filtrato = df_zero_filtrato[
-                    df_zero_filtrato["snow_consistenza"].apply(_match_consistenza_zero)
-                ]
-
-            if storico_zero_fondo != "Tutti":
-                def _match_fondo_zero(valore):
-                    voci = {v.strip() for v in str(valore or "").split(",") if v.strip()}
-                    return "Tutte" in voci or storico_zero_fondo in voci
-
-                df_zero_filtrato = df_zero_filtrato[
-                    df_zero_filtrato["snow_fondo"].apply(_match_fondo_zero)
-                ]
-
-            if storico_zero_intervallo in {
-                "Ultimi 15 giorni", "Ultimi 30 giorni", "Ultimi 90 giorni"
-            }:
-                giorni_zero = {
-                    "Ultimi 15 giorni": 15,
-                    "Ultimi 30 giorni": 30,
-                    "Ultimi 90 giorni": 90,
-                }[storico_zero_intervallo]
-                oggi_zero = pd.Timestamp.today().normalize()
-                inizio_zero = oggi_zero - pd.Timedelta(days=giorni_zero - 1)
-                df_zero_filtrato = df_zero_filtrato[
-                    (df_zero_filtrato["_data_filtraggio"] >= inizio_zero)
-                    & (df_zero_filtrato["_data_filtraggio"] <= oggi_zero)
-                ]
-            elif storico_zero_intervallo == "Periodo personalizzato":
-                if (
-                    isinstance(intervallo_zero_personalizzato, (tuple, list))
-                    and len(intervallo_zero_personalizzato) == 2
-                ):
-                    inizio_zero = pd.Timestamp(intervallo_zero_personalizzato[0]).normalize()
-                    fine_zero = pd.Timestamp(intervallo_zero_personalizzato[1]).normalize()
-                    if inizio_zero > fine_zero:
-                        inizio_zero, fine_zero = fine_zero, inizio_zero
-                    df_zero_filtrato = df_zero_filtrato[
-                        (df_zero_filtrato["_data_filtraggio"] >= inizio_zero)
-                        & (df_zero_filtrato["_data_filtraggio"] <= fine_zero)
-                    ]
-
-            df_zero_filtrato = df_zero_filtrato.drop(columns=["_data_filtraggio"], errors="ignore")
-            st.write(f"Zero test visualizzati: **{len(df_zero_filtrato)}**")
-
-            if df_zero_filtrato.empty:
-                st.warning("Nessuno Zero Test corrisponde ai filtri selezionati.")
-            else:
-                st.markdown('<div style="height:28px;"></div>', unsafe_allow_html=True)
-
-                zero_prove_per_sessione = {
-                    int(sessione_id): gruppo.reset_index(drop=True)
-                    for sessione_id, gruppo in df_zero_prove_storico.groupby("sessione_id", sort=False)
-                }
-
-                for _, sessione_zero in df_zero_filtrato.iterrows():
-                    sessione_id_zero = int(sessione_zero["id"])
-                    try:
-                        data_zero_label = pd.to_datetime(sessione_zero["data"]).strftime("%d/%m/%Y")
-                    except Exception:
-                        data_zero_label = str(sessione_zero.get("data") or "")
-
-                    ora_zero_label = str(sessione_zero.get("ora") or "").strip()
-                    luogo_zero_label = str(sessione_zero.get("luogo") or "—").strip()
-                    paia_zero_label = int(sessione_zero.get("paia_testati") or 0)
-                    batteria_zero_label = str(sessione_zero.get("zero_batteria") or "").strip() or "Batteria non specificata"
-                    titolo_zero = f"{data_zero_label} · {luogo_zero_label} · {batteria_zero_label}"
-
-                    with st.expander(titolo_zero, expanded=False):
-                        df_prove_sessione = zero_prove_per_sessione.get(
-                            sessione_id_zero,
-                            pd.DataFrame(columns=df_zero_prove_storico.columns),
-                        )
-                        df_tabella_zero = tabella_zero_test_da_risultati(df_prove_sessione)
-                        coppia_vicina = coppia_zero_test_piu_vicina(df_tabella_zero)
-
-                        if coppia_vicina:
-                            paio_a, paio_b, delta_vicino = coppia_vicina
-                            coppia_label = f"{paio_a} ↔ {paio_b} · Δ {delta_vicino:.2f} s"
-                        else:
-                            coppia_label = "—"
-
-                        met1, met2, met3 = st.columns(3)
-                        with met1:
-                            st.metric("Paia testati", paia_zero_label)
-                        with met2:
-                            st.metric("Passaggi registrati", int(sessione_zero.get("passaggi_registrati") or 0))
-                        with met3:
-                            st.metric("Coppia più vicina", coppia_label)
-
-                        st.markdown("##### Sessione")
-                        info1, info2, info3 = st.columns(3)
-                        with info1:
-                            st.markdown(f"**Luogo:** {luogo_zero_label or '—'}")
-                            st.markdown(f"**Data:** {data_zero_label}")
-                            st.markdown(f"**Ora:** {ora_zero_label or '—'}")
-                            modello_zero = str(sessione_zero.get("zero_modello_sci") or "").strip()
-                            st.markdown(f"**Modello sci:** {modello_zero or '—'}")
-                        with info2:
-                            t_aria = sessione_zero.get("temperatura_aria")
-                            t_neve = sessione_zero.get("temperatura_neve")
-                            t_aria_txt = f"{float(t_aria):.1f} °C" if pd.notna(t_aria) else "—"
-                            t_neve_txt = f"{float(t_neve):.1f} °C" if pd.notna(t_neve) else "—"
-                            st.markdown(f"**Temperatura aria:** {t_aria_txt}")
-                            st.markdown(f"**Temperatura neve:** {t_neve_txt}")
-                        with info3:
-                            umidita_zero = sessione_zero.get("umidita")
-                            ur_txt = f"{float(umidita_zero):.0f} %" if pd.notna(umidita_zero) else "Non disponibile"
-                            st.markdown(f"**Umidità relativa:** {ur_txt}")
-                            meteo_zero = str(sessione_zero.get("meteo") or "").strip()
-                            st.markdown(f"**Meteo:** {meteo_zero or '—'}")
-                            note_zero = str(sessione_zero.get("note") or "").strip()
-                            st.markdown(f"**Note:** {note_zero or '—'}")
-
-                        st.markdown("##### Classificazione neve")
-                        classificazione_zero = [
-                            ("Origine", sessione_zero.get("snow_origine")),
-                            ("Consistenza superficiale", sessione_zero.get("snow_consistenza")),
-                            ("Fondo sottostante", sessione_zero.get("snow_fondo")),
-                            ("Umidità neve", sessione_zero.get("snow_umidita")),
-                            ("Forma grano", _normalizza_forma_grano_testo(sessione_zero.get("snow_forma_grano"))),
-                            ("Granulometria", sessione_zero.get("snow_granulometria")),
-                            ("Caratteristiche", sessione_zero.get("snow_caratteristiche")),
-                        ]
-                        class_html = '<div class="zero-history-classification">'
-                        for etichetta_zero, valore_zero in classificazione_zero:
-                            valore_pulito = str(valore_zero or "").strip() or "—"
-                            class_html += (
-                                '<div class="zero-history-classification-item">'
-                                f'<div class="zero-history-classification-label">{html_escape(etichetta_zero)}</div>'
-                                f'<div class="zero-history-classification-value">{html_escape(valore_pulito)}</div>'
-                                '</div>'
-                            )
-                        class_html += '</div>'
-                        st.markdown(class_html, unsafe_allow_html=True)
-                        _render_foto_test_storico(sessione_id_zero)
-
-                        st.markdown("##### Dettaglio zero test")
-                        st.dataframe(
-                            df_tabella_zero,
-                            use_container_width=True,
-                            hide_index=True,
-                            column_config={
-                                "Paio": st.column_config.NumberColumn("Paio", format="%d", width="small"),
-                                "P1 (s)": st.column_config.NumberColumn("P1", format="%.2f", width="small"),
-                                "P2 (s)": st.column_config.NumberColumn("P2", format="%.2f", width="small"),
-                                "P3 (s)": st.column_config.NumberColumn("P3", format="%.2f", width="small"),
-                                "P4 (s)": st.column_config.NumberColumn("P4", format="%.2f", width="small"),
-                                "Media (s)": st.column_config.NumberColumn("Media", format="%.2f", width="small"),
-                                "SD (s)": st.column_config.NumberColumn("Dev. std.", format="%.2f", width="small"),
-                                "Paio più simile": st.column_config.NumberColumn("Paio simile", format="%d", width="medium"),
-                                "Δ dal più simile (s)": st.column_config.NumberColumn("Δ simile", format="%.2f", width="medium"),
-                                "Note": st.column_config.TextColumn("Note", width="medium"),
-                            },
-                        )
-
-                        st.markdown('<div style="height:0.75rem"></div>', unsafe_allow_html=True)
-                        az1, az2 = st.columns(2)
-                        with az1:
-                            if st.button(
-                                "Modifica test",
-                                icon=":material/edit:",
-                                use_container_width=True,
-                                key=f"edit_zero_history_{sessione_id_zero}",
-                            ):
-                                st.session_state["zero_edit_session_id"] = int(sessione_id_zero)
-                                st.session_state["zero_insert_open"] = True
-                                st.rerun()
-                        with az2:
-                            if st.button(
-                                "Elimina test",
-                                icon=":material/delete:",
-                                use_container_width=True,
-                                key=f"delete_zero_history_{sessione_id_zero}",
-                            ):
-                                st.session_state[f"confirm_delete_zero_{sessione_id_zero}"] = True
-                                st.rerun()
-
-                        if st.session_state.get(f"confirm_delete_zero_{sessione_id_zero}", False):
-                            st.warning(
-                                "Confermi l'eliminazione di questo Zero Test? I tempi registrati verranno cancellati. "
-                                "La sessione ambientale rimarrà disponibile per eventuali altri test."
-                            )
-                            conf1, conf2 = st.columns(2)
-                            with conf1:
-                                if st.button(
-                                    "Conferma eliminazione",
-                                    type="primary",
-                                    use_container_width=True,
-                                    key=f"confirm_delete_zero_yes_{sessione_id_zero}",
-                                ):
-                                    esegui(
-                                        "DELETE FROM zero_test WHERE sessione_id = ?",
-                                        (int(sessione_id_zero),),
-                                    )
-                                    st.session_state.pop(f"confirm_delete_zero_{sessione_id_zero}", None)
-                                    st.session_state["zero_history_notice"] = "Zero test eliminato correttamente."
-                                    st.rerun()
-                            with conf2:
-                                if st.button(
-                                    "Annulla",
-                                    use_container_width=True,
-                                    key=f"confirm_delete_zero_no_{sessione_id_zero}",
-                                ):
-                                    st.session_state.pop(f"confirm_delete_zero_{sessione_id_zero}", None)
-                                    st.rerun()
+        _render_archivio_test(df_zero_storico, "zero")
 
     elif pagina == "Test prodotti scorrimento":
         mostra_banner(
@@ -17176,7 +17792,6 @@ with st.container(key="sector_page_content"):
         )
         _stile_moduli_test()
 
-        st.markdown('<div class="section-title">Storico test prodotti scorrimento</div>', unsafe_allow_html=True)
         if st.session_state.get("scroll_history_notice"):
             st.success(st.session_state.pop("scroll_history_notice"))
         st.write(
@@ -17204,379 +17819,7 @@ with st.container(key="sector_page_content"):
             """
         )
 
-        if df_scroll_storico.empty:
-            st.info("Non ci sono ancora test prodotti scorrimento registrati.")
-        else:
-            st.markdown("#### Filtri")
-            fs1, fs2, fs3 = st.columns(3)
-            with fs1:
-                luoghi = ["Tutti"] + sorted([str(v).strip() for v in df_scroll_storico["luogo"].dropna().unique().tolist() if str(v).strip()])
-                filtro_luogo_scroll = st.selectbox("Luogo", luoghi, key="scroll_history_place")
-            with fs2:
-                metodi = ["Tutti"] + sorted([str(v).replace("Test prodotti scorrimento · ", "").strip() for v in df_scroll_storico["tipo_test"].dropna().unique().tolist() if str(v).strip()])
-                filtro_metodo_scroll = st.selectbox("Metodo", metodi, key="scroll_history_method")
-            with fs3:
-                filtro_intervallo_scroll = st.selectbox("Intervallo", ["Tutti", "Ultimi 15 giorni", "Ultimi 30 giorni", "Ultimi 90 giorni"], key="scroll_history_period")
-
-            df_scroll_filtrato = df_scroll_storico.copy()
-            if filtro_luogo_scroll != "Tutti":
-                df_scroll_filtrato = df_scroll_filtrato[df_scroll_filtrato["luogo"].astype(str).str.strip() == filtro_luogo_scroll]
-            if filtro_metodo_scroll != "Tutti":
-                df_scroll_filtrato = df_scroll_filtrato[df_scroll_filtrato["tipo_test"].astype(str).str.contains(filtro_metodo_scroll, regex=False)]
-            if filtro_intervallo_scroll != "Tutti":
-                giorni = {"Ultimi 15 giorni":15, "Ultimi 30 giorni":30, "Ultimi 90 giorni":90}[filtro_intervallo_scroll]
-                d = pd.to_datetime(df_scroll_filtrato["data"], errors="coerce").dt.normalize()
-                oggi = pd.Timestamp.today().normalize()
-                df_scroll_filtrato = df_scroll_filtrato[(d >= oggi-pd.Timedelta(days=giorni-1)) & (d <= oggi)]
-
-            st.write(f"Test visualizzati: **{len(df_scroll_filtrato)}**")
-
-            for _, test in df_scroll_filtrato.iterrows():
-                sid = int(test["id"])
-                data_label = _formatta_data_storico(test.get("data")) if '_formatta_data_storico' in globals() else str(test.get("data") or "")
-                luogo = str(test.get("luogo") or "—")
-                metodo = str(test.get("tipo_test") or "Test prodotti scorrimento").replace("Test prodotti scorrimento · ", "")
-                titolo = f"{data_label} · {luogo} · {metodo}"
-                with st.expander(titolo):
-                    df_righe = leggi_df(
-                        """
-                        SELECT a.posizione, a.numero_sci,
-                               a.base_prodotto_id AS base_id,
-                               a.paraffina_prodotto_id AS paraffina_id,
-                               a.top_coating_prodotto_id AS top_coating_id,
-                               a.liquido_prodotto_id AS liquido_id,
-                               COALESCE(pb.marca || ' - ' || pb.nome, pb.nome, '—') AS base,
-                               pb.foto_data AS base_foto, pb.foto_mime AS base_mime,
-                               COALESCE(pp.marca || ' - ' || pp.nome, pp.nome, '—') AS paraffina,
-                               pp.foto_data AS paraffina_foto, pp.foto_mime AS paraffina_mime,
-                               COALESCE(pt.marca || ' - ' || pt.nome, pt.nome, '—') AS top_coating,
-                               pt.foto_data AS top_foto, pt.foto_mime AS top_mime,
-                               COALESCE(pl.marca || ' - ' || pl.nome, pl.nome, '—') AS liquido,
-                               pl.foto_data AS liquido_foto, pl.foto_mime AS liquido_mime,
-                               a.base_metodo_app, a.base_lavorazione, a.base_lucidatura,
-                               a.paraffina_metodo_app, a.paraffina_lavorazione, a.paraffina_lucidatura,
-                               a.top_coating_metodo_app, a.top_coating_lavorazione, a.top_coating_lucidatura,
-                               a.liquido_metodo_app, a.liquido_lavorazione, a.liquido_lucidatura,
-                               a.note
-                        FROM test_scorrimento_aste a
-                        LEFT JOIN catalogo_prodotti pb ON pb.id = a.base_prodotto_id
-                        LEFT JOIN catalogo_prodotti pp ON pp.id = a.paraffina_prodotto_id
-                        LEFT JOIN catalogo_prodotti pt ON pt.id = a.top_coating_prodotto_id
-                        LEFT JOIN catalogo_prodotti pl ON pl.id = a.liquido_prodotto_id
-                        WHERE a.sessione_id = ?
-                        ORDER BY a.id
-                        """, (sid,)
-                    )
-                    combinazioni_testate = len(df_righe) if not df_righe.empty else int(test.get("righe_test") or 0)
-
-                    tipo_prodotti_testati_storico = _normalizza_tipo_prodotti_test_scorrimento(
-                        test.get("categoria_test_scorrimento")
-                    )
-                    confronto_label = tipo_prodotti_testati_storico.replace("Test ", "", 1).capitalize()
-
-                    c1, c2, c3, c4, c5 = st.columns(5)
-                    with c1:
-                        st.metric("Metodo test", metodo)
-                    with c2:
-                        st.metric("Confronto", confronto_label)
-                    with c3:
-                        st.metric("Prodotti/combinazioni testati", combinazioni_testate)
-                    with c4:
-                        st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
-                    with c5:
-                        st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
-
-                    st.markdown("##### Sessione")
-                    sc1, sc2, sc3 = st.columns(3)
-                    with sc1:
-                        st.write(f"**Data:** {data_label}")
-                        st.write(f"**Luogo:** {luogo}")
-                    with sc2:
-                        st.write(f"**Ora:** {str(test.get('ora') or '—')[:5]}")
-                        st.write(f"**Meteo:** {str(test.get('meteo') or '—')}")
-                    with sc3:
-                        ur = test.get("umidita")
-                        st.write(f"**UR:** {'—' if pd.isna(ur) else str(int(round(float(ur)))) + ' %'}")
-                        st.write(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
-
-                    st.markdown(
-                        """
-                        <style>
-                        .scroll-snow-classification {
-                            display: grid;
-                            grid-template-columns: repeat(3, minmax(0, 1fr));
-                            gap: 0.65rem;
-                            margin: 0.35rem 0 1rem 0;
-                        }
-                        .scroll-snow-classification-item {
-                            background: #121920;
-                            border: 1px solid #26323B;
-                            border-radius: 10px;
-                            padding: 0.62rem 0.72rem;
-                            min-height: 66px;
-                        }
-                        .scroll-snow-classification-label {
-                            color: #AAB7C2;
-                            font-size: 0.68rem;
-                            font-weight: 800;
-                            letter-spacing: 0.055em;
-                            text-transform: uppercase;
-                            margin-bottom: 0.2rem;
-                        }
-                        .scroll-snow-classification-value {
-                            color: #F2F5F8;
-                            font-size: 0.86rem;
-                            font-weight: 600;
-                            line-height: 1.35;
-                        }
-                        @media (max-width: 900px) {
-                            .scroll-snow-classification {
-                                grid-template-columns: 1fr;
-                            }
-                        }
-                        </style>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                    st.markdown("##### Tipologia neve")
-                    classificazione_scroll = [
-                        ("Origine", test.get("snow_origine")),
-                        ("Consistenza superficiale", test.get("snow_consistenza")),
-                        ("Fondo sottostante", test.get("snow_fondo")),
-                        ("Umidità neve", test.get("snow_umidita")),
-                        ("Forma grano", _normalizza_forma_grano_testo(test.get("snow_forma_grano"))),
-                        ("Granulometria", test.get("snow_granulometria")),
-                        ("Caratteristiche", test.get("snow_caratteristiche")),
-                    ]
-                    class_html_scroll = '<div class="scroll-snow-classification">'
-                    for etichetta_scroll, valore_scroll in classificazione_scroll:
-                        valore_pulito_scroll = str(valore_scroll or "").strip() or "—"
-                        class_html_scroll += (
-                            '<div class="scroll-snow-classification-item">'
-                            f'<div class="scroll-snow-classification-label">{html_escape(etichetta_scroll)}</div>'
-                            f'<div class="scroll-snow-classification-value">{html_escape(valore_pulito_scroll)}</div>'
-                            '</div>'
-                        )
-                    class_html_scroll += '</div>'
-                    st.markdown(class_html_scroll, unsafe_allow_html=True)
-                    _render_foto_test_storico(sid)
-
-                    if not df_righe.empty:
-                        st.markdown("##### Podio test")
-                        if tipo_prodotti_testati_storico != "Test combinazioni":
-                            st.caption(
-                                "Sul podio sono mostrati solo i prodotti oggetto del confronto: "
-                                f"**{confronto_label}**. La tabella sotto mantiene la preparazione completa dello sci."
-                            )
-                        _render_test_scorrimento_podium(
-                            df_righe,
-                            tipo_prodotti_testati_storico,
-                        )
-
-                        st.markdown("##### Dettaglio test")
-
-                        ordine_key = f"scroll_history_order_{sid}"
-                        if ordine_key not in st.session_state:
-                            st.session_state[ordine_key] = "sci"
-
-                        ord1, ord2, ord_spacer = st.columns([1.35, 1.15, 4.5])
-                        with ord1:
-                            if st.button(
-                                "↕ Riordina per classifica",
-                                use_container_width=True,
-                                key=f"scroll_history_rank_{sid}",
-                            ):
-                                st.session_state[ordine_key] = "classifica"
-                                st.rerun()
-                        with ord2:
-                            if st.button(
-                                "↺ Ordine sci",
-                                use_container_width=True,
-                                key=f"scroll_history_ski_{sid}",
-                            ):
-                                st.session_state[ordine_key] = "sci"
-                                st.rerun()
-
-                        df_righe_visual = df_righe.copy()
-                        if st.session_state.get(ordine_key) == "classifica":
-                            df_righe_visual["_pos_sort"] = pd.to_numeric(
-                                df_righe_visual["posizione"], errors="coerce"
-                            )
-                            df_righe_visual = df_righe_visual.sort_values(
-                                by=["_pos_sort"], na_position="last", kind="stable"
-                            ).drop(columns=["_pos_sort"]).reset_index(drop=True)
-                        else:
-                            df_righe_visual["_ski_sort"] = df_righe_visual["numero_sci"].apply(
-                                _chiave_ordine_numero_sci
-                            )
-                            df_righe_visual = df_righe_visual.sort_values(
-                                by=["_ski_sort"], kind="stable"
-                            ).drop(columns=["_ski_sort"]).reset_index(drop=True)
-
-                        stato_ordine = (
-                            "Classifica per posizione"
-                            if st.session_state.get(ordine_key) == "classifica"
-                            else "Ordine per numero sci"
-                        )
-                        st.caption(f"Visualizzazione: {stato_ordine}")
-                        _render_test_scorrimento_detail_table(df_righe_visual)
-
-                    st.markdown(
-                        """
-                        <style>
-                        /* Azioni storico test: stessa gerarchia visiva usata in Sector G2 Lab */
-                        div[class*="st-key-download_scroll_test_"] button {
-                            height: 48px !important;
-                            background: #121920 !important;
-                            border: 1px solid #26323B !important;
-                            border-radius: 5px !important;
-                            box-shadow: none !important;
-                            font-weight: 600 !important;
-                        }
-                        div[class*="st-key-download_scroll_test_"] button p,
-                        div[class*="st-key-download_scroll_test_"] button svg {
-                            color: #F2F5F8 !important;
-                            fill: #F2F5F8 !important;
-                            font-weight: 600 !important;
-                        }
-                        div[class*="st-key-download_scroll_test_"] button:hover {
-                            background: #121920 !important;
-                            border-color: #26323B !important;
-                        }
-
-                        div[class*="st-key-edit_scroll_history_"] button {
-                            height: 48px !important;
-                            background: #0079CF !important;
-                            border: 1px solid #0079CF !important;
-                            border-radius: 5px !important;
-                            box-shadow: none !important;
-                            font-weight: 600 !important;
-                        }
-                        div[class*="st-key-edit_scroll_history_"] button p,
-                        div[class*="st-key-edit_scroll_history_"] button svg {
-                            color: #F2F5F8 !important;
-                            fill: #F2F5F8 !important;
-                            font-weight: 600 !important;
-                        }
-                        div[class*="st-key-edit_scroll_history_"] button:hover {
-                            background: #0079CF !important;
-                            border-color: #0079CF !important;
-                        }
-
-                        div[class*="st-key-delete_scroll_history_"] button {
-                            height: 48px !important;
-                            background: #121920 !important;
-                            border: 1px solid #d9534f !important;
-                            border-radius: 5px !important;
-                            box-shadow: none !important;
-                            font-weight: 600 !important;
-                        }
-                        div[class*="st-key-delete_scroll_history_"] button p,
-                        div[class*="st-key-delete_scroll_history_"] button svg {
-                            color: #d9534f !important;
-                            fill: #d9534f !important;
-                            font-weight: 600 !important;
-                        }
-                        div[class*="st-key-delete_scroll_history_"] button:hover {
-                            background: #d9534f !important;
-                            border-color: #d9534f !important;
-                        }
-                        div[class*="st-key-delete_scroll_history_"] button:hover p,
-                        div[class*="st-key-delete_scroll_history_"] button:hover svg {
-                            color: #F2F5F8 !important;
-                            fill: #F2F5F8 !important;
-                        }
-
-                        div[class*="st-key-confirm_scroll_yes_"] button {
-                            height: 46px !important;
-                            background: #d9534f !important;
-                            border: 1px solid #d9534f !important;
-                            color: #F2F5F8 !important;
-                            border-radius: 5px !important;
-                            font-weight: 600 !important;
-                        }
-                        div[class*="st-key-confirm_scroll_yes_"] button p,
-                        div[class*="st-key-confirm_scroll_yes_"] button svg {
-                            color: #F2F5F8 !important;
-                            fill: #F2F5F8 !important;
-                        }
-                        </style>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-
-                    try:
-                        pdf_test_scorrimento = _crea_pdf_test_scorrimento(
-                            test, df_righe.drop(columns=["base_foto", "base_mime", "paraffina_foto", "paraffina_mime", "top_foto", "top_mime", "liquido_foto", "liquido_mime"], errors="ignore")
-                        )
-                        errore_pdf_test = None
-                    except Exception as exc:
-                        pdf_test_scorrimento = b""
-                        errore_pdf_test = str(exc)
-
-                    st.markdown('<div style="height:0.45rem"></div>', unsafe_allow_html=True)
-                    download_c, edit_c, delete_c = st.columns(3)
-                    with download_c:
-                        st.download_button(
-                            "Scarica test",
-                            data=pdf_test_scorrimento,
-                            file_name=_nome_file_pdf_test_scorrimento(test),
-                            mime="application/pdf",
-                            icon=":material/download:",
-                            use_container_width=True,
-                            disabled=bool(errore_pdf_test),
-                            key=f"download_scroll_test_{sid}",
-                        )
-                    with edit_c:
-                        if st.button(
-                            "Modifica test",
-                            icon=":material/edit:",
-                            use_container_width=True,
-                            key=f"edit_scroll_history_{sid}",
-                        ):
-                            st.session_state["scroll_edit_session_id"] = sid
-                            st.session_state.pop("scroll_edit_loaded_id", None)
-                            for k in ["scroll_rods_table_data", "scroll_rods_table_n"]:
-                                st.session_state.pop(k, None)
-                            st.rerun()
-                    with delete_c:
-                        if st.button(
-                            "Elimina test",
-                            icon=":material/delete:",
-                            use_container_width=True,
-                            key=f"delete_scroll_history_{sid}",
-                        ):
-                            st.session_state[f"confirm_delete_scroll_{sid}"] = True
-                            st.rerun()
-
-                    if errore_pdf_test:
-                        st.caption(f"PDF non disponibile: {errore_pdf_test}")
-
-                    if st.session_state.get(f"confirm_delete_scroll_{sid}", False):
-                        st.warning("Confermi l'eliminazione definitiva di questo test prodotti scorrimento?")
-                        dc1, dc2 = st.columns(2)
-                        with dc1:
-                            if st.button(
-                                "Conferma eliminazione",
-                                icon=":material/delete_forever:",
-                                use_container_width=True,
-                                key=f"confirm_scroll_yes_{sid}",
-                            ):
-                                esegui("DELETE FROM test_scorrimento_aste WHERE sessione_id = ?", (sid,))
-                                esegui("DELETE FROM sessioni WHERE id = ?", (sid,))
-                                st.session_state.pop(f"confirm_delete_scroll_{sid}", None)
-                                _invalida_cache_dati()
-                                st.session_state["scroll_history_notice"] = "Test prodotti scorrimento eliminato correttamente."
-                                st.rerun()
-                        with dc2:
-                            if st.button(
-                                "Annulla",
-                                icon=":material/close:",
-                                use_container_width=True,
-                                key=f"confirm_scroll_no_{sid}",
-                            ):
-                                st.session_state.pop(f"confirm_delete_scroll_{sid}", None)
-                                st.rerun()
+        _render_archivio_test(df_scroll_storico, "scroll")
 
     elif pagina == "Test rigature manuali":
         mostra_banner(
@@ -17585,7 +17828,6 @@ with st.container(key="sector_page_content"):
         )
         _stile_moduli_test()
 
-        st.markdown('<div class="section-title">Storico test rigature manuali</div>', unsafe_allow_html=True)
         if st.session_state.get("rig_test_history_notice"):
             st.success(st.session_state.pop("rig_test_history_notice"))
         st.write("Archivio dei test rigature manuali. Apri un test per vedere condizioni, combinazioni e classifica.")
@@ -17611,134 +17853,7 @@ with st.container(key="sector_page_content"):
             """
         )
 
-        if df_rig_storico.empty:
-            st.info("Non ci sono ancora test rigature manuali registrati.")
-        else:
-            st.markdown("#### Filtri")
-            fr1, fr2, fr3 = st.columns(3)
-            with fr1:
-                luoghi = ["Tutti"] + sorted([str(v).strip() for v in df_rig_storico["luogo"].dropna().unique().tolist() if str(v).strip()])
-                filtro_luogo_rig = st.selectbox("Luogo", luoghi, key="rig_test_history_place")
-            with fr2:
-                metodi = ["Tutti"] + sorted([str(v).replace("Test rigature manuali · ", "").strip() for v in df_rig_storico["tipo_test"].dropna().unique().tolist() if str(v).strip()])
-                filtro_metodo_rig = st.selectbox("Metodo", metodi, key="rig_test_history_method")
-            with fr3:
-                filtro_periodo_rig = st.selectbox("Intervallo", ["Tutti", "Ultimi 15 giorni", "Ultimi 30 giorni", "Ultimi 90 giorni"], key="rig_test_history_period")
-
-            df_rig_filtrato = df_rig_storico.copy()
-            if filtro_luogo_rig != "Tutti":
-                df_rig_filtrato = df_rig_filtrato[df_rig_filtrato["luogo"].astype(str).str.strip() == filtro_luogo_rig]
-            if filtro_metodo_rig != "Tutti":
-                df_rig_filtrato = df_rig_filtrato[df_rig_filtrato["tipo_test"].astype(str).str.contains(filtro_metodo_rig, regex=False)]
-            if filtro_periodo_rig != "Tutti":
-                giorni = {"Ultimi 15 giorni":15, "Ultimi 30 giorni":30, "Ultimi 90 giorni":90}[filtro_periodo_rig]
-                dd = pd.to_datetime(df_rig_filtrato["data"], errors="coerce").dt.normalize()
-                oggi = pd.Timestamp.today().normalize()
-                df_rig_filtrato = df_rig_filtrato[(dd >= oggi-pd.Timedelta(days=giorni-1)) & (dd <= oggi)]
-
-            st.write(f"Test visualizzati: **{len(df_rig_filtrato)}**")
-            for _, test in df_rig_filtrato.iterrows():
-                sid = int(test["id"])
-                data_label = _formatta_data_storico(test.get("data")) if '_formatta_data_storico' in globals() else str(test.get("data") or "")
-                luogo = str(test.get("luogo") or "—")
-                metodo = str(test.get("tipo_test") or "Test rigature manuali").replace("Test rigature manuali · ", "")
-                with st.expander(f"{data_label} · {luogo} · {metodo}"):
-                    df_rows, df_comp = _carica_righe_test_rigature(sid)
-                    max_cols = int(df_comp["colonna_numero"].max()) if not df_comp.empty else 0
-                    c1,c2,c3,c4,c5 = st.columns(5)
-                    with c1: st.metric("Metodo test", metodo)
-                    with c2: st.metric("Combinazioni testate", len(df_rows))
-                    with c3: st.metric("Rigature per sci", max_cols if max_cols else "—")
-                    with c4: st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
-                    with c5: st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
-
-                    st.markdown("##### Sessione")
-                    sc1,sc2,sc3=st.columns(3)
-                    with sc1:
-                        st.write(f"**Data:** {data_label}"); st.write(f"**Luogo:** {luogo}")
-                    with sc2:
-                        st.write(f"**Ora:** {str(test.get('ora') or '—')[:5]}"); st.write(f"**Meteo:** {str(test.get('meteo') or '—')}")
-                    with sc3:
-                        ur=test.get("umidita")
-                        st.write(f"**UR:** {'—' if pd.isna(ur) else str(int(round(float(ur)))) + ' %'}")
-                        st.write(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
-                    note_clima_storico = str(test.get("note_clima") or "").strip()
-                    if note_clima_storico:
-                        st.write(f"**Note:** {note_clima_storico}")
-
-                    st.markdown("##### Tipologia neve")
-                    classif=[("Origine",test.get("snow_origine")),("Consistenza",test.get("snow_consistenza")),("Fondo",test.get("snow_fondo")),("Umidità",test.get("snow_umidita")),("Forma grano",test.get("snow_forma_grano")),("Granulometria",test.get("snow_granulometria")),("Caratteristiche",test.get("snow_caratteristiche"))]
-                    cc=st.columns(4)
-                    for idx,(lab,val) in enumerate(classif):
-                        with cc[idx%4]:
-                            st.caption(lab.upper()); st.write(str(val or "—"))
-                    _render_foto_test_storico(sid)
-
-                    if not df_rows.empty:
-                        st.markdown("##### Podio test")
-                        _render_podio_rigature(df_rows, df_comp)
-                        st.markdown("##### Dettaglio test")
-                        order_key=f"rig_test_history_order_{sid}"
-                        if order_key not in st.session_state: st.session_state[order_key]="sci"
-                        o1,o2,_=st.columns([1.35,1.15,4.5])
-                        with o1:
-                            if st.button("↕ Riordina per classifica",use_container_width=True,key=f"rig_hist_rank_{sid}"):
-                                st.session_state[order_key]="classifica"; st.rerun()
-                        with o2:
-                            if st.button("↺ Ordine sci",use_container_width=True,key=f"rig_hist_ski_{sid}"):
-                                st.session_state[order_key]="sci"; st.rerun()
-                        df_vis=df_rows.copy()
-                        if st.session_state[order_key]=="classifica":
-                            df_vis["_sort"]=pd.to_numeric(df_vis["posizione"],errors="coerce")
-                            df_vis=df_vis.sort_values("_sort",na_position="last",kind="stable").drop(columns=["_sort"]).reset_index(drop=True)
-                        else:
-                            df_vis["_sort"]=df_vis["numero_sci"].apply(_chiave_ordine_numero_sci)
-                            df_vis=df_vis.sort_values("_sort",kind="stable").drop(columns=["_sort"]).reset_index(drop=True)
-                        _render_tabella_rigature(df_vis, df_comp)
-
-                    st.markdown(
-                        """
-                        <style>
-                        div[class*="st-key-download_rig_test_"] button {height: 48px!important;background: #121920!important;border: 1px solid #26323B!important;border-radius: 5px!important;font-weight: 600!important;}
-                        div[class*="st-key-edit_rig_history_"] button {height: 48px!important;background: #0079CF!important;border: 1px solid #0079CF!important;border-radius: 5px!important;font-weight: 600!important;}
-                        div[class*="st-key-edit_rig_history_"] button p, div[class*="st-key-edit_rig_history_"] button svg {color: #F2F5F8!important;fill: #F2F5F8!important;}
-                        div[class*="st-key-delete_rig_history_"] button {height: 48px!important;background: #121920!important;border: 1px solid #d9534f!important;border-radius: 5px!important;font-weight: 600!important;}
-                        div[class*="st-key-delete_rig_history_"] button p, div[class*="st-key-delete_rig_history_"] button svg {color: #d9534f!important;fill: #d9534f!important;}
-                        </style>
-                        """, unsafe_allow_html=True
-                    )
-
-                    try:
-                        pdf_rig=_crea_pdf_test_rigature(test,df_rows,df_comp.drop(columns=["foto_data", "foto_mime", "foto_data_2", "foto_mime_2"], errors="ignore")); pdf_err=None
-                    except Exception as exc:
-                        pdf_rig=b""; pdf_err=str(exc)
-                    st.markdown('<div style="height:0.45rem"></div>',unsafe_allow_html=True)
-                    d1,d2,d3=st.columns(3)
-                    with d1:
-                        st.download_button("Scarica test",data=pdf_rig,file_name=_nome_file_pdf_test_rigature(test),mime="application/pdf",icon=":material/download:",use_container_width=True,disabled=bool(pdf_err),key=f"download_rig_test_{sid}")
-                    with d2:
-                        if st.button("Modifica test",icon=":material/edit:",use_container_width=True,key=f"edit_rig_history_{sid}"):
-                            _avvia_modifica_test_rigature(sid)
-                            st.rerun()
-                    with d3:
-                        if st.button("Elimina test",icon=":material/delete:",use_container_width=True,key=f"delete_rig_history_{sid}"):
-                            st.session_state[f"confirm_delete_rig_{sid}"]=True; st.rerun()
-                    if pdf_err: st.caption(f"PDF non disponibile: {pdf_err}")
-                    if st.session_state.get(f"confirm_delete_rig_{sid}",False):
-                        st.warning("Confermi l'eliminazione definitiva di questo test rigature manuali?")
-                        q1,q2=st.columns(2)
-                        with q1:
-                            if st.button("Conferma eliminazione",icon=":material/delete_forever:",use_container_width=True,key=f"confirm_rig_yes_{sid}"):
-                                conn=apri_connessione_database()
-                                try:
-                                    ids=[int(x[0]) for x in conn.execute("SELECT id FROM test_rigature_aste WHERE sessione_id=?",(sid,)).fetchall()]
-                                    for rid in ids: conn.execute("DELETE FROM test_rigature_componenti WHERE test_rigatura_asta_id=?",(rid,))
-                                    conn.execute("DELETE FROM test_rigature_aste WHERE sessione_id=?",(sid,)); conn.execute("DELETE FROM sessioni WHERE id=?",(sid,)); conn.commit()
-                                finally: conn.close()
-                                _invalida_cache_dati(); st.session_state.pop(f"confirm_delete_rig_{sid}",None); st.session_state["rig_test_history_notice"]="Test rigature manuali eliminato correttamente."; st.rerun()
-                        with q2:
-                            if st.button("Annulla",icon=":material/close:",use_container_width=True,key=f"confirm_rig_no_{sid}"):
-                                st.session_state.pop(f"confirm_delete_rig_{sid}",None); st.rerun()
+        _render_archivio_test(df_rig_storico, "rig")
 
     elif pagina == "Test scioline di tenuta":
         mostra_banner(
@@ -17751,7 +17866,6 @@ with st.container(key="sector_page_content"):
         if notice:
             st.success(notice)
 
-        st.markdown('<div class="section-title">Storico test scioline di tenuta</div>', unsafe_allow_html=True)
         st.write("Archivio dei test scioline di tenuta. Apri un test per vedere condizioni, preparazioni e classifica.")
 
         tenuta_edit_active = st.session_state.get("tenuta_test_edit_session_id") is not None
@@ -17772,188 +17886,7 @@ with st.container(key="sector_page_content"):
             ORDER BY s.data DESC, COALESCE(s.ora, '') DESC, s.id DESC
             """
         )
-        if df_tenuta_storico.empty:
-            st.info("Non ci sono ancora test scioline di tenuta registrati.")
-        else:
-            catalogo_tenuta_map = None
-            for _, sess in df_tenuta_storico.iterrows():
-                sid = int(sess["id"])
-                test = sess.to_dict()
-                metodo_label = str(test.get("tipo_test") or "").replace("Test scioline di tenuta · ", "").strip() or "—"
-                titolo = f"{str(test.get('data') or '—')} · {str(test.get('luogo') or '—')} · {metodo_label}"
-                with st.expander(titolo, expanded=False):
-                    a1,a2,a3,a4 = st.columns(4)
-                    with a1: st.metric("Metodo test", metodo_label)
-                    with a2: st.metric("Preparazioni testate", int(test.get("n_test") or 0))
-                    with a3: st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
-                    with a4: st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
-
-                    st.markdown("##### Sessione")
-                    i1,i2,i3=st.columns(3)
-                    with i1:
-                        st.markdown(f"**Data:** {str(test.get('data') or '—')}")
-                        st.markdown(f"**Ora:** {str(test.get('ora') or '—')[:5]}")
-                        st.markdown(f"**Luogo:** {str(test.get('luogo') or '—')}")
-                    with i2:
-                        st.markdown(f"**Meteo:** {str(test.get('meteo') or '—')}")
-                        urv=test.get("umidita")
-                        urtxt="Non disponibile" if urv is None or pd.isna(urv) else f"{int(round(float(urv)))} %"
-                        st.markdown(f"**UR:** {urtxt}")
-                        st.markdown(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
-                    with i3:
-                        st.markdown(f"**Note:** {str(test.get('note_clima') or '—')}")
-
-                    st.markdown("##### Classificazione neve")
-                    st.write(
-                        f"Origine: **{str(test.get('snow_origine') or '—')}** · "
-                        f"Consistenza: **{str(test.get('snow_consistenza') or '—')}** · "
-                        f"Fondo: **{str(test.get('snow_fondo') or '—')}** · "
-                        f"Umidità: **{str(test.get('snow_umidita') or '—')}**"
-                    )
-                    st.write(
-                        f"Forma grano: **{_normalizza_forma_grano_testo(test.get('snow_forma_grano')) or '—'}** · "
-                        f"Granulometria: **{str(test.get('snow_granulometria') or '—')}** · "
-                        f"Caratteristiche: **{str(test.get('snow_caratteristiche') or '—')}**"
-                    )
-                    _render_foto_test_storico(sid)
-
-                    df_det = leggi_df(
-                        """
-                        SELECT t.posizione AS "Posizione", t.numero_sci AS "Numero sci",
-                               t.base_prodotto_id, t.sciolina_prodotto_id, t.copertura_prodotto_id,
-                               t.base_prodotti_ids, t.sciolina_prodotti_ids, t.copertura_prodotti_ids,
-                               CASE WHEN b.id IS NULL THEN '—' ELSE TRIM(COALESCE(b.marca,'') || CASE WHEN TRIM(COALESCE(b.marca,''))<>'' THEN ' - ' ELSE '' END || COALESCE(b.nome,'')) END AS "Base",
-                               b.foto_data AS base_foto, b.foto_mime AS base_mime,
-                               CASE WHEN sw.id IS NULL THEN '—' ELSE TRIM(COALESCE(sw.marca,'') || CASE WHEN TRIM(COALESCE(sw.marca,''))<>'' THEN ' - ' ELSE '' END || COALESCE(sw.nome,'')) END AS "Sciolina",
-                               sw.foto_data AS sciolina_foto, sw.foto_mime AS sciolina_mime,
-                               CASE WHEN c.id IS NULL THEN '—' ELSE TRIM(COALESCE(c.marca,'') || CASE WHEN TRIM(COALESCE(c.marca,''))<>'' THEN ' - ' ELSE '' END || COALESCE(c.nome,'')) END AS "Copertura",
-                               c.foto_data AS copertura_foto, c.foto_mime AS copertura_mime,
-                               t.base_mani AS "Mani Base", t.base_temp_app AS "T app Base (°C)",
-                               t.base_macchinetta AS "Macch. Base", t.base_ferro AS "Ferro Base",
-                               t.sciolina_mani AS "Mani Sciolina", t.sciolina_temp_app AS "T app Sciolina (°C)",
-                               t.sciolina_macchinetta AS "Macch. Sciolina",
-                               t.copertura_mani AS "Mani Copertura", t.copertura_temp_app AS "T app Copertura (°C)",
-                               t.copertura_macchinetta AS "Macch. Copertura",
-                               t.voto_tenuta AS "Tenuta", t.voto_scorrevolezza AS "Scorrevolezza",
-                               COALESCE(t.note,'') AS "Note"
-                        FROM test_tenuta_preparazioni t
-                        LEFT JOIN catalogo_prodotti b ON b.id=t.base_prodotto_id
-                        LEFT JOIN catalogo_prodotti sw ON sw.id=t.sciolina_prodotto_id
-                        LEFT JOIN catalogo_prodotti c ON c.id=t.copertura_prodotto_id
-                        WHERE t.sessione_id=?
-                        ORDER BY CASE WHEN t.posizione IS NULL THEN 999999 ELSE t.posizione END, t.id
-                        """, (sid,)
-                    )
-                    # Ricostruisce tutte le scioline presenti in ciascuna singola casella.
-                    if not df_det.empty:
-                        if catalogo_tenuta_map is None:
-                            df_cat_tenuta_det = leggi_df(
-                                """SELECT id, nome, marca, foto_data, foto_mime
-                                   FROM catalogo_prodotti WHERE categoria='tenuta'"""
-                            )
-                            catalogo_tenuta_map = {}
-                            for _, _p in df_cat_tenuta_det.iterrows():
-                                _pid = int(_p["id"])
-                                _marca = str(_p.get("marca") or "").strip()
-                                _nome = str(_p.get("nome") or "").strip()
-                                catalogo_tenuta_map[_pid] = {
-                                    "nome_label": f"{_marca} - {_nome}" if _marca else _nome,
-                                    "foto_data": _p.get("foto_data"),
-                                    "foto_mime": _p.get("foto_mime"),
-                                }
-                        for _col_info in ["base_prodotti_info", "sciolina_prodotti_info", "copertura_prodotti_info"]:
-                            df_det[_col_info] = pd.Series([None] * len(df_det), index=df_det.index, dtype="object")
-                        for _idx, _r in df_det.iterrows():
-                            for _strato, _pref in [("Base", "base"), ("Sciolina", "sciolina"), ("Copertura", "copertura")]:
-                                _ids = _tenuta_ids_da_json(
-                                    _r.get(f"{_pref}_prodotti_ids"),
-                                    _r.get(f"{_pref}_prodotto_id"),
-                                )
-                                _info = _tenuta_info_prodotti_da_ids(_ids, catalogo_tenuta_map)
-                                if _info:
-                                    df_det.at[_idx, _strato] = " / ".join(x["nome"] for x in _info)
-                                    df_det.at[_idx, f"{_pref}_foto"] = _info[0].get("foto_data")
-                                    df_det.at[_idx, f"{_pref}_mime"] = _info[0].get("foto_mime")
-                                df_det.at[_idx, f"{_pref}_prodotti_info"] = _info
-
-                    df_cfg = leggi_df("SELECT colonne_attive, focus_test FROM test_tenuta_config WHERE sessione_id=?", (sid,))
-                    cols_attive=[]
-                    if not df_cfg.empty:
-                        try:
-                            cols_attive=[c for c in json.loads(str(df_cfg.iloc[0].get("colonne_attive") or "[]")) if c in TENUTA_FOCUS_STRATI.values()]
-                        except Exception:
-                            cols_attive=[]
-                    if not cols_attive:
-                        for _strato in TENUTA_FOCUS_STRATI.values():
-                            _pref = _strato.lower()
-                            if any(_tenuta_ids_da_json(r.get(f"{_pref}_prodotti_ids"), r.get(f"{_pref}_prodotto_id")) for r in df_det.to_dict("records")):
-                                cols_attive.append(_strato)
-                    focus_salvato = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
-                    focus_storico = _tenuta_focus_normalizza(focus_salvato, cols_attive)
-                    test["focus_test"] = focus_storico
-                    visible=["Posizione","Numero sci"]
-                    for _strato in ["Base","Sciolina","Copertura"]:
-                        if _strato in cols_attive:
-                            visible.extend([_strato, f"Mani {_strato}", f"T app {_strato} (°C)", f"Macch. {_strato}"])
-                            if _strato == "Base":
-                                visible.append("Ferro Base")
-                    visible.extend(["Tenuta","Scorrevolezza","Note"])
-                    visible=[c for c in visible if c in df_det.columns]
-                    if not df_det.empty:
-                        st.markdown("##### Podio test")
-                        st.caption(f"**{focus_storico}** · La classifica è quella delle preparazioni; nel podio sono evidenziati gli strati oggetto del confronto. La tabella mantiene tutti i prodotti.")
-                        _render_test_tenuta_podium(df_det, cols_attive, focus_storico)
-
-                    st.markdown("##### Dettaglio test")
-                    _render_test_tenuta_detail_table(df_det, cols_attive)
-
-                    try:
-                        pdf_tenuta=_crea_pdf_test_tenuta(test, df_det[visible])
-                        pdf_err=None
-                    except Exception as exc:
-                        pdf_tenuta=b""
-                        pdf_err=str(exc)
-
-                    az1,az2,az3=st.columns(3)
-                    with az1:
-                        st.download_button(
-                            "Scarica test", data=pdf_tenuta, file_name=_nome_file_pdf_test_tenuta(test),
-                            mime="application/pdf", icon=":material/download:", use_container_width=True,
-                            disabled=bool(pdf_err), key=f"download_tenuta_test_{sid}"
-                        )
-                    with az2:
-                        if st.button("Modifica test", icon=":material/edit:", use_container_width=True, key=f"edit_tenuta_history_{sid}"):
-                            _avvia_modifica_test_tenuta(sid)
-                            st.rerun()
-                    with az3:
-                        if st.button("Elimina test", icon=":material/delete:", use_container_width=True, key=f"delete_tenuta_history_{sid}"):
-                            st.session_state[f"confirm_delete_tenuta_{sid}"]=True
-                            st.rerun()
-
-                    if pdf_err:
-                        st.caption(f"PDF non disponibile: {pdf_err}")
-
-                    if st.session_state.get(f"confirm_delete_tenuta_{sid}",False):
-                        st.warning("Confermi l'eliminazione di questo test scioline di tenuta?")
-                        q1,q2=st.columns(2)
-                        with q1:
-                            if st.button("Conferma eliminazione", type="primary", icon=":material/delete:", use_container_width=True, key=f"confirm_tenuta_yes_{sid}"):
-                                conn=apri_connessione_database()
-                                try:
-                                    conn.execute("DELETE FROM test_tenuta_preparazioni WHERE sessione_id=?",(sid,))
-                                    conn.execute("DELETE FROM test_tenuta_config WHERE sessione_id=?",(sid,))
-                                    conn.execute("DELETE FROM sessioni WHERE id=?",(sid,))
-                                    conn.commit()
-                                finally:
-                                    conn.close()
-                                _invalida_cache_dati()
-                                st.session_state.pop(f"confirm_delete_tenuta_{sid}",None)
-                                st.session_state["tenuta_test_history_notice"]="Test scioline di tenuta eliminato correttamente."
-                                st.rerun()
-                        with q2:
-                            if st.button("Annulla",icon=":material/close:",use_container_width=True,key=f"confirm_tenuta_no_{sid}"):
-                                st.session_state.pop(f"confirm_delete_tenuta_{sid}",None)
-                                st.rerun()
+        _render_archivio_test(df_tenuta_storico, "tenuta")
 
     elif pagina == "Prodotti di scorrimento":
         pagina_catalogo_prodotti(
@@ -19462,5 +19395,41 @@ html body [class*="st-key-sdp_race_detail_"] .sdp50-rendimento-commento > div {
 @media(max-width:640px) {
  html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione {margin-top:1.35rem;gap:.8rem;}
  html body [class*="st-key-sdp_race_detail_"] .sdp49-valutazione-scale span {width:19px;}
+}
+</style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v62 — modale archivio test, senza interferire con Gare.
+st.markdown("""<style>
+html [data-baseweb="modal"]:has([class*="st-key-sdp_test_detail_"]) {
+    background:rgba(2,5,9,.78) !important;backdrop-filter:blur(7px) !important;
+}
+html body [role="dialog"]:has([class*="st-key-sdp_test_detail_"]) {
+    position:fixed !important;top:50% !important;left:50% !important;right:auto !important;bottom:auto !important;
+    transform:translate(-50%,-50%) !important;margin:0 !important;
+    width:min(1400px,92vw) !important;max-width:92vw !important;max-height:92dvh !important;overflow-y:auto !important;
+    background:#10161D !important;color:#F2F5F8 !important;border:1px solid #344650 !important;
+    border-radius:12px !important;box-shadow:0 24px 90px rgba(0,0,0,.65) !important;
+    scrollbar-width:thin;scrollbar-color:#41515e #121920;overscroll-behavior:contain;
+}
+html body [role="dialog"]:has([class*="st-key-sdp_test_detail_"]) button[aria-label="Close"] {
+    position:absolute !important;top:1rem !important;right:1rem !important;z-index:6 !important;
+    background:transparent !important;color:#D0DBE3 !important;
+}
+html [role="dialog"]:has([class*="st-key-sdp_test_detail_"]) :is(h1,h2,h3,h4,[data-testid="stDialogTitle"]):not([class*="st-key-sdp_test_detail_"] *) {
+    position:absolute !important;width:1px !important;height:1px !important;min-height:0 !important;
+    padding:0 !important;margin:0 !important;overflow:hidden !important;clip-path:inset(50%);
+}
+.sdp62-test-heading {display:grid;grid-template-columns:74px minmax(0,1fr);align-items:center;gap:1rem;
+    min-height:64px;padding:0 2.4rem 1rem 0;border-bottom:1px solid #344650;margin-bottom:1rem;}
+.sdp62-test-heading b,.sdp62-test-heading span {display:block;line-height:1.35;overflow-wrap:anywhere;}
+.sdp62-test-heading .sdp-race-location b {font-size:1.2rem;}
+.sdp62-test-heading .sdp-race-location span {font-size:.85rem;}
+.sdp62-photo-full {display:flex;justify-content:center;width:100%;background:#080B0F;border-radius:8px;}
+.sdp62-photo-full img {width:100% !important;height:70vh !important;max-height:70dvh !important;object-fit:contain !important;}
+html body [class*="st-key-sdp_race_archive_test_"] [data-testid="stExpander"] > details {border:1px solid #263440 !important;background:transparent !important;border-radius:5px !important;}
+@media(max-width:640px) {
+    html body [role="dialog"]:has([class*="st-key-sdp_test_detail_"]) {width:calc(100vw - 18px) !important;max-width:calc(100vw - 18px) !important;max-height:96dvh !important;}
+    .sdp62-test-heading {grid-template-columns:54px minmax(0,1fr);gap:.65rem;}
 }
 </style>""", unsafe_allow_html=True)
