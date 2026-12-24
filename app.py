@@ -15852,6 +15852,278 @@ def _render_test_scorrimento_detail_table(df_righe):
     )
     st.markdown(html, unsafe_allow_html=True)
 
+# ============================================================
+# V61 — CONFRONTO RIGATURE (sola lettura, separato dal motore)
+# ============================================================
+def _riller61_num(value):
+    try:
+        value = float(value)
+        return value if math.isfinite(value) else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _riller61_fmt(value, decimals=2, unit=""):
+    n = _riller61_num(value)
+    return "N/D" if n is None else f"{n:.{decimals}f}".replace(".", ",") + unit
+
+
+def _riller61_geometry(p, angle, depth_um, continuity, area_cm2=100, width_mm=40):
+    """Solchi triangolari non sovrapposti, passo trasversale. Non è un modello di attrito."""
+    vals = [_riller61_num(v) for v in (p, angle, depth_um, continuity, area_cm2, width_mm)]
+    if any(v is None for v in vals):
+        return None, "Parametri mancanti."
+    p, angle, depth_um, continuity, area_cm2, width_mm = vals
+    if not (p > 0 and 0 < angle < 180 and depth_um >= 0 and 0 <= continuity <= 100 and area_cm2 > 0 and width_mm > 0):
+        return None, "Parametri fuori dal dominio geometrico."
+    d, f = depth_um / 1000, continuity / 100
+    tan = math.tan(math.radians(angle / 2))
+    w = 2 * d * tan
+    if w > p:
+        return None, "Impronte sovrapposte: il modello non è valido (larghezza > passo)."
+    length = area_cm2 * 100 / p * f
+    g = 100 * w / p * f
+    return dict(lines=width_mm/p, width=w*1000, length=length, volume=length*d*d*tan,
+                groove=g, bearing=100-g), ""
+
+
+def _riller61_pid(value):
+    n = _riller61_num(value)
+    return int(n) if n is not None and n >= 1 and n.is_integer() else None
+
+
+def _riller61_direct(rows, ids):
+    """Confronto prudente: classifiche complete, preparazioni con una sola rigatura distinta.
+    Media per sessione se la stessa rigatura compare su più sci. Non è un test causale.
+    """
+    by_session = {}
+    for r in rows:
+        sid, rid = _riller61_pid(r.get('sessione_id')), _riller61_pid(r.get('asta_id'))
+        if sid is None or rid is None:
+            continue
+        session = by_session.setdefault(sid, {})
+        entry = session.setdefault(rid, {'rank': _riller61_pid(r.get('posizione')), 'ids': set(), 'meta': r})
+        entry['ids'].update(x for x in (_riller61_pid(r.get('rigatura_prodotto_id')), _riller61_pid(r.get('rigatura_prodotto_id_2'))) if x is not None)
+    from itertools import combinations
+    pairs = {(a,b): {'a':0,'b':0,'ties':0,'rows':[]} for a,b in combinations(ids,2)}
+    for sid, entries in by_session.items():
+        entries = list(entries.values())
+        ranks = [e['rank'] for e in entries]
+        if len(ranks) < 2 or None in ranks or min(ranks) != 1 or len(set(ranks)) < 2:
+            continue
+        singles = {p: [e['rank'] for e in entries if e['ids'] == {p}] for p in ids}
+        for (a,b), out in pairs.items():
+            if not singles[a] or not singles[b]:
+                continue
+            sa, sb = sum(singles[a])/len(singles[a]), sum(singles[b])/len(singles[b])
+            winner = 'a' if sa < sb else 'b' if sb < sa else 'ties'
+            out[winner] += 1
+            out['rows'].append(dict(meta=entries[0]['meta'], a=sa, b=sb, winner=winner))
+    return pairs
+
+
+def _riller61_table(title, labels, rows, highlight=False, first_header='Parametro'):
+    def esc(s): return html_escape(str(s))
+    head = ''.join(f'<th>{esc(x)}</th>' for x in labels)
+    body = []
+    for name, values in rows:
+        different = highlight and len({str(x) for x in values if x != 'N/D'}) > 1
+        cells = ''.join(f'<td class="{"r61-diff" if different and x != "N/D" else ""}">{esc(x)}</td>' for x in values)
+        body.append(f'<tr><th scope="row">{esc(name)}</th>{cells}</tr>')
+    st.markdown(f'<div class="r61-heading">{esc(title)}</div><div class="r61-scroll"><table class="r61-table"><thead><tr><th>{esc(first_header)}</th>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>', unsafe_allow_html=True)
+
+
+@st.fragment
+def pagina_confronto_rigature():
+    mostra_banner("Confronto rigature", "Specifiche tecniche, geometria teorica e risultati sul campo.")
+    with st.container(key="riller61_comparison"):
+        st.markdown('''<style>
+        .st-key-riller61_comparison .r61-heading{font-size:.92rem;font-weight:700;letter-spacing:.045em;text-transform:uppercase;color:#b5c3ce;margin:1.55rem 0 .8rem;}
+        .st-key-riller61_comparison .r61-scroll{overflow-x:auto;border:1px solid #293844;border-radius:6px;margin-bottom:1.2rem;}
+        .st-key-riller61_comparison .r61-table{width:100%;border-collapse:collapse;table-layout:auto;font-size:.88rem;color:#eff4f7;background:#111920;}
+        .st-key-riller61_comparison .r61-table th,.st-key-riller61_comparison .r61-table td{border:0;border-bottom:1px solid #293844;padding:.75rem .85rem;text-align:left;vertical-align:top;white-space:pre-line;min-width:110px;}
+        .st-key-riller61_comparison .r61-table thead th{background:#19242d;color:#d4e0e8;font-weight:700;}
+        .st-key-riller61_comparison .r61-table tbody th{color:#aab8c3;font-weight:500;min-width:160px;}
+        .st-key-riller61_comparison .r61-table tbody tr:last-child>*{border-bottom:0;}
+        .st-key-riller61_comparison .r61-table .r61-diff{color:#00d4e8;font-weight:600;}
+        .st-key-riller61_comparison .r61-bar-track{height:12px;background:#263440;border-radius:3px;overflow:hidden;margin:.35rem 0 1rem;}
+        .st-key-riller61_comparison .r61-bar-value{height:100%;background:#00b9ce;border-radius:3px;}
+        .st-key-riller61_comparison .r61-photo{background:#fff;border-radius:6px;height:215px;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+        .st-key-riller61_comparison .r61-photo img{width:100%;height:100%;object-fit:contain;}
+        .st-key-riller61_comparison .r61-photo-empty{height:215px;border:1px dashed #344650;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#8b9ba8;}
+        </style>''', unsafe_allow_html=True)
+        df = leggi_df('''SELECT id,nome,marca,tipo,materiale,larghezza_mm,angolo_gradi,
+                    codice,descrizione,condizioni,note,url_fonte,snow_origine,snow_consistenza,
+                    snow_fondo,snow_umidita,snow_forma_grano,snow_granulometria,snow_caratteristiche
+                    FROM catalogo_prodotti WHERE categoria='rigatura' ORDER BY COALESCE(marca,''),nome,id''')
+        catalog = {int(r['id']): r for r in df.to_dict('records')}
+        if len(catalog)<2:
+            st.info('Inserisci almeno due rigature nel catalogo Prodotti → Rigature manuali.')
+            return
+        def label(pid):
+            r=catalog[pid]
+            return ' – '.join(x for x in (_testo_pulito(r.get('marca')), _testo_pulito(r.get('nome'))) if x) or f'Rigatura {pid}'
+        raw_labels = {p:label(p) for p in catalog}
+        labels = {p:(f'{v} · #{p}' if list(raw_labels.values()).count(v)>1 else v) for p,v in raw_labels.items()}
+        options=list(catalog)
+        key='riller61_selected'
+        if key in st.session_state:
+            valid=[p for p in st.session_state[key] if p in catalog][:4]
+            if valid != st.session_state[key]: st.session_state[key]=valid
+        ids=st.multiselect('Seleziona da 2 a 4 rigature',options,default=options[:2],format_func=lambda p:labels[p],max_selections=4,key=key)
+        if len(ids)<2:
+            st.info('Seleziona almeno due rigature per iniziare il confronto.')
+            return
+        names=[labels[p] for p in ids]
+        photos=_foto_catalogo_ids('rigatura',ids)
+        for col,p in zip(st.columns(len(ids)),ids):
+            with col:
+                photo=photos.get(p)
+                if photo:
+                    encoded=base64.b64encode(photo).decode('ascii')
+                    st.markdown(f'<div class="r61-photo"><img src="data:image/jpeg;base64,{encoded}" alt="{html_escape(labels[p])}"></div>',unsafe_allow_html=True)
+                else:
+                    st.markdown('<div class="r61-photo-empty">Foto non disponibile</div>',unsafe_allow_html=True)
+                st.markdown('**'+html_escape(labels[p])+'**')
+                st.caption(' · '.join(x for x in (_testo_pulito(catalog[p].get('materiale')), _testo_pulito(catalog[p].get('tipo'))) if x))
+        def field(p,k): return _testo_pulito(catalog[p].get(k)) or 'N/D'
+        def texts(k): return [field(p,k) for p in ids]
+        _riller61_table('Specifiche tecniche · dati del catalogo',names,[
+            ('Marca',texts('marca')),('Modello',texts('nome')),('Codice',texts('codice')),
+            ('Disegno',texts('tipo')),('Materiale',texts('materiale')),
+            ('Larghezza nominale (catalogo)',[_riller61_fmt(catalog[p].get('larghezza_mm'),2,' mm') for p in ids]),
+            ('Angolo nominale (catalogo)',[_riller61_fmt(catalog[p].get('angolo_gradi'),1,'°') for p in ids]),
+            ('Descrizione tecnica',texts('descrizione')),('Condizioni di utilizzo',texts('condizioni')),('Note personali',texts('note'))],True)
+        st.caption('Valori registrati nel catalogo, non verificati online. La larghezza nominale non equivale necessariamente al passo; l’angolo deve riferirsi alla sezione trasversale, non alla direzione della traccia.')
+        scenarios=_catalog_scenari_index('rigatura')
+        snow_fields=[('Origine','snow_origine'),('Consistenza','snow_consistenza'),('Fondo','snow_fondo'),('Umidità neve','snow_umidita'),('Forma grano','snow_forma_grano'),('Granulometria','snow_granulometria'),('Caratteristiche','snow_caratteristiche')]
+        def snow_text(p):
+            records=scenarios.get(p) or [catalog[p]]
+            blocks=[]
+            for i,rec in enumerate(records,1):
+                items=[f'{l}: {v}' for l,k in snow_fields if (v:=_testo_pulito(rec.get(k)))]
+                if items: blocks.append((f'Scenario {i} · ' if len(records)>1 else '')+'; '.join(items))
+            return '\n'.join(blocks) or 'N/D'
+        _riller61_table('Scenari di utilizzo registrati',names,[('Classificazione neve',[snow_text(p) for p in ids]),('Fonte registrata',texts('url_fonte'))])
+        st.markdown('---')
+        st.subheader('Simulazione geometrica')
+        st.caption('Modello teorico per rigature longitudinali lineari, anche interrotte. Nessuna relazione forza–profondità calibrata. I valori qui modificati non alterano il catalogo.')
+        c1,c2,c3=st.columns(3)
+        with c1: area=st.number_input('Superficie di riferimento (cm²)',min_value=1.0,max_value=2000.0,value=100.0,step=10.0,key='r61_area')
+        with c2: ski_width=st.number_input('Larghezza soletta (mm)',min_value=1.0,max_value=100.0,value=40.0,step=1.0,key='r61_width')
+        with c3: load=st.number_input('Carico equivalente (kg)',min_value=0.0,max_value=100.0,value=29.0,step=1.0,key='r61_load')
+        st.caption(f'Forza indicativa: {load*9.81:.0f} N. Riferimento personale, non pressione dei denti; non altera la profondità.')
+        mode=st.radio('Scenario di confronto',['Normale','Hand Drive'],horizontal=True,key='r61_mode')
+        results={}
+        params={}
+        for col,p in zip(st.columns(len(ids)),ids):
+            r=catalog[p]
+            with col:
+                st.markdown('**'+html_escape(labels[p])+'**')
+                typ=field(p,'tipo').casefold()
+                if typ not in {'lineare','lineare interrotta v'}:
+                    st.caption('Modello non applicato: geometria incrociata, elicoidale, speciale o non classificata.')
+                    continue
+                nominal_p=_riller61_num(r.get('larghezza_mm'))
+                nominal_a=_riller61_num(r.get('angolo_gradi'))
+                p0=nominal_p if nominal_p is not None and nominal_p>=0.001 else None
+                a0=nominal_a if nominal_a is not None and 0<nominal_a<180 else None
+                # Le chiavi includono il valore catalogo per evitare default obsoleti dopo un aggiornamento.
+                pitch=st.number_input('Passo ipotizzato (mm)',min_value=0.001,value=p0,step=0.1,format='%.3f',key=f'r61_p_{p}_{p0}')
+                angle=st.number_input('Angolo incluso ipotizzato (°)',min_value=0.1,max_value=179.9,value=a0 if a0 is not None and .1<=a0<=179.9 else None,step=1.0,format='%.1f',key=f'r61_a_{p}_{a0}')
+                depth=st.number_input('Profondità ipotizzata (µm)',min_value=0.0,max_value=500.0,value=30.0 if mode=='Hand Drive' else 20.0,step=1.0,key=f'r61_depth_{p}_{mode}')
+                continuity=st.slider('Continuità ipotizzata (%)',0,100,100 if typ=='lineare' else (90 if mode=='Hand Drive' else 75),key=f'r61_f_{p}_{mode}')
+                if typ!='lineare': st.selectbox('Orientamento',['V','Λ'],key=f'r61_dir_{p}_{mode}',help='Invertire la spina non modifica la geometria di questo modello.')
+                params[p]=(pitch,angle,depth,continuity)
+                res,err=_riller61_geometry(pitch,angle,depth,continuity,area,ski_width)
+                if err: st.caption(err)
+                else: results[p]=res
+        st.caption('Profondità 20/30 µm e continuità 75/90% per le lineari interrotte: ipotesi modificabili, non misurazioni. Per una lineare continua il valore iniziale è 100%.')
+        def result_row(k,dec,unit): return [_riller61_fmt(results.get(p,{}).get(k),dec,unit) for p in ids]
+        _riller61_table('Risultati geometrici simulati',names,[
+            ('Passo utilizzato',[_riller61_fmt(params[p][0],3,' mm') if p in params else 'N/D' for p in ids]),
+            ('Angolo utilizzato',[_riller61_fmt(params[p][1],1,'°') if p in params else 'N/D' for p in ids]),
+            ('Numero linee trasversali (stima)',result_row('lines',1,'')),('Larghezza solco',result_row('width',1,' µm')),
+            ('Lunghezza teorica complessiva',result_row('length',1,' mm')),('Volume delle cavità',result_row('volume',3,' mm³')),
+            ('Superficie occupata dai solchi',result_row('groove',2,'%')),('Superficie portante geometrica',result_row('bearing',2,'%'))],True)
+        if results:
+            maxv=max(r['volume'] for r in results.values())
+            st.markdown('<div class="r61-heading">Volume delle cavità</div>',unsafe_allow_html=True)
+            for p in ids:
+                if p not in results: continue
+                v=results[p]['volume']
+                ratio=100*v/maxv if maxv else 0
+                st.markdown(f'<div style="display:flex;justify-content:space-between;gap:12px"><b>{html_escape(labels[p])}</b><span style="color:#00d4e8">{_riller61_fmt(v,3," mm³")}</span></div><div class="r61-bar-track"><div class="r61-bar-value" style="width:{ratio:.3f}%"></div></div>',unsafe_allow_html=True)
+            ref=ids[0]
+            if ref in results and results[ref]['volume']>0:
+                v0=results[ref]['volume']
+                _riller61_table('Differenza rispetto alla prima rigatura',names,[('Volume cavità',[_riller61_fmt(100*(results[p]['volume']/v0-1),1,'%') if p in results else 'N/D' for p in ids]),('Superficie portante (punti percentuali)',[_riller61_fmt(results[p]['bearing']-results[ref]['bearing'],2,' p.p.') if p in results else 'N/D' for p in ids])])
+        st.caption('Volume di cavità, non materiale asportato. La superficie portante geometrica non è la superficie reale di contatto sci-neve e non predice la scorrevolezza.')
+        st.markdown('---')
+        st.subheader('Risultati sul campo')
+        stats=_catalog_performance_index('rigatura')
+        def stat(p,k): return stats.get(p,{}).get(k,0)
+        race_rows=leggi_df('''SELECT r.gara_id,r.rigatura_prodotto_id,r.rigatura_prodotto_id_2,g.valutazione_sci FROM gara_rigature r JOIN gare g ON g.id=r.gara_id''').to_dict('records')
+        race_scores={p:{} for p in ids}
+        for r in race_rows:
+            score=_riller61_pid(r.get('valutazione_sci'))
+            if score is None or score>5: continue
+            for p in {_riller61_pid(r.get('rigatura_prodotto_id')),_riller61_pid(r.get('rigatura_prodotto_id_2'))}:
+                if p in race_scores: race_scores[p][int(r['gara_id'])]=score
+        _riller61_table('Storico registrato in SnowDataPro',names,[
+            ('Test effettuati',[stat(p,'test') for p in ids]),('Test valutabili',[stat(p,'valutabili') for p in ids]),
+            ('Test con preparazione vincente',[stat(p,'vittorie') for p in ids]),
+            ('% vittorie su test valutabili',[_riller61_fmt(100*stat(p,'vittorie')/stat(p,'valutabili'),1,'%') if stat(p,'valutabili') else 'N/D' for p in ids]),
+            ('Posizione media',[_riller61_fmt(stats.get(p,{}).get('media'),2) for p in ids]),('Utilizzi in gara',[stat(p,'gare') for p in ids]),
+            ('Gare con rendimento valutato',[len(race_scores[p]) for p in ids]),('Rendimento medio sci',[_riller61_fmt(sum(race_scores[p].values())/len(race_scores[p]),2,' / 5') if race_scores[p] else 'N/D' for p in ids])])
+        st.caption('Una presenza per test o gara. Le vittorie includono combinazioni; i componenti comuni a tutte le preparazioni sono esclusi dai test valutabili. Il rendimento riguarda gli sci completi, non la sola rigatura.')
+        rows=leggi_df('''SELECT a.id AS asta_id,a.sessione_id,a.posizione,c.rigatura_prodotto_id,c.rigatura_prodotto_id_2,
+                    s.data,s.luogo,s.tipo_test,s.temperatura_neve,s.snow_origine,s.snow_consistenza,s.snow_umidita,s.snow_caratteristiche
+                    FROM test_rigature_aste a JOIN sessioni s ON s.id=a.sessione_id
+                    LEFT JOIN test_rigature_componenti c ON c.test_rigatura_asta_id=a.id''').to_dict('records')
+        with st.expander('Condizioni delle vittorie registrate'):
+            st.caption('Solo test con classifiche complete e almeno due posizioni distinte; una vittoria per sessione e rigatura, esclusi i prodotti comuni a tutte le preparazioni. Anche le combinazioni contano. Non indica una superiorità causale.')
+            grouped={}
+            for r in rows:
+                group=grouped.setdefault(int(r['sessione_id']),{})
+                rid=int(r['asta_id'])
+                entry=group.setdefault(rid,{'rank':_riller61_pid(r.get('posizione')),'ids':set(),'meta':r})
+                entry['ids'].update(x for x in (_riller61_pid(r.get('rigatura_prodotto_id')),_riller61_pid(r.get('rigatura_prodotto_id_2'))) if x is not None)
+            win_conditions={p:{} for p in ids}
+            for session in grouped.values():
+                es=list(session.values())
+                ranks=[e['rank'] for e in es]
+                if len(es)<2 or None in ranks or min(ranks)!=1 or len(set(ranks))<2: continue
+                for p in ids:
+                    if all(p in e['ids'] for e in es) or not any(e['rank']==1 and p in e['ids'] for e in es): continue
+                    m=es[0]['meta']
+                    condition=' · '.join(_testo_pulito(m.get(k)) for k in ('snow_origine','snow_consistenza','snow_umidita','snow_caratteristiche') if _testo_pulito(m.get(k))) or 'Condizioni N/D'
+                    win_conditions[p][condition]=win_conditions[p].get(condition,0)+1
+            summaries=[]
+            for p in ids:
+                ordered=sorted(win_conditions[p].items(),key=lambda item:(-item[1],item[0]))
+                summaries.append('\n'.join(f'{cond} — {n} test' for cond,n in ordered) or 'N/D')
+            _riller61_table('Frequenza delle condizioni nei test vinti',names,[('Condizioni registrate',summaries)])
+        st.markdown('#### Confronti diretti')
+        st.caption('Solo classifiche complete nelle quali ciascuna delle due rigature compare come unica rigatura distinta su almeno una preparazione. Posizione media per test; pareggi espliciti. Forza, direzione, zone e altre variabili non sono necessariamente controllate.')
+        direct=_riller61_direct(rows,ids)
+        for (a,b),out in direct.items():
+            count=out['a']+out['b']+out['ties']
+            with st.expander(f'{labels[a]} / {labels[b]} · {count} confronti',expanded=len(ids)==2):
+                if not count:
+                    st.info('Nessun confronto diretto valutabile registrato.')
+                    continue
+                _riller61_table('Esiti', [labels[a],labels[b],'Pari'], [('Test',[out['a'],out['b'],out['ties']])])
+                details=[]
+                for x in sorted(out['rows'],key=lambda x: str(x['meta'].get('data') or ''),reverse=True):
+                    m=x['meta']
+                    conditions=' · '.join(_testo_pulito(m.get(k)) for k in ('snow_origine','snow_consistenza','snow_umidita','snow_caratteristiche') if _testo_pulito(m.get(k)))
+                    details.append({'Data':_testo_pulito(m.get('data')),'Luogo':_testo_pulito(m.get('luogo')),'Metodo':_testo_pulito(m.get('tipo_test')).replace('Test rigature manuali · ',''),'T neve':_riller61_fmt(m.get('temperatura_neve'),1,' °C'),'Condizioni':conditions or 'N/D',labels[a]:round(x['a'],2),labels[b]:round(x['b'],2),'Esito':labels[a] if x['winner']=='a' else labels[b] if x['winner']=='b' else 'Pari'})
+                _riller61_table('Dettaglio test', ['Luogo','Metodo','T neve','Condizioni',labels[a],labels[b],'Esito'],
+                    [(d['Data'],[d[k] for k in ('Luogo','Metodo','T neve','Condizioni',labels[a],labels[b],'Esito')]) for d in details], first_header='Data')
+        st.caption('Analisi descrittiva indipendente: nessun punteggio o suggerimento viene trasferito a Trova prodotto migliore.')
+
+
 def cambia_pagina(nome):
     st.session_state["pagina"] = nome
     st.rerun()
@@ -16267,6 +16539,16 @@ if st.sidebar.button(
     type="primary" if pagina == "Trova prodotto migliore" else "secondary",
 ):
     cambia_pagina("Trova prodotto migliore")
+
+
+if st.sidebar.button(
+    "Confronto rigature",
+    icon=":material/compare_arrows:",
+    key="menu_confronto_rigature",
+    use_container_width=True,
+    type="primary" if pagina == "Confronto rigature" else "secondary",
+):
+    cambia_pagina("Confronto rigature")
 
 
 if st.sidebar.button(
@@ -17712,6 +17994,9 @@ with st.container(key="sector_page_content"):
     elif pagina == "Trova prodotto migliore":
         pagina_trova_prodotto_migliore()
 
+
+    elif pagina == "Confronto rigature":
+        pagina_confronto_rigature()
 
     elif pagina == "Tipologie di neve":
         mostra_banner(
