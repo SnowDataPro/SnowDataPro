@@ -23,7 +23,7 @@ st.set_page_config(
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "ski_material_lab.db")
-VERSIONE_DATABASE_APP = 28
+VERSIONE_DATABASE_APP = 29
 
 
 # ============================================================
@@ -114,6 +114,7 @@ def inizializza_database():
             zero_modello_sci TEXT,
             tipo_test TEXT,
             categoria_test_scorrimento TEXT,
+            contesto_test TEXT,
             zero_riferimento_id INTEGER,
             note TEXT,
             note_clima TEXT,
@@ -550,6 +551,7 @@ def inizializza_database():
         "meteo": "TEXT",
         "tipo_test": "TEXT",
         "categoria_test_scorrimento": "TEXT",
+        "contesto_test": "TEXT",
         "zero_riferimento_id": "INTEGER",
         "note_clima": "TEXT",
         "foto_pista_data": "TEXT",
@@ -4349,7 +4351,7 @@ def sessioni_df():
                snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                snow_forma_grano, snow_granulometria, snow_caratteristiche,
                zero_batteria, zero_modello_sci, tipo_test,
-               categoria_test_scorrimento, zero_riferimento_id,
+               categoria_test_scorrimento, zero_riferimento_id, contesto_test,
                note_clima, creato_il, foto_pista_mime, foto_pista_nome,
                foto_neve_mime, foto_neve_nome
         FROM sessioni
@@ -11241,6 +11243,26 @@ def _stile_moduli_test():
     )
 
 
+CONTESTI_TEST = ("Non specificato", "Race Day", "Field Test")
+
+
+def _contesto_test_normalizzato(valore):
+    testo = _testo_pulito(valore)
+    return testo if testo in CONTESTI_TEST[1:] else None
+
+
+def _render_contesto_test(key):
+    return st.selectbox(
+        "Contesto del test", CONTESTI_TEST, key=key,
+        help="Race Day: test effettuato il giorno della gara. Field Test: test indipendente dalla gara.",
+    )
+
+
+def _salva_contesto_test_conn(conn, sessione_id, valore):
+    conn.execute("UPDATE sessioni SET contesto_test = ? WHERE id = ?",
+                 (_contesto_test_normalizzato(valore), int(sessione_id)))
+
+
 @st.fragment
 def render_form_test_scorrimento():
     snow_options_scroll = _snow_option_groups_standard()
@@ -11254,7 +11276,7 @@ def render_form_test_scorrimento():
             SELECT id, data, ora, luogo, temperatura_aria, temperatura_neve,
                    umidita, meteo, snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                    snow_forma_grano, snow_granulometria, snow_caratteristiche,
-                   zero_modello_sci, tipo_test, categoria_test_scorrimento, zero_riferimento_id
+                   zero_modello_sci, tipo_test, categoria_test_scorrimento, zero_riferimento_id, contesto_test
             FROM sessioni
             WHERE id = ?
             """,
@@ -11271,6 +11293,7 @@ def render_form_test_scorrimento():
             edit_scroll_session_id = None
 
     if needs_scroll_edit_load and edit_scroll_row is not None:
+        st.session_state["scroll_test_context"] = _contesto_test_normalizzato(edit_scroll_row.get("contesto_test")) or CONTESTI_TEST[0]
         metodo_edit = str(edit_scroll_row.get("tipo_test") or "Asta").replace("Test prodotti scorrimento · ", "").strip()
         st.session_state["scroll_test_method"] = metodo_edit if metodo_edit in ["Asta", "Parallel", "Fotocellula"] else "Asta"
         tipo_prodotti_edit = str(edit_scroll_row.get("categoria_test_scorrimento") or "").strip()
@@ -11328,14 +11351,16 @@ def render_form_test_scorrimento():
                 st.session_state.pop("scroll_edit_loaded_id", None)
                 for k in [
                     "scroll_rods_table_data", "scroll_rods_table_n",
-                    "scroll_product_columns", "scroll_product_test_type"
+                    "scroll_product_columns", "scroll_product_test_type", "scroll_test_context"
                 ]:
                     st.session_state.pop(k, None)
                 st.rerun()
 
     # 1. TIPO DI TEST + ZERO TEST DI RIFERIMENTO
     st.markdown("#### Impostazione test")
-    c_tipo_scroll, c_zero_ref = st.columns([1, 1.6])
+    c_tipo_scroll, c_contesto, c_zero_ref = st.columns([1, 1, 1.6])
+    with c_contesto:
+        contesto_test = _render_contesto_test("scroll_test_context")
     with c_tipo_scroll:
         metodo_scroll = st.selectbox(
             "Metodo test",
@@ -12028,6 +12053,7 @@ def render_form_test_scorrimento():
                             )
                             sessione_scroll_id = int(cur.lastrowid)
 
+                        _salva_contesto_test_conn(conn, sessione_scroll_id, contesto_test)
                         _aggiorna_foto_test_conn(
                             conn, sessione_scroll_id,
                             scroll_foto_pista_preparata, scroll_foto_neve_preparata,
@@ -12086,7 +12112,7 @@ def render_form_test_scorrimento():
                         st.session_state["scroll_history_notice"] = f"Test prodotti scorrimento salvato correttamente · {len(righe_asta)} righe registrate."
                     for k in [
                         "scroll_rods_table_data", "scroll_rods_table_n",
-                        "scroll_product_columns", "scroll_product_test_type"
+                        "scroll_product_columns", "scroll_product_test_type", "scroll_test_context"
                     ]:
                         st.session_state.pop(k, None)
                     st.rerun()
@@ -12261,7 +12287,7 @@ def _reset_tenuta_test_form_state():
         "tenuta_test_grain", "tenuta_test_size", "tenuta_test_features",
         "tenuta_test_num_rows", "tenuta_test_product_columns", "tenuta_test_focus",
         "tenuta_test_table_data", "tenuta_test_table_n", "tenuta_test_table_version",
-        "tenuta_test_form_keep_open",
+        "tenuta_test_form_keep_open", "tenuta_test_context",
         "tenuta_test_edit_session_id", "tenuta_test_edit_loaded_id",
         "tenuta_test_edit_load_requested",
     }
@@ -12400,7 +12426,7 @@ def render_form_test_tenuta():
             SELECT id, data, ora, luogo, temperatura_aria, temperatura_neve,
                    umidita, meteo, snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                    snow_forma_grano, snow_granulometria, snow_caratteristiche,
-                   zero_modello_sci, tipo_test, zero_riferimento_id, note_clima
+                   zero_modello_sci, tipo_test, zero_riferimento_id, note_clima, contesto_test
             FROM sessioni WHERE id = ?
             """, (int(edit_id),)
         )
@@ -12416,6 +12442,7 @@ def render_form_test_tenuta():
             edit_id = None
 
     if needs_load and edit_row is not None:
+        st.session_state["tenuta_test_context"] = _contesto_test_normalizzato(edit_row.get("contesto_test")) or CONTESTI_TEST[0]
         metodo = str(edit_row.get("tipo_test") or "Aste").replace("Test scioline di tenuta · ", "").strip()
         if metodo == "Asta":
             metodo = "Aste"
@@ -12492,7 +12519,9 @@ def render_form_test_tenuta():
                 st.rerun()
 
     st.markdown("#### Impostazione test")
-    c_metodo, c_zero = st.columns([1, 1.6])
+    c_metodo, c_contesto, c_zero = st.columns([1, 1, 1.6])
+    with c_contesto:
+        contesto_test = _render_contesto_test("tenuta_test_context")
     with c_metodo:
         metodo_test = st.selectbox(
             "Metodo test", ["Aste", "Parallel", "Fotocellula"],
@@ -13066,6 +13095,7 @@ def render_form_test_tenuta():
                 )
                 sessione_id = int(cur.lastrowid)
 
+            _salva_contesto_test_conn(conn, sessione_id, contesto_test)
             _aggiorna_foto_test_conn(
                 conn, sessione_id,
                 tenuta_foto_pista_preparata, tenuta_foto_neve_preparata,
@@ -13537,7 +13567,7 @@ def _reset_rig_test_form_state():
         "rig_test_features", "rig_test_technique", "rig_test_num_rods",
         "rig_test_num_columns", "rig_test_table_data", "rig_test_table_n",
         "rig_test_table_cols", "rig_test_table_version", "rig_test_form_keep_open",
-        "rig_test_edit_load_requested",
+        "rig_test_edit_load_requested", "rig_test_context",
     }
     for chiave in list(st.session_state.keys()):
         if chiave in chiavi_form or chiave.startswith("rig_test_editor_"):
@@ -13576,7 +13606,7 @@ def render_form_test_rigature():
             SELECT id, data, ora, luogo, temperatura_aria, temperatura_neve,
                    umidita, meteo, snow_origine, snow_consistenza, snow_fondo, snow_umidita,
                    snow_forma_grano, snow_granulometria, snow_caratteristiche,
-                   zero_modello_sci, tipo_test, zero_riferimento_id, note_clima
+                   zero_modello_sci, tipo_test, zero_riferimento_id, note_clima, contesto_test
             FROM sessioni WHERE id = ?
             """, (int(edit_id),)
         )
@@ -13592,6 +13622,7 @@ def render_form_test_rigature():
             edit_id = None
 
     if needs_load and edit_row is not None:
+        st.session_state["rig_test_context"] = _contesto_test_normalizzato(edit_row.get("contesto_test")) or CONTESTI_TEST[0]
         metodo = str(edit_row.get("tipo_test") or "Aste").replace("Test rigature manuali · ", "").strip()
         if metodo == "Asta":
             metodo = "Aste"
@@ -13666,7 +13697,9 @@ def render_form_test_rigature():
                 st.rerun()
 
     st.markdown("#### Impostazione test")
-    c_metodo, c_zero = st.columns([1, 1.6])
+    c_metodo, c_contesto, c_zero = st.columns([1, 1, 1.6])
+    with c_contesto:
+        contesto_test = _render_contesto_test("rig_test_context")
     with c_metodo:
         if st.session_state.get("rig_test_method") == "Asta":
             st.session_state["rig_test_method"] = "Aste"
@@ -14215,6 +14248,7 @@ def render_form_test_rigature():
                  int(zero_ref_id) if zero_ref_id is not None else None, str(note_clima or "").strip(), datetime.now().isoformat(timespec="seconds"))
             )
             sid = int(cur.lastrowid)
+        _salva_contesto_test_conn(conn, sid, contesto_test)
         _aggiorna_foto_test_conn(
             conn, sid,
             rig_foto_pista_preparata, rig_foto_neve_preparata,
@@ -14590,6 +14624,8 @@ def _crea_pdf_test_tenuta(test, df_righe):
     ur=test.get("umidita")
     ur_txt="Non disponibile" if ur is None or (isinstance(ur,float) and pd.isna(ur)) else f"{int(round(float(ur)))} %"
     story=[Paragraph("SnowDataPro - Test scioline di tenuta", title)]
+    if _contesto_test_normalizzato(test.get("contesto_test")):
+        story += [para("Contesto del test: " + _contesto_test_normalizzato(test.get("contesto_test"))), Spacer(1,2*mm)]
     story += [para("Oggetto del confronto: " + str(test.get("focus_test") or TENUTA_FOCUS_COMPLETO)), Spacer(1,2*mm)]
     summary=[[Paragraph("METODO TEST",label),Paragraph("PREPARAZIONI TESTATE",label),Paragraph("T ARIA",label),Paragraph("T NEVE",label)],
              [para(metodo),para(len(df_righe)),para(f"{_formatta_temperatura_1d(test.get('temperatura_aria'))} °C"),para(f"{_formatta_temperatura_1d(test.get('temperatura_neve'))} °C")]]
@@ -14676,6 +14712,8 @@ def _crea_pdf_test_rigature(test, df_rows, df_comp):
     styles=getSampleStyleSheet(); story=[Paragraph("SnowDataPro - Test rigature manuali",styles["Title"]),Spacer(1,4*mm)]
     metodo=str(test.get("tipo_test") or "").replace("Test rigature manuali · ","")
     story.append(Paragraph(f"{test.get('data','')} · {test.get('luogo','')} · {metodo}",styles["Heading2"]))
+    if _contesto_test_normalizzato(test.get("contesto_test")):
+        story.append(Paragraph("Contesto del test: " + _contesto_test_normalizzato(test.get("contesto_test")), styles["BodyText"]))
     meteo_pdf = str(test.get("meteo") or "—")
     modello_pdf = str(test.get("zero_modello_sci") or "—")
     story.append(Paragraph(f"Meteo: {meteo_pdf} &nbsp;&nbsp;·&nbsp;&nbsp; Modello sci: {modello_pdf}", styles["BodyText"]))
@@ -15401,6 +15439,9 @@ def _crea_pdf_test_scorrimento(test, df_righe):
     story = [
         Paragraph("SnowDataPro - Test prodotti scorrimento", title_style),
     ]
+
+    if _contesto_test_normalizzato(test.get("contesto_test")):
+        story += [para("Contesto del test: " + _contesto_test_normalizzato(test.get("contesto_test"))), Spacer(1,2*mm)]
 
     summary = [
         [Paragraph("METODO TEST", label_style), Paragraph("PRODOTTI/COMBINAZIONI TESTATI", label_style), Paragraph("T ARIA", label_style), Paragraph("T NEVE", label_style)],
@@ -16598,10 +16639,14 @@ def _archivio_test_meta(test, kind):
     categoria = ""
     if kind == "scroll" and _testo_pulito(test.get("categoria_test_scorrimento")):
         categoria = _normalizza_tipo_prodotti_test_scorrimento(test.get("categoria_test_scorrimento")).replace("Test ", "", 1).capitalize()
-    return " · ".join(filter(None, (metodo if metodo != "—" else _ARCHIVIO_TEST_TITOLI[kind], categoria)))
+    contesto = _contesto_test_normalizzato(test.get("contesto_test"))
+    return " · ".join(filter(None, (metodo if metodo != "—" else _ARCHIVIO_TEST_TITOLI[kind], categoria, contesto)))
 
 
-def _archivio_test_record_match(test, kind, ricerca, stagione, metodo):
+def _archivio_test_record_match(test, kind, ricerca, stagione, metodo, contesto="Tutti"):
+    if kind != "zero" and contesto != "Tutti":
+        if (_contesto_test_normalizzato(test.get("contesto_test")) or CONTESTI_TEST[0]) != contesto:
+            return False
     if stagione != "Tutte le stagioni" and _gara_archivio_stagione(test.get("data")) != stagione:
         return False
     if metodo != "Tutti" and _archivio_test_metodo(test, kind) != metodo:
@@ -16657,6 +16702,10 @@ def _render_archivio_test(df, kind):
         if st.session_state.get(prefix+"_method") not in metodi:
             st.session_state[prefix+"_method"] = "Tutti"
         metodo = st.radio(label_metodo, metodi, horizontal=True, key=prefix+"_method", label_visibility="collapsed")
+        contesto = "Tutti"
+        if kind != "zero":
+            contesto = st.radio("Contesto del test", ["Tutti", "Race Day", "Field Test", "Non specificato"],
+                               horizontal=True, key=prefix+"_context")
         # I filtri preesistenti restano disponibili, ma non appesantiscono la lista.
         with st.expander("Altri filtri", expanded=False, icon=":material/tune:"):
             luoghi = ["Tutti"] + sorted({_testo_pulito(r.get("luogo")) for r in records} - {"", "Tutti"})
@@ -16680,7 +16729,7 @@ def _render_archivio_test(df, kind):
                 minimo = date_valide.min().date() if not date_valide.empty else date.today()
                 massimo = date_valide.max().date() if not date_valide.empty else date.today()
                 personalizzato = st.date_input("Periodo personalizzato", value=(minimo, massimo), min_value=minimo, max_value=massimo, key=prefix+"_custom", format="DD/MM/YYYY")
-        visibili = [r for r in records if _archivio_test_record_match(r, kind, ricerca, stagione, metodo)]
+        visibili = [r for r in records if _archivio_test_record_match(r, kind, ricerca, stagione, metodo, contesto)]
         if luogo != "Tutti":
             visibili = [r for r in visibili if _testo_pulito(r.get("luogo")) == luogo]
         for campo, valore, tutti in (("snow_consistenza", consistenza, "Tutte"), ("snow_fondo", fondo, "Tutti")):
@@ -17816,7 +17865,7 @@ with st.container(key="sector_page_content"):
                 s.id, s.data, s.ora, s.luogo, s.temperatura_aria, s.temperatura_neve,
                 s.umidita, s.meteo, s.snow_origine, s.snow_consistenza, s.snow_fondo, s.snow_umidita,
                 s.snow_forma_grano, s.snow_granulometria, s.snow_caratteristiche,
-                s.zero_modello_sci, s.tipo_test, s.categoria_test_scorrimento, s.zero_riferimento_id, s.note, s.creato_il,
+                s.zero_modello_sci, s.tipo_test, s.contesto_test, s.categoria_test_scorrimento, s.zero_riferimento_id, s.note, s.creato_il,
                 COUNT(a.id) AS righe_test
             FROM sessioni s
             LEFT JOIN test_scorrimento_aste a ON a.sessione_id = s.id
@@ -17850,7 +17899,7 @@ with st.container(key="sector_page_content"):
             SELECT s.id, s.data, s.ora, s.luogo, s.temperatura_aria, s.temperatura_neve,
                    s.umidita, s.meteo, s.snow_origine, s.snow_consistenza, s.snow_fondo, s.snow_umidita,
                    s.snow_forma_grano, s.snow_granulometria, s.snow_caratteristiche,
-                   s.zero_modello_sci, s.tipo_test, s.zero_riferimento_id, s.note, s.note_clima, s.creato_il,
+                   s.zero_modello_sci, s.tipo_test, s.contesto_test, s.zero_riferimento_id, s.note, s.note_clima, s.creato_il,
                    COUNT(a.id) AS righe_test
             FROM sessioni s
             LEFT JOIN test_rigature_aste a ON a.sessione_id = s.id
@@ -17885,7 +17934,7 @@ with st.container(key="sector_page_content"):
             SELECT s.id, s.data, s.ora, s.luogo, s.temperatura_aria, s.temperatura_neve,
                    s.umidita, s.meteo, s.snow_origine, s.snow_consistenza, s.snow_fondo,
                    s.snow_umidita, s.snow_forma_grano, s.snow_granulometria, s.snow_caratteristiche,
-                   s.zero_modello_sci, s.tipo_test, s.zero_riferimento_id, s.note_clima,
+                   s.zero_modello_sci, s.tipo_test, s.contesto_test, s.zero_riferimento_id, s.note_clima,
                    COUNT(t.id) AS n_test
             FROM sessioni s
             JOIN test_tenuta_preparazioni t ON t.sessione_id = s.id
