@@ -16584,7 +16584,7 @@ _ARCHIVIO_TEST_TITOLI = {
 def _archivio_test_metodo(test, kind):
     titolo = _ARCHIVIO_TEST_TITOLI[kind]
     if kind == "zero":
-        return titolo
+        return _testo_pulito(test.get("zero_batteria")) or "Batteria non specificata"
     valore = _testo_pulito(test.get("tipo_test"))
     if valore.casefold().startswith(titolo.casefold()):
         valore = valore[len(titolo):].strip(" ·-–:")
@@ -16644,12 +16644,19 @@ def _render_archivio_test(df, kind):
             stagione = _archivio_test_select("Stagione", opzioni, prefix+"_season", label_visibility="collapsed", help="Dal 1 luglio al 30 giugno successivo.")
         with c_order:
             ordine = _archivio_test_select("Ordine test", ["Più recenti", "Meno recenti"], prefix+"_order", label_visibility="collapsed")
-        metodo = "Tutti"
-        if kind != "zero":
+        if kind == "zero":
+            # Le due batterie principali sono sempre selezionabili; eventuali
+            # categorie storiche o non specificate restano accessibili.
+            principali = ["Batteria prodotti scorrimento", "Batteria rigature manuali"]
+            presenti = {_archivio_test_metodo(r, kind) for r in records}
+            metodi = ["Tutti"] + principali + sorted(presenti - set(principali) - {"Tutti"})
+            label_metodo = "Batteria Zero test"
+        else:
             metodi = ["Tutti"] + sorted({_archivio_test_metodo(r, kind) for r in records})
-            if st.session_state.get(prefix+"_method") not in metodi:
-                st.session_state[prefix+"_method"] = "Tutti"
-            metodo = st.radio("Metodo test", metodi, horizontal=True, key=prefix+"_method", label_visibility="collapsed")
+            label_metodo = "Metodo test"
+        if st.session_state.get(prefix+"_method") not in metodi:
+            st.session_state[prefix+"_method"] = "Tutti"
+        metodo = st.radio(label_metodo, metodi, horizontal=True, key=prefix+"_method", label_visibility="collapsed")
         # I filtri preesistenti restano disponibili, ma non appesantiscono la lista.
         with st.expander("Altri filtri", expanded=False, icon=":material/tune:"):
             luoghi = ["Tutti"] + sorted({_testo_pulito(r.get("luogo")) for r in records} - {"", "Tutti"})
