@@ -7267,7 +7267,8 @@ def _pannello_aggiornamento_massivo_foto(categoria):
 def _catalog_performance_index(categoria):
     """Statistiche descrittive per catalogo, indipendenti dal motore di ricerca.
     Una presenza per sessione/gara; una posizione media per confronto.
-    Non si attribuiscono vittorie ai componenti comuni a tutte le preparazioni.
+    Le statistiche comparative escludono i componenti comuni; la stella Top
+    usa conteggi separati che includono tutti i componenti delle preparazioni.
     """
     from collections import defaultdict
     from statistics import mean, pstdev
@@ -7291,43 +7292,64 @@ def _catalog_performance_index(categoria):
             pass
         return None
 
+    # Firma della preparazione: esclude numero sci, note e risultati.
+    # Normalizza i valori mancanti per non distinguere duplicati solo formali.
+    def signature_value(value):
+        if value is None or pd.isna(value):
+            return None
+        if isinstance(value, str):
+            value = value.strip()
+            if value in ("", "—", "-"):
+                return None
+        return value
+
+    def signature_fields(row, names):
+        return tuple(signature_value(row.get(name)) for name in names)
+
     sessions = defaultdict(list)
     if categoria == "scorrimento":
         fields = ("base_prodotto_id", "paraffina_prodotto_id", "top_coating_prodotto_id", "liquido_prodotto_id")
         focus = {"Test basi": fields[0], "Test paraffine": fields[1],
                  "Test top coating": fields[2], "Test liquidi": fields[3]}
-        rows = leggi_df("""SELECT a.sessione_id, a.posizione, a.base_prodotto_id,
-            a.paraffina_prodotto_id, a.top_coating_prodotto_id, a.liquido_prodotto_id,
-            s.categoria_test_scorrimento FROM test_scorrimento_aste a
+        technical = tuple(f"{role}_{suffix}" for role in ("base", "paraffina", "top_coating", "liquido")
+                          for suffix in ("metodo_app", "lavorazione", "lucidatura"))
+        rows = leggi_df("""SELECT a.*, s.categoria_test_scorrimento FROM test_scorrimento_aste a
             JOIN sessioni s ON s.id=a.sessione_id""").to_dict("records")
         for r in rows:
             all_ids = pid_set(*(r.get(f) for f in fields))
             field = focus.get(r.get("categoria_test_scorrimento"))
             relevant = pid_set(r.get(field)) if field else all_ids
-            sessions[int(r["sessione_id"])].append((rank_of(r.get("posizione")), all_ids, relevant))
+            signature = signature_fields(r, fields + technical)
+            sessions[int(r["sessione_id"])].append((rank_of(r.get("posizione")), all_ids, relevant, signature))
     elif categoria == "tenuta":
-        rows = leggi_df("""SELECT p.sessione_id, p.posizione, p.base_prodotto_id,
-            p.sciolina_prodotto_id, p.copertura_prodotto_id, p.base_prodotti_ids,
-            p.sciolina_prodotti_ids, p.copertura_prodotti_ids FROM test_tenuta_preparazioni p
+        rows = leggi_df("""SELECT p.* FROM test_tenuta_preparazioni p
             JOIN sessioni s ON s.id=p.sessione_id""").to_dict("records")
         for r in rows:
             ids = set()
+            signature = []
             for role in ("base", "sciolina", "copertura"):
-                ids.update(_tenuta_ids_da_json(r.get(role+"_prodotti_ids"), r.get(role+"_prodotto_id")))
-            sessions[int(r["sessione_id"])].append((rank_of(r.get("posizione")), ids, ids))
+                role_ids = _tenuta_ids_da_json(r.get(role+"_prodotti_ids"), r.get(role+"_prodotto_id"))
+                ids.update(role_ids)
+                signature.append((tuple(role_ids), signature_fields(r, tuple(role+"_"+x for x in ("mani", "temp_app", "macchinetta", "ferro")))))
+            sessions[int(r["sessione_id"])].append((rank_of(r.get("posizione")), ids, ids, tuple(signature)))
     elif categoria == "rigatura":
         rows = leggi_df("""SELECT a.id AS asta_id,a.sessione_id,a.posizione,
-            c.rigatura_prodotto_id,c.rigatura_prodotto_id_2 FROM test_rigature_aste a
+            c.rigatura_prodotto_id,c.rigatura_prodotto_id_2,c.colonna_numero,
+            c.direzione,c.hand_drive,c.tecnica_sci,c.zona_da,c.zona_a FROM test_rigature_aste a
             JOIN sessioni s ON s.id=a.sessione_id LEFT JOIN test_rigature_componenti c
-            ON c.test_rigatura_asta_id=a.id""").to_dict("records")
+            ON c.test_rigatura_asta_id=a.id ORDER BY a.id,c.colonna_numero,c.id""").to_dict("records")
         aste = {}
         for r in rows:
-            a = aste.setdefault(int(r["asta_id"]), [int(r["sessione_id"]), rank_of(r.get("posizione")), set()])
-            a[2].update(pid_set(r.get("rigatura_prodotto_id"), r.get("rigatura_prodotto_id_2")))
-        for sid, rank, ids in aste.values():
-            sessions[sid].append((rank, ids, ids))
+            a = aste.setdefault(int(r["asta_id"]), [int(r["sessione_id"]), rank_of(r.get("posizione")), set(), []])
+            component_ids = pid_set(r.get("rigatura_prodotto_id"), r.get("rigatura_prodotto_id_2"))
+            a[2].update(component_ids)
+            if component_ids:
+                a[3].append(signature_fields(r, ("rigatura_prodotto_id", "rigatura_prodotto_id_2", "direzione", "hand_drive", "tecnica_sci", "zona_da", "zona_a")))
+        for sid, rank, ids, signature in aste.values():
+            sessions[sid].append((rank, ids, ids, tuple(signature)))
 
-    records = defaultdict(lambda: {"test": 0, "gare": 0, "vittorie": 0, "posizioni": [], "relative": []})
+    records = defaultdict(lambda: {"test": 0, "gare": 0, "vittorie": 0, "posizioni": [], "relative": [],
+                                   "top_gare_positive": 0, "top_test_vinti": 0})
     for entries in sessions.values():
         all_ids = set().union(*(e[1] for e in entries))
         for pid in all_ids:
@@ -7336,10 +7358,17 @@ def _catalog_performance_index(categoria):
         # Una classifica incompleta o priva di almeno due posizioni distinte non è confrontabile.
         if len(valid) != len(entries) or len(valid) < 2 or len({e[0] for e in valid}) < 2 or min(e[0] for e in valid) != 1:
             continue
+        # Top: almeno quattro preparazioni registrate e realmente differenti.
+        # Le righe duplicate e quelle prive di prodotti non aumentano la soglia.
+        # Tutti i componenti delle preparazioni prime classificate contano una volta.
+        if len({e[3] for e in valid if e[1]}) >= 4:
+            winning_ids = set().union(*(e[1] for e in valid if e[0] == 1))
+            for pid in winning_ids:
+                records[pid]["top_test_vinti"] += 1
         n = len(valid)
         by_product = defaultdict(list)
         # Per prodotti ripetuti in più preparazioni si media il piazzamento nel singolo test.
-        for rank, _, relevant in valid:
+        for rank, _, relevant, _signature in valid:
             for pid in relevant:
                 by_product[pid].append(rank)
         all_ranks = [e[0] for e in valid]
@@ -7355,15 +7384,24 @@ def _catalog_performance_index(categoria):
             rec["vittorie"] += int(1 in ranks)
 
     if categoria == "rigatura":
-        race_rows = leggi_df("""SELECT r.gara_id,r.rigatura_prodotto_id,r.rigatura_prodotto_id_2
+        race_rows = leggi_df("""SELECT r.gara_id,r.rigatura_prodotto_id,r.rigatura_prodotto_id_2,g.valutazione_sci
             FROM gara_rigature r JOIN gare g ON g.id=r.gara_id""").to_dict("records")
-        races = {(int(r["gara_id"]), p) for r in race_rows for p in pid_set(r.get("rigatura_prodotto_id"),r.get("rigatura_prodotto_id_2"))}
+        race_fields = ("rigatura_prodotto_id", "rigatura_prodotto_id_2")
     else:
-        race_rows = leggi_df("""SELECT DISTINCT gp.gara_id,gp.prodotto_id FROM gara_prodotti gp
+        race_rows = leggi_df("""SELECT DISTINCT gp.gara_id,gp.prodotto_id,g.valutazione_sci FROM gara_prodotti gp
             JOIN gare g ON g.id=gp.gara_id WHERE gp.famiglia=? AND gp.prodotto_id IS NOT NULL""", (categoria,)).to_dict("records")
-        races = {(int(r["gara_id"]), p) for r in race_rows for p in pid_set(r.get("prodotto_id"))}
+        race_fields = ("prodotto_id",)
+    races = set()
+    positive_races = set()
+    for row in race_rows:
+        pairs = {(int(row["gara_id"]), pid) for pid in pid_set(*(row.get(field) for field in race_fields))}
+        races.update(pairs)
+        if rank_of(row.get("valutazione_sci")) in (3, 4, 5):
+            positive_races.update(pairs)
     for _, pid in races:
         records[pid]["gare"] += 1
+    for _, pid in positive_races:
+        records[pid]["top_gare_positive"] += 1
     result = {}
     for pid, r in records.items():
         n = len(r["posizioni"])
@@ -7372,8 +7410,20 @@ def _catalog_performance_index(categoria):
         result[pid] = dict(test=r["test"], gare=r["gare"], vittorie=r["vittorie"], valutabili=n,
                            media=mean(r["posizioni"]) if n else None,
                            relative=relative, spread=spread,
-                           top=bool(n >= 5 and r["vittorie"]/n >= .4 and relative >= .7))
+                           top_gare_positive=r["top_gare_positive"], top_test_vinti=r["top_test_vinti"],
+                           top=bool(r["top_gare_positive"] >= 4 or r["top_test_vinti"] >= 6))
     return result
+
+
+def _catalog_top_star_html(stats):
+    """Indicatore personale: non utilizzato dal motore Trova prodotto migliore."""
+    if not stats.get("top"):
+        return ""
+    gare = stats.get("top_gare_positive", 0)
+    test = stats.get("top_test_vinti", 0)
+    motivo = "Gare e test" if gare >= 4 and test >= 6 else ("Gare" if gare >= 4 else "Test")
+    title = f"Top Product — Gare positive: {gare}/4 · Test vinti validi: {test}/6 · Criterio: {motivo}"
+    return f'<span class="sdp-top-star" title="{html_escape(title, quote=True)}">★ Top</span>'
 
 
 def _catalog_performance_html(stats):
@@ -7388,9 +7438,15 @@ def _catalog_performance_html(stats):
     items = "".join(f'<div class="sdp-perf-cell"><span>{html_escape(k)}</span><b>{html_escape(v)}</b></div>' for k,v in cells)
     reg = "Dati insufficienti" if spread is None else ("Alta" if spread <= .15 else "Media" if spread <= .30 else "Bassa")
     extra = f'{n} confronti valutabili · Costanza: {reg}'
-    star = '<span class="sdp-top-star">★ Top storico</span>' if stats.get("top") else ""
+    star = _catalog_top_star_html(stats)
+    top_items = "".join(f'<div class="sdp-perf-cell"><span>{html_escape(k)}</span><b>{v}</b></div>' for k, v in (
+        ("Gare positive (Top)", stats.get("top_gare_positive", 0)),
+        ("Test vinti validi (Top)", stats.get("top_test_vinti", 0)),
+    ))
     return ('<div class="sdp-perf-panel"><div class="sdp-perf-heading">Performance '+star+'</div>'
-            '<div class="sdp-perf-grid">'+items+'</div><div class="sdp-perf-note">'+extra+'</div></div>')
+            '<div class="sdp-perf-grid">'+items+'</div><div class="sdp-perf-note">'+extra+'</div>'
+            '<div class="sdp-perf-heading" style="margin-top:.65rem">Criteri Top Product</div>'
+            '<div class="sdp-perf-grid">'+top_items+'</div></div>')
 
 
 @st.cache_data(ttl=600, max_entries=8, show_spinner=False)
@@ -9035,7 +9091,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         prodotto.get("tipo") or ""
                     ).strip()
 
-                    star_html = ('<span class="sdp-top-star" title="Top storico: almeno 5 confronti, 40% vittorie e indice relativo almeno 70%">★ Top</span>' if performance.get("top") else "")
+                    star_html = _catalog_top_star_html(performance)
                     st.markdown(
                         '<div class="sdp-catalog-card-head"><div class="catalog-product-category">'
                         + (html_escape(tipo_prodotto) if tipo_prodotto else "&nbsp;")
@@ -9485,7 +9541,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
 
                                 st.markdown('<div style="height:.15rem"></div>', unsafe_allow_html=True)
                                 st.markdown(_catalog_performance_html(performance), unsafe_allow_html=True)
-                                st.caption("Test e gare: presenze distinte. Vittorie e posizione media: solo confronti classificati, escludendo componenti comuni e, nello scorrimento, quelli fuori dal focus. La posizione media pesa ogni test una sola volta. Indice relativo: quota di avversari superati, pari merito a metà. Costanza: variabilità dell'indice fra test (da 3 confronti). La stella richiede almeno 5 confronti, 40% di vittorie e indice relativo ≥70%.")
+                                st.caption("Test e gare: presenze distinte. Vittorie e posizione media: solo confronti classificati, escludendo componenti comuni e, nello scorrimento, quelli fuori dal focus. La posizione media pesa ogni test una sola volta. Indice relativo: quota di avversari superati, pari merito a metà. Costanza: variabilità dell'indice fra test (da 3 confronti). La stella Top ha un conteggio indipendente: almeno 4 gare con rendimento da Nella media a Eccezionali oppure almeno 6 test vinti con almeno 4 preparazioni differenti. Sono inclusi tutti i componenti delle preparazioni, anche quelli comuni; una presenza per gara o test. La stella non influenza Trova prodotto migliore.")
                                 st.markdown('<div style="height:.20rem"></div>', unsafe_allow_html=True)
                                 # --------------------------------------------
                                 # MODIFICA PRODOTTO
