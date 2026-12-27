@@ -23,7 +23,7 @@ st.set_page_config(
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "ski_material_lab.db")
-VERSIONE_DATABASE_APP = 29
+VERSIONE_DATABASE_APP = 30
 
 
 # ============================================================
@@ -115,6 +115,12 @@ def inizializza_database():
             tipo_test TEXT,
             categoria_test_scorrimento TEXT,
             contesto_test TEXT,
+            temperatura_aria_finale REAL,
+            temperatura_neve_finale REAL,
+            umidita_aria_finale REAL,
+            umidita_neve_iniziale REAL,
+            umidita_neve_finale REAL,
+            considerazioni_finali TEXT,
             zero_riferimento_id INTEGER,
             note TEXT,
             note_clima TEXT,
@@ -552,6 +558,12 @@ def inizializza_database():
         "tipo_test": "TEXT",
         "categoria_test_scorrimento": "TEXT",
         "contesto_test": "TEXT",
+        "temperatura_aria_finale": "REAL",
+        "temperatura_neve_finale": "REAL",
+        "umidita_aria_finale": "REAL",
+        "umidita_neve_iniziale": "REAL",
+        "umidita_neve_finale": "REAL",
+        "considerazioni_finali": "TEXT",
         "zero_riferimento_id": "INTEGER",
         "note_clima": "TEXT",
         "foto_pista_data": "TEXT",
@@ -4575,7 +4587,7 @@ def coppie_simili_zero_test(sessione_id, tolleranza):
 
 
 
-def salva_zero_test_matrice(sessione_id, righe, classificazione):
+def salva_zero_test_matrice(sessione_id, righe, classificazione, *, extra65=None, conclusions65=None):
     """Sostituisce le prove della sessione, crea gli sci mancanti e salva la classificazione neve."""
     conn = apri_connessione_database()
     try:
@@ -4634,6 +4646,8 @@ def salva_zero_test_matrice(sessione_id, righe, classificazione):
                 int(sessione_id),
             ),
         )
+        if extra65 is not None:
+            _test65_save(conn, sessione_id, extra65, conclusions65)
         conn.commit()
     finally:
         conn.close()
@@ -10933,7 +10947,7 @@ def _gara_dialog_contesto_html(gara):
             f'<span class="sdp47-meta-item sdp47-meta-weather" role="group" aria-label="Meteo: {e(meteo, quote=True)}" title="Meteo">{meteo_svg}<span>{e(meteo)}</span></span>')
 
 
-def _gara_archivio_clima_html(gara):
+def _gara_archivio_clima_html(gara, *, foto_test_html=None, dati_tecnici_html=""):
     e = html_escape
     paths = {
         "aria": '<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v8"/>',
@@ -10966,14 +10980,14 @@ def _gara_archivio_clima_html(gara):
     umidita_storica = _testo_pulito(gara.get("snow_umidita_finale"))
     if umidita_storica:
         snow_html.append(f'<div class="sdp-race-snow-item"><span>Umidità qualitativa finale (dato storico)</span><b>{e(umidita_storica)}</b></div>')
-    foto_html = _gara_foto_neve_html(gara)
+    foto_html = _gara_foto_neve_html(gara) if foto_test_html is None else foto_test_html
     note_clima = _gara_archivio_note_html("Note meteo / clima", gara.get("note_clima"))
     note_html = '<div class="sdp-race-snow-notes">' + note_clima + '</div>' if note_clima else ""
     neve_grid = '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + note_html + '</div>' 
     neve_section = ('<div class="sdp-race-snow-with-photo">' + neve_grid + foto_html + '</div>') if foto_html else neve_grid
     return ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
             '<span>Condizioni climatiche</span></div>'
-            '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>'
+            '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>' + dati_tecnici_html +
             '<div class="sdp-race-section-heading sdp-race-snow-heading"><span>Classificazione neve</span></div>'
             + neve_section + '</div>')
 
@@ -11263,6 +11277,125 @@ def _salva_contesto_test_conn(conn, sessione_id, valore):
                  (_contesto_test_normalizzato(valore), int(sessione_id)))
 
 
+# v65: dati climatici e conclusioni condivisi fra le quattro famiglie di test.
+_TEST65_FIELDS = ("temperatura_aria_finale", "temperatura_neve_finale", "umidita_aria_finale", "umidita_neve_iniziale", "umidita_neve_finale", "considerazioni_finali")
+
+
+def _test65_extra(sessione_id):
+    if sessione_id is None:
+        return {}
+    df = leggi_df("SELECT " + ", ".join(_TEST65_FIELDS) + ", note_clima, note FROM sessioni WHERE id=?", (int(sessione_id),))
+    return {} if df.empty else df.iloc[0].to_dict()
+
+
+def _test65_temp_txt(value):
+    v = _gara_temperatura_valore(value)
+    return "" if v is None else f"{v:.1f}"
+
+
+def _test65_parse_temp(value):
+    if not str(value or "").strip():
+        return None
+    n = _parse_temperatura_1d(value)
+    if not math.isfinite(n):
+        raise ValueError("Temperatura non valida")
+    return n
+
+
+def _test65_form_key(prefix, sid):
+    return f"sdp65_{prefix}_{sid if sid is not None else 'new'}_{st.session_state.get('sdp65_generation_'+prefix, 0)}"
+
+
+def _test65_reset(prefix):
+    st.session_state['sdp65_generation_'+prefix] = st.session_state.get('sdp65_generation_'+prefix, 0) + 1
+
+
+def _test65_climate_form(prefix, sid, *, clima_note=False):
+    data = _test65_extra(sid)
+    key = _test65_form_key(prefix, sid)
+    st.markdown("#### Misure climatiche aggiuntive")
+    st.caption("Inizio = misure sopra. Lascia vuoti i valori non rilevati (N/D). L’umidità in percentuale è distinta dalla classificazione qualitativa della neve.")
+    fields = [
+        ("temperatura_aria_finale", "Temperatura aria finale (°C)", False),
+        ("temperatura_neve_finale", "Temperatura neve finale (°C)", False),
+        ("umidita_aria_finale", "Umidità aria finale (%)", True),
+        ("umidita_neve_iniziale", "Umidità neve iniziale (%)", True),
+        ("umidita_neve_finale", "Umidità neve finale (%)", True),
+    ]
+    values = {}
+    for i, (field, label, humidity) in enumerate(fields):
+        if i in (0, 2):
+            cc = st.columns(2 if i == 0 else 3)
+        with cc[i if i < 2 else i-2]:
+            v = _gara_temperatura_valore(data.get(field))
+            if humidity:
+                values[field] = st.number_input(label, min_value=0.0, max_value=100.0, value=v if v is not None and 0 <= v <= 100 else None, step=1.0, format="%.1f", placeholder="N/D", key=key+field)
+            else:
+                values[field] = st.number_input(label, min_value=-60.0, max_value=60.0, value=v, step=0.1, format="%.1f", placeholder="N/D", key=key+field)
+    if clima_note:
+        values["note_clima"] = st.text_area("Note meteo / clima", value=_testo_pulito(data.get("note_clima")) or _testo_pulito(data.get("note")), key=key+"climate_note")
+    return values
+
+
+def _test65_conclusions_form(prefix, sid):
+    return st.text_area("Considerazioni finali (facoltative)", value=_testo_pulito(_test65_extra(sid).get("considerazioni_finali")), placeholder="Conclusioni tecniche, comportamento dei prodotti, indicazioni per i prossimi test…", key=_test65_form_key(prefix, sid)+"conclusions")
+
+
+def _test65_save(conn, sid, values, conclusions):
+    values = dict(values, considerazioni_finali=_testo_pulito(conclusions) or None)
+    allowed = set(_TEST65_FIELDS) | {"note_clima"}
+    if not set(values) <= allowed:
+        raise ValueError("Campo sessione non valido")
+    conn.execute("UPDATE sessioni SET " + ", ".join(k+"=?" for k in values) + " WHERE id=?", (*values.values(), int(sid)))
+
+
+def _test65_gallery(sid):
+    photos = _foto_test_correnti(sid)
+    items = []
+    for prefix, label in (("pista", "Foto pista"), ("neve", "Dettaglio neve")):
+        img = _gara_foto_neve_html({"foto_neve_data": photos.get(f"foto_{prefix}_data"), "foto_neve_mime": photos.get(f"foto_{prefix}_mime")})
+        if img:
+            img = img.replace("Foto neve della gara", label).replace("Ingrandisci o riduci la foto neve", "Ingrandisci o riduci: "+label)
+            items.append('<div class="sdp65-photo"><span class="sdp65-photo-caption">'+label+'</span>'+img+'</div>')
+    return '<div class="sdp65-gallery">'+''.join(items)+'</div>' if items else ""
+
+
+def _test65_section(label):
+    st.markdown('<div class="sdp-race-section-heading sdp65-section"><span>'+html_escape(label)+'</span></div>', unsafe_allow_html=True)
+
+
+def _test65_render_environment(test, kind, technical):
+    data = dict(test)
+    data['snow_forma_grano'] = _normalizza_forma_grano_testo(_testo_pulito(data.get('snow_forma_grano')))
+    data['note_clima'] = _testo_pulito(data.get('note_clima')) or _testo_pulito(data.get('note'))
+    items = [("Modello sci", data.get("zero_modello_sci")), *technical]
+    ref = _gara_temperatura_valore(data.get('zero_riferimento_id'))
+    if ref is not None:
+        df = leggi_df("SELECT data, luogo FROM sessioni WHERE id=?", (int(ref),))
+        if not df.empty:
+            items.append(("Zero test di riferimento", " · ".join(filter(None, (_testo_pulito(df.iloc[0].get('data')), _testo_pulito(df.iloc[0].get('luogo')))))))
+        else:
+            items.append(("Zero test di riferimento", f"#{int(ref)}"))
+    tech = '<div class="sdp-race-section-heading sdp65-tech-heading"><span>Dati tecnici del test</span></div><div class="sdp65-technical">' + ''.join('<div class="sdp-race-snow-item"><span>'+html_escape(label)+'</span><b>'+html_escape(_testo_pulito(val) or '—')+'</b></div>' for label,val in items) + '</div>'
+    st.markdown(_gara_archivio_clima_html(data, foto_test_html=_test65_gallery(int(data['id'])), dati_tecnici_html=tech), unsafe_allow_html=True)
+    st.caption("I micrografici indicano la variazione tra le due rilevazioni, non misure intermedie.")
+    _test65_section("Risultati del test")
+
+
+def _test65_render_conclusions(test):
+    html = _gara_archivio_note_html("Considerazioni finali", test.get("considerazioni_finali"), preparazione=True)
+    if html:
+        st.markdown('<div class="sdp65-conclusions">'+html+'</div>', unsafe_allow_html=True)
+
+
+def _test65_pdf_climate(test):
+    fields = (("Temperatura aria", "temperatura_aria", "temperatura_aria_finale", _gara_archivio_temperatura),
+              ("Temperatura neve", "temperatura_neve", "temperatura_neve_finale", _gara_archivio_temperatura),
+              ("Umidità aria", "umidita", "umidita_aria_finale", _gara_umidita_testo),
+              ("Umidità neve", "umidita_neve_iniziale", "umidita_neve_finale", _gara_umidita_neve_testo))
+    return [f"{label}: inizio {fmt(test.get(a))} / fine {fmt(test.get(b))}" for label,a,b,fmt in fields]
+
+
 @st.fragment
 def render_form_test_scorrimento():
     snow_options_scroll = _snow_option_groups_standard()
@@ -11312,8 +11445,8 @@ def render_form_test_scorrimento():
         except Exception:
             st.session_state["scroll_time"] = datetime.now().time().replace(second=0, microsecond=0)
         st.session_state["scroll_place"] = str(edit_scroll_row.get("luogo") or "")
-        st.session_state["scroll_air"] = _formatta_temperatura_1d(edit_scroll_row.get("temperatura_aria"))
-        st.session_state["scroll_snow"] = _formatta_temperatura_1d(edit_scroll_row.get("temperatura_neve"))
+        st.session_state["scroll_air"] = _test65_temp_txt(edit_scroll_row.get("temperatura_aria"))
+        st.session_state["scroll_snow"] = _test65_temp_txt(edit_scroll_row.get("temperatura_neve"))
         ur_edit = edit_scroll_row.get("umidita")
         st.session_state["scroll_rh_missing"] = bool(pd.isna(ur_edit))
         st.session_state["scroll_rh"] = 70 if pd.isna(ur_edit) else int(round(float(ur_edit)))
@@ -11441,22 +11574,22 @@ def render_form_test_scorrimento():
             key="scroll_time",
         )
         scroll_taria_txt = st.text_input(
-            "Temperatura aria (°C)",
-            value="0.0",
+            "Temperatura aria iniziale (°C)",
+            value="",
             key="scroll_air",
             help="Usa il punto come separatore decimale, es. -3.0",
         )
     with c3:
         scroll_tneve_txt = st.text_input(
-            "Temperatura neve (°C)",
-            value="0.0",
+            "Temperatura neve iniziale (°C)",
+            value="",
             key="scroll_snow",
             help="Usa il punto come separatore decimale, es. -1.5",
         )
         if "scroll_rh_missing" not in st.session_state:
-            st.session_state["scroll_rh_missing"] = False
+            st.session_state["scroll_rh_missing"] = True
         scroll_ur = st.number_input(
-            "Umidità relativa (%)",
+            "Umidità aria iniziale (%)",
             min_value=0,
             max_value=100,
             value=70,
@@ -11485,6 +11618,7 @@ def render_form_test_scorrimento():
             key="scroll_weather",
         )
 
+    extra65 = _test65_climate_form("scroll", edit_scroll_session_id, clima_note=True)
     scroll_foto_pista_upload, scroll_foto_neve_upload = _render_foto_test_form(
         f"scroll_test_{edit_scroll_session_id if edit_scroll_session_id is not None else 'new'}",
         edit_scroll_session_id,
@@ -11902,6 +12036,7 @@ def render_form_test_scorrimento():
                 st.rerun()
 
         st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
+        conclusions65 = _test65_conclusions_form("scroll", edit_scroll_session_id)
         salva_scroll = st.button(
             "Salva modifiche test" if edit_scroll_session_id is not None else "Salva test prodotti scorrimento",
             type="primary",
@@ -11921,8 +12056,8 @@ def render_form_test_scorrimento():
                 st.error("Inserisci il luogo del test.")
             else:
                 try:
-                    temp_aria_val = _parse_temperatura_1d(scroll_taria_txt)
-                    temp_neve_val = _parse_temperatura_1d(scroll_tneve_txt)
+                    temp_aria_val = _test65_parse_temp(scroll_taria_txt)
+                    temp_neve_val = _test65_parse_temp(scroll_tneve_txt)
                 except Exception:
                     st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3.0 o 0.0.")
                     return
@@ -12054,6 +12189,7 @@ def render_form_test_scorrimento():
                             sessione_scroll_id = int(cur.lastrowid)
 
                         _salva_contesto_test_conn(conn, sessione_scroll_id, contesto_test)
+                        _test65_save(conn, sessione_scroll_id, extra65, conclusions65)
                         _aggiorna_foto_test_conn(
                             conn, sessione_scroll_id,
                             scroll_foto_pista_preparata, scroll_foto_neve_preparata,
@@ -12103,6 +12239,7 @@ def render_form_test_scorrimento():
                         raise
                     finally:
                         conn.close()
+                    _test65_reset("scroll")
                     _invalida_cache_dati()
                     if edit_scroll_session_id is not None:
                         st.session_state["scroll_history_notice"] = f"Test prodotti scorrimento aggiornato correttamente · {len(righe_asta)} righe registrate."
@@ -12456,8 +12593,8 @@ def render_form_test_tenuta():
         except Exception:
             st.session_state["tenuta_test_time"] = datetime.now().time().replace(second=0, microsecond=0)
         st.session_state["tenuta_test_place"] = str(edit_row.get("luogo") or "")
-        st.session_state["tenuta_test_air"] = _formatta_temperatura_1d(edit_row.get("temperatura_aria"))
-        st.session_state["tenuta_test_snow"] = _formatta_temperatura_1d(edit_row.get("temperatura_neve"))
+        st.session_state["tenuta_test_air"] = _test65_temp_txt(edit_row.get("temperatura_aria"))
+        st.session_state["tenuta_test_snow"] = _test65_temp_txt(edit_row.get("temperatura_neve"))
         ur_edit = edit_row.get("umidita")
         st.session_state["tenuta_test_rh_missing"] = bool(pd.isna(ur_edit))
         st.session_state["tenuta_test_rh"] = 70 if pd.isna(ur_edit) else int(round(float(ur_edit)))
@@ -12572,13 +12709,13 @@ def render_form_test_tenuta():
         luogo = st.text_input("Luogo *", key="tenuta_test_place", placeholder="es. Davos (SUI)")
     with c2:
         ora = st.time_input("Ora", value=datetime.now().time().replace(second=0, microsecond=0), key="tenuta_test_time")
-        taria_txt = st.text_input("Temperatura aria (°C)", value="0.0", key="tenuta_test_air")
+        taria_txt = st.text_input("Temperatura aria iniziale (°C)", value="", key="tenuta_test_air")
     with c3:
-        tneve_txt = st.text_input("Temperatura neve (°C)", value="0.0", key="tenuta_test_snow")
+        tneve_txt = st.text_input("Temperatura neve iniziale (°C)", value="", key="tenuta_test_snow")
         if "tenuta_test_rh_missing" not in st.session_state:
-            st.session_state["tenuta_test_rh_missing"] = False
+            st.session_state["tenuta_test_rh_missing"] = True
         ur = st.number_input(
-            "Umidità relativa (%)", 0, 100, 70, 1,
+            "Umidità aria iniziale (%)", 0, 100, 70, 1,
             disabled=bool(st.session_state.get("tenuta_test_rh_missing", False)),
             key="tenuta_test_rh",
         )
@@ -12601,6 +12738,7 @@ def render_form_test_tenuta():
         height=90,
     )
 
+    extra65 = _test65_climate_form("tenuta", edit_id, clima_note=False)
     tenuta_foto_pista_upload, tenuta_foto_neve_upload = _render_foto_test_form(
         f"tenuta_test_{edit_id if edit_id is not None else 'new'}",
         edit_id,
@@ -12941,6 +13079,7 @@ def render_form_test_tenuta():
             st.rerun()
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
+    conclusions65 = _test65_conclusions_form("tenuta", edit_id)
     salva_tenuta = st.button(
         "Salva modifiche test" if edit_id is not None else "Salva test scioline di tenuta",
         type="primary",
@@ -12956,8 +13095,8 @@ def render_form_test_tenuta():
             st.error("Inserisci il luogo del test.")
             return
         try:
-            temp_aria_val = _parse_temperatura_1d(taria_txt)
-            temp_neve_val = _parse_temperatura_1d(tneve_txt)
+            temp_aria_val = _test65_parse_temp(taria_txt)
+            temp_neve_val = _test65_parse_temp(tneve_txt)
         except Exception:
             st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3.0 o 0.0.")
             return
@@ -13096,6 +13235,7 @@ def render_form_test_tenuta():
                 sessione_id = int(cur.lastrowid)
 
             _salva_contesto_test_conn(conn, sessione_id, contesto_test)
+            _test65_save(conn, sessione_id, extra65, conclusions65)
             _aggiorna_foto_test_conn(
                 conn, sessione_id,
                 tenuta_foto_pista_preparata, tenuta_foto_neve_preparata,
@@ -13131,6 +13271,7 @@ def render_form_test_tenuta():
         finally:
             conn.close()
 
+        _test65_reset("tenuta")
         _invalida_cache_dati()
         st.session_state["tenuta_test_history_notice"] = (
             "Test scioline di tenuta modificato correttamente." if edit_id is not None
@@ -13517,7 +13658,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None):
             winner = int(float(pos)) == 1
         except Exception:
             winner = str(pos or "").strip() == "1"
-        row_cls = ' class="tenuta-winner"' if winner else ""
+        row_cls = (' class="tenuta-winner"' if winner else '') + (f' data-rank="{pos_txt}"' if pos_txt in ('1','2','3') else '')
         sci = html_escape(str(record.get("Numero sci") or "—"))
         note = html_escape(str(record.get("Note") or "—"))
         cells = []
@@ -13636,8 +13777,8 @@ def render_form_test_rigature():
         except Exception:
             st.session_state["rig_test_time"] = datetime.now().time().replace(second=0, microsecond=0)
         st.session_state["rig_test_place"] = str(edit_row.get("luogo") or "")
-        st.session_state["rig_test_air"] = _formatta_temperatura_1d(edit_row.get("temperatura_aria"))
-        st.session_state["rig_test_snow"] = _formatta_temperatura_1d(edit_row.get("temperatura_neve"))
+        st.session_state["rig_test_air"] = _test65_temp_txt(edit_row.get("temperatura_aria"))
+        st.session_state["rig_test_snow"] = _test65_temp_txt(edit_row.get("temperatura_neve"))
         ur = edit_row.get("umidita")
         st.session_state["rig_test_rh_missing"] = bool(pd.isna(ur))
         st.session_state["rig_test_rh"] = 70 if pd.isna(ur) else int(round(float(ur)))
@@ -13752,12 +13893,12 @@ def render_form_test_rigature():
         luogo = st.text_input("Luogo *", key="rig_test_place", placeholder="es. Davos (SUI)")
     with c2:
         ora = st.time_input("Ora", value=datetime.now().time().replace(second=0, microsecond=0), key="rig_test_time")
-        taria_txt = st.text_input("Temperatura aria (°C)", value="0.0", key="rig_test_air")
+        taria_txt = st.text_input("Temperatura aria iniziale (°C)", value="", key="rig_test_air")
     with c3:
-        tneve_txt = st.text_input("Temperatura neve (°C)", value="0.0", key="rig_test_snow")
+        tneve_txt = st.text_input("Temperatura neve iniziale (°C)", value="", key="rig_test_snow")
         if "rig_test_rh_missing" not in st.session_state:
-            st.session_state["rig_test_rh_missing"] = False
-        ur = st.number_input("Umidità relativa (%)", 0, 100, 70, 1, disabled=bool(st.session_state.get("rig_test_rh_missing", False)), key="rig_test_rh")
+            st.session_state["rig_test_rh_missing"] = True
+        ur = st.number_input("Umidità aria iniziale (%)", 0, 100, 70, 1, disabled=bool(st.session_state.get("rig_test_rh_missing", False)), key="rig_test_rh")
         ur_missing = st.checkbox("Umidità non disponibile", key="rig_test_rh_missing")
     c4, c5 = st.columns(2)
     with c4:
@@ -13773,6 +13914,7 @@ def render_form_test_rigature():
         height=90,
     )
 
+    extra65 = _test65_climate_form("rig", edit_id, clima_note=False)
     rig_foto_pista_upload, rig_foto_neve_upload = _render_foto_test_form(
         f"rig_test_{edit_id if edit_id is not None else 'new'}",
         edit_id,
@@ -14147,6 +14289,7 @@ def render_form_test_rigature():
             st.rerun()
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
+    conclusions65 = _test65_conclusions_form("rig", edit_id)
     salva = st.button(
         "Salva modifiche test" if edit_id is not None else "Salva test rigature manuali",
         type="primary", use_container_width=True, key="save_rig_test",
@@ -14157,8 +14300,8 @@ def render_form_test_rigature():
         st.error("Inserisci il luogo del test.")
         return
     try:
-        taria = _parse_temperatura_1d(taria_txt)
-        tneve = _parse_temperatura_1d(tneve_txt)
+        taria = _test65_parse_temp(taria_txt)
+        tneve = _test65_parse_temp(tneve_txt)
     except Exception:
         st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3.0 o 0.0.")
         return
@@ -14249,6 +14392,7 @@ def render_form_test_rigature():
             )
             sid = int(cur.lastrowid)
         _salva_contesto_test_conn(conn, sid, contesto_test)
+        _test65_save(conn, sid, extra65, conclusions65)
         _aggiorna_foto_test_conn(
             conn, sid,
             rig_foto_pista_preparata, rig_foto_neve_preparata,
@@ -14283,6 +14427,7 @@ def render_form_test_rigature():
         raise
     finally:
         conn.close()
+    _test65_reset("rig")
     _invalida_cache_dati()
     st.session_state["rig_test_history_notice"] = (
         f"Test rigature manuali aggiornato correttamente · {len(righe_salva)} righe registrate."
@@ -14542,7 +14687,9 @@ def _render_tabella_rigature(df_rows, df_comp):
                 f'<td class="col-zone">{html_escape(zona)}</td>',
             ]
         cells.append(f'<td class="col-note">{html_escape(str(r.get("note") or "—"))}</td>')
-        rows_html.append('<tr>' + ''.join(cells) + '</tr>')
+        rank = _gara_temperatura_valore(r.get('posizione'))
+        attr = f' data-rank="{int(rank)}"' if rank in (1,2,3) else ''
+        rows_html.append('<tr'+attr+'>' + ''.join(cells) + '</tr>')
 
     min_width = 300 + max_col * 560
     st.markdown(
@@ -14624,11 +14771,12 @@ def _crea_pdf_test_tenuta(test, df_righe):
     ur=test.get("umidita")
     ur_txt="Non disponibile" if ur is None or (isinstance(ur,float) and pd.isna(ur)) else f"{int(round(float(ur)))} %"
     story=[Paragraph("SnowDataPro - Test scioline di tenuta", title)]
+    story.extend(para(v) for v in _test65_pdf_climate(test))
     if _contesto_test_normalizzato(test.get("contesto_test")):
         story += [para("Contesto del test: " + _contesto_test_normalizzato(test.get("contesto_test"))), Spacer(1,2*mm)]
     story += [para("Oggetto del confronto: " + str(test.get("focus_test") or TENUTA_FOCUS_COMPLETO)), Spacer(1,2*mm)]
     summary=[[Paragraph("METODO TEST",label),Paragraph("PREPARAZIONI TESTATE",label),Paragraph("T ARIA",label),Paragraph("T NEVE",label)],
-             [para(metodo),para(len(df_righe)),para(f"{_formatta_temperatura_1d(test.get('temperatura_aria'))} °C"),para(f"{_formatta_temperatura_1d(test.get('temperatura_neve'))} °C")]]
+             [para(metodo),para(len(df_righe)),para(_gara_archivio_temperatura(test.get("temperatura_aria"))),para(_gara_archivio_temperatura(test.get("temperatura_neve")))]]
     t=Table(summary,colWidths=[55*mm,65*mm,45*mm,45*mm],hAlign="LEFT")
     t.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eef1f4")),("BOX",(0,0),(-1,-1),0.6,colors.HexColor("#d8dde3")),("INNERGRID",(0,0),(-1,-1),0.4,colors.HexColor("#d8dde3")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),7),("RIGHTPADDING",(0,0),(-1,-1),7),("TOPPADDING",(0,0),(-1,-1),6),("BOTTOMPADDING",(0,0),(-1,-1),6)]))
     story += [t, Spacer(1,4*mm), Paragraph("Sessione",section)]
@@ -14690,6 +14838,8 @@ def _crea_pdf_test_tenuta(test, df_righe):
     tt=Table(data,colWidths=widths,repeatRows=1,hAlign="LEFT")
     tt.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eef1f4")),("BOX",(0,0),(-1,-1),0.55,colors.HexColor("#cfd6dc")),("INNERGRID",(0,0),(-1,-1),0.35,colors.HexColor("#dfe4e8")),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,0),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),5),("RIGHTPADDING",(0,0),(-1,-1),5),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5)]))
     story.append(tt)
+    if _testo_pulito(test.get("considerazioni_finali")):
+        story.append(para("Considerazioni finali: " + _testo_pulito(test.get("considerazioni_finali"))))
     doc.build(story)
     return buffer.getvalue()
 
@@ -14720,6 +14870,8 @@ def _crea_pdf_test_rigature(test, df_rows, df_comp):
     note_clima_pdf = str(test.get("note_clima") or "").strip()
     if note_clima_pdf:
         story.append(Paragraph(f"Note: {note_clima_pdf}", styles["BodyText"]))
+    from xml.sax.saxutils import escape as xml_escape65
+    story.extend(Paragraph(xml_escape65(v), styles["BodyText"]) for v in _test65_pdf_climate(test))
     story.append(Spacer(1, 3*mm))
     comp_map={}; max_col=0
     for _,c in df_comp.iterrows():
@@ -14743,7 +14895,10 @@ def _crea_pdf_test_rigature(test, df_rows, df_comp):
         row += [str(r.get("note") or "-")]
         data.append(row)
     tab=Table(data,repeatRows=1); tab.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eef1f4")),("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#d8dde3")),("FONTSIZE",(0,0),(-1,-1),7),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER")]))
-    story.append(tab); doc.build(story); return buf.getvalue()
+    story.append(tab)
+    if _testo_pulito(test.get("considerazioni_finali")):
+        story.append(Paragraph("Considerazioni finali: "+xml_escape65(_testo_pulito(test.get("considerazioni_finali"))), styles["BodyText"]))
+    doc.build(story); return buf.getvalue()
 
 @st.fragment
 def render_form_zero_test():
@@ -14819,14 +14974,14 @@ def render_form_zero_test():
             key=f"insert_zero_time_{suffix_zero}",
         )
         zero_t_aria_txt = st.text_input(
-            "Temperatura aria (°C)",
-            value=_formatta_temperatura_1d(riga_sessione.get("temperatura_aria") if riga_sessione is not None else 0.0),
+            "Temperatura aria iniziale (°C)",
+            value=_test65_temp_txt(riga_sessione.get("temperatura_aria") if riga_sessione is not None else None),
             key=f"insert_zero_air_{suffix_zero}",
         )
     with c3:
         zero_t_neve_txt = st.text_input(
-            "Temperatura neve (°C)",
-            value=_formatta_temperatura_1d(riga_sessione.get("temperatura_neve") if riga_sessione is not None else 0.0),
+            "Temperatura neve iniziale (°C)",
+            value=_test65_temp_txt(riga_sessione.get("temperatura_neve") if riga_sessione is not None else None),
             key=f"insert_zero_snow_{suffix_zero}",
         )
         umidita_db_zero = (
@@ -14835,13 +14990,13 @@ def render_form_zero_test():
             else None
         )
         umidita_non_disponibile_default = bool(
-            riga_sessione is not None and pd.isna(umidita_db_zero)
+            pd.isna(umidita_db_zero)
         )
         zero_rh_missing_key = f"insert_zero_rh_missing_{suffix_zero}"
         if zero_rh_missing_key not in st.session_state:
             st.session_state[zero_rh_missing_key] = umidita_non_disponibile_default
         zero_ur = st.number_input(
-            "Umidità relativa (%)",
+            "Umidità aria iniziale (%)",
             min_value=0,
             max_value=100,
             value=int(round(_safe_float_zero(umidita_db_zero if pd.notna(umidita_db_zero) else 70, 70.0))),
@@ -14908,6 +15063,7 @@ def render_form_zero_test():
         height=80,
     )
 
+    extra65 = _test65_climate_form("zero", edit_zero_session_id, clima_note=False)
     zero_foto_pista_upload, zero_foto_neve_upload = _render_foto_test_form(
         f"zero_test_{suffix_zero}",
         edit_zero_session_id,
@@ -15178,6 +15334,7 @@ def render_form_zero_test():
     # ------------------------------------------------------------
     # 5. SALVATAGGIO
     # ------------------------------------------------------------
+    conclusions65 = _test65_conclusions_form("zero", edit_zero_session_id)
     c_save, c_cancel = st.columns([3, 1])
     with c_save:
         salva_zero = st.button(
@@ -15203,6 +15360,10 @@ def render_form_zero_test():
         cambia_pagina("Zero test")
 
     if salva_zero:
+        try:
+            _test65_parse_temp(zero_t_aria_txt); _test65_parse_temp(zero_t_neve_txt)
+        except (ValueError, TypeError):
+            st.error("Controlla le temperature iniziali o lasciale vuote."); return
         if not zero_luogo.strip():
             st.error("Inserisci il luogo dello Zero test.")
         else:
@@ -15236,7 +15397,7 @@ def render_form_zero_test():
                 st.error("Inserisci almeno un paio con un tempo valido.")
             else:
                 if edit_zero_session_id is None:
-                    esegui(
+                    sessione_id = _inserisci_e_restituisci_id(
                         """
                         INSERT INTO sessioni (
                             data, ora, luogo, temperatura_aria, temperatura_neve,
@@ -15247,8 +15408,8 @@ def render_form_zero_test():
                             zero_data.isoformat(),
                             zero_ora.strftime("%H:%M"),
                             zero_luogo.strip(),
-                            _parse_temperatura_1d(zero_t_aria_txt),
-                            _parse_temperatura_1d(zero_t_neve_txt),
+                            _test65_parse_temp(zero_t_aria_txt),
+                            _test65_parse_temp(zero_t_neve_txt),
                             None if zero_ur_non_disponibile else int(zero_ur),
                             _meteo_storage(zero_meteo),
                             zero_note.strip(),
@@ -15257,8 +15418,6 @@ def render_form_zero_test():
                             datetime.now().isoformat(timespec="seconds"),
                         ),
                     )
-                    df_nuova_sessione = leggi_df("SELECT MAX(id) AS id FROM sessioni")
-                    sessione_id = int(df_nuova_sessione.iloc[0]["id"])
                 else:
                     sessione_id = int(edit_zero_session_id)
                     esegui(
@@ -15272,8 +15431,8 @@ def render_form_zero_test():
                             zero_data.isoformat(),
                             zero_ora.strftime("%H:%M"),
                             zero_luogo.strip(),
-                            _parse_temperatura_1d(zero_t_aria_txt),
-                            _parse_temperatura_1d(zero_t_neve_txt),
+                            _test65_parse_temp(zero_t_aria_txt),
+                            _test65_parse_temp(zero_t_neve_txt),
                             None if zero_ur_non_disponibile else int(zero_ur),
                             _meteo_storage(zero_meteo),
                             zero_note.strip(),
@@ -15293,11 +15452,12 @@ def render_form_zero_test():
                     "snow_caratteristiche": _compatta_neve_sessione(zero_caratteristiche, zero_snow_options["Caratteristiche"]),
                     "zero_batteria": zero_batteria,
                 }
-                salva_zero_test_matrice(sessione_id, righe_da_salvare, classificazione)
+                salva_zero_test_matrice(sessione_id, righe_da_salvare, classificazione, extra65=extra65, conclusions65=conclusions65)
                 _aggiorna_foto_test_sessione(
                     sessione_id,
                     zero_foto_pista_preparata, zero_foto_neve_preparata,
                 )
+                _test65_reset("zero")
                 st.session_state.pop("zero_edit_session_id", None)
                 st.session_state.pop("zero_insert_open", None)
                 st.session_state.pop(zero_matrix_state_key, None)
@@ -15431,8 +15591,8 @@ def _crea_pdf_test_scorrimento(test, df_righe):
         return Paragraph(xml_escape(pv(v)), style)
 
     metodo = str(test.get("tipo_test") or "Test prodotti scorrimento").replace("Test prodotti scorrimento · ", "").strip()
-    taria = _formatta_temperatura_1d(test.get("temperatura_aria"))
-    tneve = _formatta_temperatura_1d(test.get("temperatura_neve"))
+    taria = _gara_archivio_temperatura(test.get("temperatura_aria"))
+    tneve = _gara_archivio_temperatura(test.get("temperatura_neve"))
     ur = test.get("umidita")
     ur_txt = "Non disponibile" if ur is None or (isinstance(ur, float) and pd.isna(ur)) else f"{int(round(float(ur)))} %"
 
@@ -15440,12 +15600,13 @@ def _crea_pdf_test_scorrimento(test, df_righe):
         Paragraph("SnowDataPro - Test prodotti scorrimento", title_style),
     ]
 
+    story.extend(para(v) for v in _test65_pdf_climate(test))
     if _contesto_test_normalizzato(test.get("contesto_test")):
         story += [para("Contesto del test: " + _contesto_test_normalizzato(test.get("contesto_test"))), Spacer(1,2*mm)]
 
     summary = [
         [Paragraph("METODO TEST", label_style), Paragraph("PRODOTTI/COMBINAZIONI TESTATI", label_style), Paragraph("T ARIA", label_style), Paragraph("T NEVE", label_style)],
-        [para(metodo), para(len(df_righe)), para(f"{taria} °C"), para(f"{tneve} °C")],
+        [para(metodo), para(len(df_righe)), para(taria), para(tneve)],
     ]
     t = Table(summary, colWidths=[55*mm, 65*mm, 45*mm, 45*mm], hAlign="LEFT")
     t.setStyle(TableStyle([
@@ -15528,6 +15689,8 @@ def _crea_pdf_test_scorrimento(test, df_righe):
     td.setStyle(TableStyle(styles_table))
     story.append(td)
 
+    if _testo_pulito(test.get("considerazioni_finali")):
+        story.append(para("Considerazioni finali: " + _testo_pulito(test.get("considerazioni_finali"))))
     doc.build(story)
     return buffer.getvalue()
 
@@ -15868,7 +16031,7 @@ def _render_test_scorrimento_detail_table(df_righe):
         except (TypeError, ValueError):
             is_winner = str(posizione or "").strip() == "1"
 
-        row_class = ' class="test-winner"' if is_winner else ""
+        row_class = (' class="test-winner"' if is_winner else '') + (f' data-rank="{pos_txt}"' if pos_txt in ('1','2','3') else '')
         posizione_html = f'<span class="winner-position">{html_escape(pos_txt)}</span>' if is_winner else html_escape(pos_txt)
 
         celle = []
@@ -16774,13 +16937,13 @@ def _apri_archivio_test_dialog(test, kind):
               "scroll": _render_archivio_test_scroll_dettaglio,
               "rig": _render_archivio_test_rig_dettaglio,
               "tenuta": _render_archivio_test_tenuta_dettaglio}[kind]
-    @st.dialog("Dettaglio test", width="large")
+    test = dict(test, **_test65_extra(sid))
+    @st.dialog("\u200b", width="large")
     def _scheda_test():
-        with st.container(key=f"sdp_test_detail_{kind}_{sid}"):
-            giorno, mese, anno = _gara_archivio_data(test.get("data"))
-            luogo = _testo_pulito(test.get("luogo")) or "Località non indicata"
-            meta = _archivio_test_meta(test, kind)
-            st.markdown(f'<div class="sdp62-test-heading" role="heading" aria-level="2"><div class="sdp-race-date"><b>{html_escape(giorno)}</b><span>{html_escape(mese)} {html_escape(anno)}</span></div><div class="sdp-race-location"><b>{html_escape(luogo)}</b><span>{html_escape(meta)}</span></div></div>', unsafe_allow_html=True)
+        with st.container(key=f"sdp_race_detail_test_{kind}_{sid}"):
+            with st.container(key=f"sdp_race_sticky_header_test_{kind}_{sid}"):
+                header = dict(test, tecnica=_archivio_test_meta(test,kind), tipologia_gara="", circuito_gara="")
+                st.markdown(_gara_dialog_intestazione_html(header).replace("Orario inizio gara", "Orario inizio test"), unsafe_allow_html=True)
             render(test)
     _scheda_test()
 
@@ -16810,64 +16973,11 @@ def _render_archivio_test_zero_dettaglio(sessione_zero):
     else:
         coppia_label = "—"
 
-    met1, met2, met3 = st.columns(3)
-    with met1:
-        st.metric("Paia testati", paia_zero_label)
-    with met2:
-        st.metric("Passaggi registrati", int(sessione_zero.get("passaggi_registrati") or 0))
-    with met3:
-        st.metric("Coppia più vicina", coppia_label)
-
-    st.markdown("##### Sessione")
-    info1, info2, info3 = st.columns(3)
-    with info1:
-        st.markdown(f"**Luogo:** {luogo_zero_label or '—'}")
-        st.markdown(f"**Data:** {data_zero_label}")
-        st.markdown(f"**Ora:** {ora_zero_label or '—'}")
-        modello_zero = str(sessione_zero.get("zero_modello_sci") or "").strip()
-        st.markdown(f"**Modello sci:** {modello_zero or '—'}")
-    with info2:
-        t_aria = sessione_zero.get("temperatura_aria")
-        t_neve = sessione_zero.get("temperatura_neve")
-        t_aria_txt = f"{float(t_aria):.1f} °C" if pd.notna(t_aria) else "—"
-        t_neve_txt = f"{float(t_neve):.1f} °C" if pd.notna(t_neve) else "—"
-        st.markdown(f"**Temperatura aria:** {t_aria_txt}")
-        st.markdown(f"**Temperatura neve:** {t_neve_txt}")
-    with info3:
-        umidita_zero = sessione_zero.get("umidita")
-        ur_txt = f"{float(umidita_zero):.0f} %" if pd.notna(umidita_zero) else "Non disponibile"
-        st.markdown(f"**Umidità relativa:** {ur_txt}")
-        meteo_zero = str(sessione_zero.get("meteo") or "").strip()
-        st.markdown(f"**Meteo:** {meteo_zero or '—'}")
-        note_zero = str(sessione_zero.get("note") or "").strip()
-        st.markdown(f"**Note:** {note_zero or '—'}")
-
-    st.markdown("##### Classificazione neve")
-    classificazione_zero = [
-        ("Origine", sessione_zero.get("snow_origine")),
-        ("Consistenza superficiale", sessione_zero.get("snow_consistenza")),
-        ("Fondo sottostante", sessione_zero.get("snow_fondo")),
-        ("Umidità neve", sessione_zero.get("snow_umidita")),
-        ("Forma grano", _normalizza_forma_grano_testo(sessione_zero.get("snow_forma_grano"))),
-        ("Granulometria", sessione_zero.get("snow_granulometria")),
-        ("Caratteristiche", sessione_zero.get("snow_caratteristiche")),
-    ]
-    class_html = '<div class="zero-history-classification">'
-    for etichetta_zero, valore_zero in classificazione_zero:
-        valore_pulito = str(valore_zero or "").strip() or "—"
-        class_html += (
-            '<div class="zero-history-classification-item">'
-            f'<div class="zero-history-classification-label">{html_escape(etichetta_zero)}</div>'
-            f'<div class="zero-history-classification-value">{html_escape(valore_pulito)}</div>'
-            '</div>'
-        )
-    class_html += '</div>'
-    st.markdown(class_html, unsafe_allow_html=True)
-    _render_foto_test_storico(sessione_id_zero, in_dialog=True)
+    _test65_render_environment(sessione_zero,"zero", [("Paia testati", paia_zero_label), ("Passaggi registrati", int(sessione_zero.get("passaggi_registrati") or 0)), ("Coppia più vicina", coppia_label)])
 
     st.markdown("##### Dettaglio zero test")
     st.dataframe(
-        df_tabella_zero,
+        df_tabella_zero.style.set_properties(**{"background-color":"#121920", "color":"#F2F5F8"}),
         use_container_width=True,
         hide_index=True,
         column_config={
@@ -16885,6 +16995,7 @@ def _render_archivio_test_zero_dettaglio(sessione_zero):
     )
 
     st.markdown('<div style="height:0.75rem"></div>', unsafe_allow_html=True)
+    _test65_render_conclusions(sessione_zero)
     az1, az2 = st.columns(2)
     with az1:
         if st.button(
@@ -16977,92 +17088,7 @@ def _render_archivio_test_scroll_dettaglio(test):
     )
     confronto_label = tipo_prodotti_testati_storico.replace("Test ", "", 1).capitalize()
 
-    c1, c2, c3, c4, c5 = st.columns(5)
-    with c1:
-        st.metric("Metodo test", metodo)
-    with c2:
-        st.metric("Confronto", confronto_label)
-    with c3:
-        st.metric("Prodotti/combinazioni testati", combinazioni_testate)
-    with c4:
-        st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
-    with c5:
-        st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
-
-    st.markdown("##### Sessione")
-    sc1, sc2, sc3 = st.columns(3)
-    with sc1:
-        st.write(f"**Data:** {data_label}")
-        st.write(f"**Luogo:** {luogo}")
-    with sc2:
-        st.write(f"**Ora:** {str(test.get('ora') or '—')[:5]}")
-        st.write(f"**Meteo:** {str(test.get('meteo') or '—')}")
-    with sc3:
-        ur = test.get("umidita")
-        st.write(f"**UR:** {'—' if pd.isna(ur) else str(int(round(float(ur)))) + ' %'}")
-        st.write(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
-
-    st.markdown(
-        """
-        <style>
-        .scroll-snow-classification {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 0.65rem;
-            margin: 0.35rem 0 1rem 0;
-        }
-        .scroll-snow-classification-item {
-            background: #121920;
-            border: 1px solid #26323B;
-            border-radius: 10px;
-            padding: 0.62rem 0.72rem;
-            min-height: 66px;
-        }
-        .scroll-snow-classification-label {
-            color: #AAB7C2;
-            font-size: 0.68rem;
-            font-weight: 800;
-            letter-spacing: 0.055em;
-            text-transform: uppercase;
-            margin-bottom: 0.2rem;
-        }
-        .scroll-snow-classification-value {
-            color: #F2F5F8;
-            font-size: 0.86rem;
-            font-weight: 600;
-            line-height: 1.35;
-        }
-        @media (max-width: 900px) {
-            .scroll-snow-classification {
-                grid-template-columns: 1fr;
-            }
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-    st.markdown("##### Tipologia neve")
-    classificazione_scroll = [
-        ("Origine", test.get("snow_origine")),
-        ("Consistenza superficiale", test.get("snow_consistenza")),
-        ("Fondo sottostante", test.get("snow_fondo")),
-        ("Umidità neve", test.get("snow_umidita")),
-        ("Forma grano", _normalizza_forma_grano_testo(test.get("snow_forma_grano"))),
-        ("Granulometria", test.get("snow_granulometria")),
-        ("Caratteristiche", test.get("snow_caratteristiche")),
-    ]
-    class_html_scroll = '<div class="scroll-snow-classification">'
-    for etichetta_scroll, valore_scroll in classificazione_scroll:
-        valore_pulito_scroll = str(valore_scroll or "").strip() or "—"
-        class_html_scroll += (
-            '<div class="scroll-snow-classification-item">'
-            f'<div class="scroll-snow-classification-label">{html_escape(etichetta_scroll)}</div>'
-            f'<div class="scroll-snow-classification-value">{html_escape(valore_pulito_scroll)}</div>'
-            '</div>'
-        )
-    class_html_scroll += '</div>'
-    st.markdown(class_html_scroll, unsafe_allow_html=True)
-    _render_foto_test_storico(sid, in_dialog=True)
+    _test65_render_environment(test,"scroll", [("Oggetto del test", confronto_label), ("Prodotti / combinazioni testati", combinazioni_testate)])
 
     if not df_righe.empty:
         st.markdown("##### Podio test")
@@ -17218,6 +17244,7 @@ def _render_archivio_test_scroll_dettaglio(test):
         errore_pdf_test = str(exc)
 
     st.markdown('<div style="height:0.45rem"></div>', unsafe_allow_html=True)
+    _test65_render_conclusions(test)
     download_c, edit_c, delete_c = st.columns(3)
     with download_c:
         st.download_button(
@@ -17289,34 +17316,7 @@ def _render_archivio_test_rig_dettaglio(test):
     metodo = _archivio_test_metodo(test, "rig")
     df_rows, df_comp = _carica_righe_test_rigature(sid)
     max_cols = int(df_comp["colonna_numero"].max()) if not df_comp.empty else 0
-    c1,c2,c3,c4,c5 = st.columns(5)
-    with c1: st.metric("Metodo test", metodo)
-    with c2: st.metric("Combinazioni testate", len(df_rows))
-    with c3: st.metric("Rigature per sci", max_cols if max_cols else "—")
-    with c4: st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
-    with c5: st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
-
-    st.markdown("##### Sessione")
-    sc1,sc2,sc3=st.columns(3)
-    with sc1:
-        st.write(f"**Data:** {data_label}"); st.write(f"**Luogo:** {luogo}")
-    with sc2:
-        st.write(f"**Ora:** {str(test.get('ora') or '—')[:5]}"); st.write(f"**Meteo:** {str(test.get('meteo') or '—')}")
-    with sc3:
-        ur=test.get("umidita")
-        st.write(f"**UR:** {'—' if pd.isna(ur) else str(int(round(float(ur)))) + ' %'}")
-        st.write(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
-    note_clima_storico = str(test.get("note_clima") or "").strip()
-    if note_clima_storico:
-        st.write(f"**Note:** {note_clima_storico}")
-
-    st.markdown("##### Tipologia neve")
-    classif=[("Origine",test.get("snow_origine")),("Consistenza",test.get("snow_consistenza")),("Fondo",test.get("snow_fondo")),("Umidità",test.get("snow_umidita")),("Forma grano",test.get("snow_forma_grano")),("Granulometria",test.get("snow_granulometria")),("Caratteristiche",test.get("snow_caratteristiche"))]
-    cc=st.columns(4)
-    for idx,(lab,val) in enumerate(classif):
-        with cc[idx%4]:
-            st.caption(lab.upper()); st.write(str(val or "—"))
-    _render_foto_test_storico(sid, in_dialog=True)
+    _test65_render_environment(test,"rig", [("Combinazioni testate", len(df_rows)), ("Rigature per sci", max_cols or "—")])
 
     if not df_rows.empty:
         st.markdown("##### Podio test")
@@ -17357,6 +17357,7 @@ def _render_archivio_test_rig_dettaglio(test):
     except Exception as exc:
         pdf_rig=b""; pdf_err=str(exc)
     st.markdown('<div style="height:0.45rem"></div>',unsafe_allow_html=True)
+    _test65_render_conclusions(test)
     d1,d2,d3=st.columns(3)
     with d1:
         st.download_button("Scarica test",data=pdf_rig,file_name=_nome_file_pdf_test_rigature(test),mime="application/pdf",icon=":material/download:",use_container_width=True,disabled=bool(pdf_err),key=f"download_rig_test_{sid}")
@@ -17389,41 +17390,6 @@ def _render_archivio_test_tenuta_dettaglio(test):
     sid = int(test["id"])
     metodo_label = _archivio_test_metodo(test, "tenuta")
     catalogo_tenuta_map = None
-    a1,a2,a3,a4 = st.columns(4)
-    with a1: st.metric("Metodo test", metodo_label)
-    with a2: st.metric("Preparazioni testate", int(test.get("n_test") or 0))
-    with a3: st.metric("T aria °C", _formatta_temperatura_1d(test.get("temperatura_aria")))
-    with a4: st.metric("T neve °C", _formatta_temperatura_1d(test.get("temperatura_neve")))
-
-    st.markdown("##### Sessione")
-    i1,i2,i3=st.columns(3)
-    with i1:
-        st.markdown(f"**Data:** {str(test.get('data') or '—')}")
-        st.markdown(f"**Ora:** {str(test.get('ora') or '—')[:5]}")
-        st.markdown(f"**Luogo:** {str(test.get('luogo') or '—')}")
-    with i2:
-        st.markdown(f"**Meteo:** {str(test.get('meteo') or '—')}")
-        urv=test.get("umidita")
-        urtxt="Non disponibile" if urv is None or pd.isna(urv) else f"{int(round(float(urv)))} %"
-        st.markdown(f"**UR:** {urtxt}")
-        st.markdown(f"**Modello sci:** {str(test.get('zero_modello_sci') or '—')}")
-    with i3:
-        st.markdown(f"**Note:** {str(test.get('note_clima') or '—')}")
-
-    st.markdown("##### Classificazione neve")
-    st.write(
-        f"Origine: **{str(test.get('snow_origine') or '—')}** · "
-        f"Consistenza: **{str(test.get('snow_consistenza') or '—')}** · "
-        f"Fondo: **{str(test.get('snow_fondo') or '—')}** · "
-        f"Umidità: **{str(test.get('snow_umidita') or '—')}**"
-    )
-    st.write(
-        f"Forma grano: **{_normalizza_forma_grano_testo(test.get('snow_forma_grano')) or '—'}** · "
-        f"Granulometria: **{str(test.get('snow_granulometria') or '—')}** · "
-        f"Caratteristiche: **{str(test.get('snow_caratteristiche') or '—')}**"
-    )
-    _render_foto_test_storico(sid, in_dialog=True)
-
     df_det = leggi_df(
         """
         SELECT t.posizione AS "Posizione", t.numero_sci AS "Numero sci",
@@ -17498,6 +17464,7 @@ def _render_archivio_test_tenuta_dettaglio(test):
     focus_salvato = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
     focus_storico = _tenuta_focus_normalizza(focus_salvato, cols_attive)
     test["focus_test"] = focus_storico
+    _test65_render_environment(test,"tenuta", [("Preparazioni testate", len(df_det)), ("Oggetto del test", focus_storico)])
     visible=["Posizione","Numero sci"]
     for _strato in ["Base","Sciolina","Copertura"]:
         if _strato in cols_attive:
@@ -17521,6 +17488,7 @@ def _render_archivio_test_tenuta_dettaglio(test):
         pdf_tenuta=b""
         pdf_err=str(exc)
 
+    _test65_render_conclusions(test)
     az1,az2,az3=st.columns(3)
     with az1:
         st.download_button(
@@ -19489,3 +19457,8 @@ html body [class*="st-key-sdp_race_archive_test_"] [data-testid="stExpander"] > 
     .sdp62-test-heading {grid-template-columns:54px minmax(0,1fr);gap:.65rem;}
 }
 </style>""", unsafe_allow_html=True)
+
+# SnowDataPro v65 — schede test uniformi alle gare.
+st.markdown('\n<style>\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-tech-heading,html body [class*="st-key-sdp_race_detail_test_"] .sdp65-section {border-top:1px solid #293640;padding-top:1.55rem;margin-top:1.8rem;margin-bottom:1.15rem;}\n.sdp65-technical {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1.1rem;}\n.sdp65-gallery {display:grid;gap:.85rem;min-width:0;align-content:start;}\n.sdp65-photo {min-width:0;position:relative;}\n.sdp65-photo-caption {display:block;color:#AAB7C2;font-size:.78rem;margin-bottom:.3rem;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery summary {aspect-ratio:16/9;border-radius:6px;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery details[open] summary {aspect-ratio:auto;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery .sdp-race-photo-action {display:none!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-wrap,.scroll-podium-wrap,.rig-podium-wrap,.tenuta-podium-card,.podium-result-card,.rig-podium-card) {background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.55rem .35rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-img,.tenuta-podium-placeholder,.podium-product-image,.podium-product-placeholder,.rig-work-img,.rig-work-image) {max-height:112px!important;object-fit:contain!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-name,.podium-product-name,.rig-work-name) {display:block!important;overflow:visible!important;-webkit-line-clamp:unset!important;white-space:normal!important;color:#F2F5F8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step,.podium-step,.rig-podium-step) {background:#19232D!important;box-shadow:none!important;border-radius:2px!important;border:0!important;border-top:3px solid #8394A1!important;align-items:center!important;padding:0!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step-first,.podium-step-first,.rig-podium-step-first) {height:64px!important;border-top-color:#D9B74F!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step-second,.podium-step-second,.rig-podium-step-second) {height:44px!important;border-top-color:#B7C7D3!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step-third,.podium-step-third,.rig-podium-step-third) {height:30px!important;border-top-color:#B98558!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table-wrap,.scroll-test-table-wrap,.rig-detail-wrap) {background:#10161D!important;border:1px solid #293640!important;border-radius:5px!important;box-shadow:none!important;scrollbar-color:#50616e #10161D!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) :is(td,th) {background:#121920!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;border:0!important;border-bottom:1px solid #293640!important;border-right:1px solid #263440!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) th {background:#1B2630!important;color:#D0DCE5!important;-webkit-text-fill-color:#D0DCE5!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.test-product-name,.rig-table-name,.scroll-test-note,.scroll-test-tech,.tenuta-score,.winner-position) {color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.test-product-hover-target,.rig-hover-target):hover :is(.test-product-name,.rig-table-name) {color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) :is(td,th):first-child {position:sticky!important;left:0;z-index:3;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) :is(td,th):nth-child(2) {position:sticky!important;left:var(--sdp65-first-width,70px);z-index:3;}\nhtml body [class*="st-key-sdp_race_detail_test_"] table.tenuta-test-table {--sdp65-first-width:68px;}\nhtml body [class*="st-key-sdp_race_detail_test_"] table.scroll-test-table {--sdp65-first-width:76px;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) :is(th,td):first-child {width:var(--sdp65-first-width,70px)!important;box-sizing:border-box!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-winner,.test-winner) td:first-child {color:#D9B74F!important;-webkit-text-fill-color:#D9B74F!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-conclusions {margin:1.7rem 0 1.2rem;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-edit_"][class*="history_"]) button {background:transparent!important;border:1px solid #344650!important;border-radius:5px!important;box-shadow:none!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-edit_"][class*="history_"] button :is(p,svg) {color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-delete_"][class*="history_"] button {border-color:transparent!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-delete_"][class*="history_"] button :is(p,svg) {color:#E58A8A!important;-webkit-text-fill-color:#E58A8A!important;}\n</style>\n', unsafe_allow_html=True)
+
+st.markdown('<style>\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-card,.podium-result-card,.rig-podium-card) {min-height:145px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-grid,.podium-product-grid) img {max-height:112px!important;object-fit:contain!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-pair-images img {max-height:112px!important;object-fit:contain!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) tr[data-rank="1"] td:first-child,html body [class*="st-key-sdp_race_detail_test_"] tr[data-rank="1"] .winner-position {color:#D9B74F!important;-webkit-text-fill-color:#D9B74F!important;font-weight:700!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) tr[data-rank="2"] td:first-child {color:#B7C7D3!important;-webkit-text-fill-color:#B7C7D3!important;font-weight:700!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) tr[data-rank="3"] td:first-child {color:#D6A078!important;-webkit-text-fill-color:#D6A078!important;font-weight:700!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery .sdp-race-photo-hover {z-index:2147483647!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-technical .sdp-race-snow-item b {color:#F2F5F8!important;}\n</style>', unsafe_allow_html=True)
