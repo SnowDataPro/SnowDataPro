@@ -4760,6 +4760,102 @@ def _compatta_neve_sessione(valori, opzioni):
     return ", ".join(puliti)
 
 
+# v67: localizzazione delle misure decimali, senza cambiare il tipo numerico nel DB.
+_SDP67_INVALID = object()
+def _sdp67_decimal_value(value):
+    if value is None or pd.isna(value):
+        return None
+    if not isinstance(value, str):
+        n = float(value)
+        if not math.isfinite(n):
+            raise ValueError("Numero non valido.")
+        return n
+    text = value.strip().replace("−", "-").replace(",", ".")
+    if not text or text.upper() in {"N/D", "—"}:
+        return None
+    if not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", text):
+        raise ValueError("Inserisci un numero, ad esempio -5,5.")
+    n = float(text)
+    if not math.isfinite(n):
+        raise ValueError("Numero non valido.")
+    return n
+
+
+def _sdp67_decimal_text(value, decimals=1):
+    from decimal import Decimal
+    n = _sdp67_decimal_value(value)
+    if n is None:
+        return ""
+    # Mantiene eventuali cifre aggiuntive dei dati storici, senza arrotondarli.
+    raw = format(Decimal(str(n)), "f")
+    whole, _, frac = raw.partition(".")
+    frac = frac.rstrip("0").ljust(decimals, "0")
+    return whole + ("," + frac if frac else "")
+
+
+def _sdp67_normalize_temperature(key, decimals=1):
+    try:
+        st.session_state[key] = _sdp67_decimal_text(st.session_state.get(key), decimals)
+    except (ValueError, TypeError, OverflowError):
+        # Il testo non valido resta disponibile per essere corretto dall'utente.
+        pass
+
+
+def _sdp67_step_temperature(key, step, minimum, maximum, decimals):
+    from decimal import Decimal
+    try:
+        n = _sdp67_decimal_value(st.session_state.get(key))
+    except (ValueError, TypeError, OverflowError):
+        return
+    if n is None:
+        n = 0.0
+    n = float(Decimal(str(n)) + Decimal(str(step)))
+    if minimum is not None:
+        n = max(minimum, n)
+    if maximum is not None:
+        n = min(maximum, n)
+    st.session_state[key] = _sdp67_decimal_text(n, decimals)
+
+
+def _sdp67_temperature_text(label, value="", *, key, decimals=1, **kwargs):
+    # Per i campi testo già usati nei test: normalizza al commit, accetta entrambi i separatori.
+    if key in st.session_state and not isinstance(st.session_state[key], str):
+        st.session_state[key] = _sdp67_decimal_text(st.session_state[key], decimals)
+    return st.text_input(label, value=value, key=key, on_change=_sdp67_normalize_temperature,
+                         args=(key, decimals), **kwargs)
+
+
+def _sdp67_temperature_number(label, *, key, value=None, step=0.1, min_value=None,
+                              max_value=None, format="%.1f", placeholder="N/D"):
+    # Il number_input nativo non garantisce il separatore durante la digitazione.
+    # Campo testo con pulsanti +/- e restituzione float, range e N/D invariati.
+    decimals = 0 if format in {"%.0f", "%d"} else 1
+    if key not in st.session_state:
+        st.session_state[key] = _sdp67_decimal_text(value, decimals)
+    elif not isinstance(st.session_state[key], str):
+        st.session_state[key] = _sdp67_decimal_text(st.session_state[key], decimals)
+    with st.container(key="sdp67_decimal_" + key):
+        st.markdown('<div class="sdp67-decimal-label">'+html_escape(label)+'</div>', unsafe_allow_html=True)
+        a, b, c = st.columns([5, 1, 1], gap="small", vertical_alignment="center")
+        with a:
+            raw = st.text_input(label, key=key, placeholder=placeholder, label_visibility="collapsed",
+                                on_change=_sdp67_normalize_temperature, args=(key, decimals))
+        with b:
+            st.button("−", key=key+"_sdp67_minus", help="Diminuisci: "+label, use_container_width=True,
+                      on_click=_sdp67_step_temperature, args=(key, -step, min_value, max_value, decimals))
+        with c:
+            st.button("+", key=key+"_sdp67_plus", help="Aumenta: "+label, use_container_width=True,
+                      on_click=_sdp67_step_temperature, args=(key, step, min_value, max_value, decimals))
+        try:
+            n = _sdp67_decimal_value(raw)
+            if n is not None and ((min_value is not None and n < min_value) or (max_value is not None and n > max_value)):
+                raise ValueError("Valore fuori intervallo.")
+        except (ValueError, TypeError, OverflowError) as exc:
+            st.error(str(exc))
+            return _SDP67_INVALID  # Il salvataggio viene bloccato senza nascondere gli altri campi.
+        return n
+
+
 def _numero_opzionale(valore):
     valore = str(valore or "").strip().replace(",", ".")
     if not valore:
@@ -4768,21 +4864,21 @@ def _numero_opzionale(valore):
 
 
 def _formatta_temperatura_1d(valore, default=0.0):
-    """Formato unico per temperature aria/neve: un decimale e punto."""
+    """Formato unico per temperature aria/neve: un decimale e virgola."""
     try:
         if valore is None or pd.isna(valore):
             valore = default
-        return f"{float(valore):.1f}"
+        return f"{float(valore):.1f}".replace(".", ",")
     except Exception:
-        return f"{float(default):.1f}"
+        return f"{float(default):.1f}".replace(".", ",")
 
 
 def _parse_temperatura_1d(valore):
     """Accetta punto o virgola in input, salva sempre un numero a un decimale."""
-    testo = str(valore or "").strip().replace(",", ".")
-    if not testo:
+    n = _sdp67_decimal_value(valore)
+    if n is None:
         raise ValueError("Temperatura mancante")
-    return round(float(testo), 1)
+    return round(n, 1)
 
 
 METEO_OPZIONI = [
@@ -4838,12 +4934,12 @@ def _testo_range(minimo, massimo, unita="°C"):
     if pd.isna(minimo) and pd.isna(massimo):
         return "—"
     if pd.isna(minimo):
-        return f"≤ {massimo:g} {unita}"
+        return f"≤ {_sdp67_decimal_text(massimo, 0)} {unita}"
     if pd.isna(massimo):
-        return f"≥ {minimo:g} {unita}"
+        return f"≥ {_sdp67_decimal_text(minimo, 0)} {unita}"
     if float(minimo) == float(massimo):
-        return f"{minimo:g} {unita}"
-    return f"{minimo:g} / {massimo:g} {unita}"
+        return f"{_sdp67_decimal_text(minimo, 0)} {unita}"
+    return f"{_sdp67_decimal_text(minimo, 0)} / {_sdp67_decimal_text(massimo, 0)} {unita}"
 
 
 SNOW_ICON_NEW_SVG = """
@@ -5525,7 +5621,7 @@ def pagina_trova_prodotto_migliore():
             key="best_product_family",
         )
     with c_taria:
-        temperatura_aria = st.number_input(
+        temperatura_aria = _sdp67_temperature_number(
             "T aria (°C)",
             min_value=-40.0,
             max_value=20.0,
@@ -5535,7 +5631,7 @@ def pagina_trova_prodotto_migliore():
             key="best_product_temperature_air",
         )
     with c_tneve:
-        temperatura_neve = st.number_input(
+        temperatura_neve = _sdp67_temperature_number(
             "T neve (°C)",
             min_value=-40.0,
             max_value=10.0,
@@ -5544,6 +5640,10 @@ def pagina_trova_prodotto_migliore():
             format="%.1f",
             key="best_product_temperature_snow",
         )
+
+    if any(v is _SDP67_INVALID or v is None for v in (temperatura_aria, temperatura_neve)):
+        st.info("Inserisci entrambe le temperature per cercare i prodotti.")
+        return
 
     categoria = "scorrimento" if famiglia == "Prodotti di scorrimento" else "tenuta"
     if categoria == "scorrimento":
@@ -7521,27 +7621,27 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
             st.session_state[temp_ref_state_key] = tipo_temp_ui
 
         nuova_min_db = (
-            _input_numero_da_db(prodotto_edit.get("temp_nuova_min"))
+            _sdp67_decimal_text(prodotto_edit.get("temp_nuova_min"), 0)
             if modalita_modifica else ""
         )
         nuova_max_db = (
-            _input_numero_da_db(prodotto_edit.get("temp_nuova_max"))
+            _sdp67_decimal_text(prodotto_edit.get("temp_nuova_max"), 0)
             if modalita_modifica else ""
         )
         trasf_min_db = (
-            _input_numero_da_db(prodotto_edit.get("temp_trasformata_min"))
+            _sdp67_decimal_text(prodotto_edit.get("temp_trasformata_min"), 0)
             if modalita_modifica else ""
         )
         trasf_max_db = (
-            _input_numero_da_db(prodotto_edit.get("temp_trasformata_max"))
+            _sdp67_decimal_text(prodotto_edit.get("temp_trasformata_max"), 0)
             if modalita_modifica else ""
         )
         generic_min_db = (
-            _input_numero_da_db(prodotto_edit.get("temp_min"))
+            _sdp67_decimal_text(prodotto_edit.get("temp_min"), 0)
             if modalita_modifica else ""
         )
         generic_max_db = (
-            _input_numero_da_db(prodotto_edit.get("temp_max"))
+            _sdp67_decimal_text(prodotto_edit.get("temp_max"), 0)
             if modalita_modifica else ""
         )
 
@@ -7761,21 +7861,24 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     )
                 tt1, tt2, tt3 = st.columns(3)
                 with tt1:
-                    temp_tutte_min_txt = st.text_input(
+                    temp_tutte_min_txt = _sdp67_temperature_text(
                         "Temperatura minima (°C)",
                         key=tenuta_temp_tutte_min_key,
+                        decimals=0,
                         placeholder="-10",
                     )
                 with tt2:
-                    temp_tutte_max_txt = st.text_input(
+                    temp_tutte_max_txt = _sdp67_temperature_text(
                         "Temperatura massima (°C)",
                         key=tenuta_temp_tutte_max_key,
+                        decimals=0,
                         placeholder="-2",
                     )
                 with tt3:
-                    temp_tutte_unica_txt = st.text_input(
+                    temp_tutte_unica_txt = _sdp67_temperature_text(
                         "Temperatura unica (°C)",
                         key=tenuta_temp_tutte_unica_key,
+                        decimals=0,
                         placeholder="0",
                         help="Usa questo campo quando il produttore indica un solo valore di temperatura.",
                     )
@@ -7801,21 +7904,24 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         )
                         n1, n2, n3 = st.columns(3)
                         with n1:
-                            temp_nuova_min_txt = st.text_input(
+                            temp_nuova_min_txt = _sdp67_temperature_text(
                                 "Min neve nuova/fine (°C)",
                                 key=tenuta_temp_nuova_min_key,
+                                decimals=0,
                                 placeholder="-10",
                             )
                         with n2:
-                            temp_nuova_max_txt = st.text_input(
+                            temp_nuova_max_txt = _sdp67_temperature_text(
                                 "Max neve nuova/fine (°C)",
                                 key=tenuta_temp_nuova_max_key,
+                                decimals=0,
                                 placeholder="-2",
                             )
                         with n3:
-                            temp_nuova_unica_txt = st.text_input(
+                            temp_nuova_unica_txt = _sdp67_temperature_text(
                                 "Temperatura unica (°C)",
                                 key=tenuta_temp_nuova_unica_key,
+                                decimals=0,
                                 placeholder="0",
                             )
 
@@ -7830,21 +7936,24 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         )
                         t1, t2, t3 = st.columns(3)
                         with t1:
-                            temp_trasformata_min_txt = st.text_input(
+                            temp_trasformata_min_txt = _sdp67_temperature_text(
                                 "Min neve vecchia/trasformata (°C)",
                                 key=tenuta_temp_trasf_min_key,
+                                decimals=0,
                                 placeholder="-15",
                             )
                         with t2:
-                            temp_trasformata_max_txt = st.text_input(
+                            temp_trasformata_max_txt = _sdp67_temperature_text(
                                 "Max neve vecchia/trasformata (°C)",
                                 key=tenuta_temp_trasf_max_key,
+                                decimals=0,
                                 placeholder="-5",
                             )
                         with t3:
-                            temp_trasformata_unica_txt = st.text_input(
+                            temp_trasformata_unica_txt = _sdp67_temperature_text(
                                 "Temperatura unica (°C)",
                                 key=tenuta_temp_trasf_unica_key,
+                                decimals=0,
                                 placeholder="0",
                             )
 
@@ -7950,11 +8059,11 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     st.caption("Definisci il campo di utilizzo della riga e la classificazione neve di riferimento." if categoria_rigatura else "Definisci il campo di utilizzo del prodotto e la classificazione neve di riferimento.")
 
                     temp_min_default = (
-                        _input_numero_da_db(prodotto_edit.get("temp_min"))
+                        _sdp67_decimal_text(prodotto_edit.get("temp_min"), 0)
                         if modalita_modifica else ""
                     )
                     temp_max_default = (
-                        _input_numero_da_db(prodotto_edit.get("temp_max"))
+                        _sdp67_decimal_text(prodotto_edit.get("temp_max"), 0)
                         if modalita_modifica else ""
                     )
                     tipo_temp_opzioni = ["Aria", "Neve", "Range produttore", "Non specificato"]
@@ -7968,10 +8077,10 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     elif categoria_scorrimento:
                         # Per i prodotti di scorrimento aria e neve sono due
                         # intervalli indipendenti e possono essere compilati entrambi.
-                        aria_min_default = _input_numero_da_db(prodotto_edit.get("temp_aria_min")) if modalita_modifica else ""
-                        aria_max_default = _input_numero_da_db(prodotto_edit.get("temp_aria_max")) if modalita_modifica else ""
-                        neve_min_default = _input_numero_da_db(prodotto_edit.get("temp_neve_min")) if modalita_modifica else ""
-                        neve_max_default = _input_numero_da_db(prodotto_edit.get("temp_neve_max")) if modalita_modifica else ""
+                        aria_min_default = _sdp67_decimal_text(prodotto_edit.get("temp_aria_min"), 0) if modalita_modifica else ""
+                        aria_max_default = _sdp67_decimal_text(prodotto_edit.get("temp_aria_max"), 0) if modalita_modifica else ""
+                        neve_min_default = _sdp67_decimal_text(prodotto_edit.get("temp_neve_min"), 0) if modalita_modifica else ""
+                        neve_max_default = _sdp67_decimal_text(prodotto_edit.get("temp_neve_max"), 0) if modalita_modifica else ""
 
                         # Ulteriore compatibilita' con record legacy nel caso la
                         # migrazione non sia ancora stata eseguita nella sessione corrente.
@@ -8364,9 +8473,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
 
                     with c_tapp:
                         temp_applicazione_default = (
-                            _input_numero_da_db(
-                                prodotto_edit.get("temp_applicazione")
-                            )
+                            _sdp67_decimal_text(prodotto_edit.get("temp_applicazione"), 0)
                             if modalita_modifica else ""
                         )
                         temp_applicazione_txt = st.text_input(
@@ -8394,9 +8501,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
 
                     with c_tapp:
                         temp_applicazione_default = (
-                            _input_numero_da_db(
-                                prodotto_edit.get("temp_applicazione")
-                            )
+                            _sdp67_decimal_text(prodotto_edit.get("temp_applicazione"), 0)
                             if modalita_modifica else ""
                         )
                         temp_applicazione_txt = st.text_input(
@@ -9182,7 +9287,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                                     testo_tapp = (
                                                         str(int(valore_tapp))
                                                         if valore_tapp.is_integer()
-                                                        else str(valore_tapp).rstrip("0").rstrip(".")
+                                                        else _sdp67_decimal_text(valore_tapp, 0)
                                                     )
                                                 except Exception:
                                                     testo_tapp = str(temp_applicazione)
@@ -9206,7 +9311,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                                 testo_macchinetta = (
                                                     str(int(valore_macchinetta))
                                                     if valore_macchinetta.is_integer()
-                                                    else str(valore_macchinetta).rstrip("0").rstrip(".")
+                                                    else _sdp67_decimal_text(valore_macchinetta, 0)
                                                 )
                                             except Exception:
                                                 testo_macchinetta = str(temp_macchinetta)
@@ -10378,7 +10483,7 @@ def _gara51_righe_action(table_key, ids_key, template, remove_id=None):
     state[table_key] = df
 
 
-def _gara51_editor(table_key, template, fields, add_label):
+def _gara51_editor(table_key, template, fields, add_label, empty_label):
     # Native widgets rather than a canvas grid: the dark theme can be scoped to this form.
     # Stable row IDs keep selections aligned when rows are removed or appended.
     state = st.session_state
@@ -10443,7 +10548,7 @@ def _gara51_editor(table_key, template, fields, add_label):
                 st.button("✕", key=f"gara51_remove_{table_key}_{rid}", help=f"Rimuovi riga {i+1}", on_click=_gara51_righe_action, args=(table_key, ids_key, template, rid), use_container_width=True)
         rows.append(values)
     if not rows:
-        st.caption("Nessuna riga inserita.")
+        st.caption(empty_label)
     state[table_key] = pd.DataFrame(rows, columns=template.columns) if rows else template.iloc[:0].copy()
     st.button(add_label, icon=":material/add:", key="gara51_add_"+table_key, on_click=_gara51_righe_action, args=(table_key, ids_key, template))
     return state[table_key]
@@ -10515,13 +10620,13 @@ def _render_gara_editor(gara_edit_id):
             c1, c2, c3, c4 = st.columns(4)
             with c1:
                 st.markdown("**Temperatura dell’aria**")
-                temp_aria = st.number_input("Inizio (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria", placeholder="N/D")
-                temp_aria_finale = st.number_input("Fine (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria_finale", placeholder="N/D")
+                temp_aria = _sdp67_temperature_number("Inizio (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria", placeholder="N/D")
+                temp_aria_finale = _sdp67_temperature_number("Fine (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_aria_finale", placeholder="N/D")
                 st.markdown(_gara_trend_html(temp_aria, temp_aria_finale, schematico=True), unsafe_allow_html=True)
             with c2:
                 st.markdown("**Temperatura della neve**")
-                temp_neve = st.number_input("Inizio (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve", placeholder="N/D")
-                temp_neve_finale = st.number_input("Fine (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve_finale", placeholder="N/D")
+                temp_neve = _sdp67_temperature_number("Inizio (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve", placeholder="N/D")
+                temp_neve_finale = _sdp67_temperature_number("Fine (°C)", value=None, step=0.1, format="%.1f", key="gara_temp_neve_finale", placeholder="N/D")
                 st.markdown(_gara_trend_html(temp_neve, temp_neve_finale, schematico=True), unsafe_allow_html=True)
             with c3:
                 st.markdown("**Umidità aria**")
@@ -10530,8 +10635,8 @@ def _render_gara_editor(gara_edit_id):
                 st.markdown(_gara_trend_html(umidita, umidita_aria_finale, schematico=True, umidita=True) or '<div class="sdp-race-trend sdp-race-trend-nd">Trend non disponibile</div>', unsafe_allow_html=True)
             with c4:
                 st.markdown("**Umidità neve**")
-                umidita_neve_iniziale = st.number_input("Inizio (%)", min_value=0.0, max_value=100.0, value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_iniziale")
-                umidita_neve_finale = st.number_input("Fine (%)", min_value=0.0, max_value=100.0, value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_finale")
+                umidita_neve_iniziale = _sdp67_temperature_number("Inizio (%)", min_value=0.0, max_value=100.0, value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_iniziale")
+                umidita_neve_finale = _sdp67_temperature_number("Fine (%)", min_value=0.0, max_value=100.0, value=None, step=0.1, format="%.1f", placeholder="N/D", key="gara_umidita_neve_finale")
                 st.markdown(_gara_trend_html(umidita_neve_iniziale, umidita_neve_finale, schematico=True, umidita=True) or '<div class="sdp-race-trend sdp-race-trend-nd">Trend non disponibile</div>', unsafe_allow_html=True)
 
         _gara51_sezione("Classificazione neve", "ac_unit")
@@ -10581,19 +10686,19 @@ def _render_gara_editor(gara_edit_id):
             ("Applicazione", "select", 1.1, ["—", "Ferro", "Lana", "Tampone", "Spray"]),
             ("Lavorazione", "select", 1.1, ["—", "Cork", "Fleece"]),
             ("Lucidatura", "select", 1.1, ["—", "Acciaio", "Crine", "Nylon", "Lana"]),
-            ("Note", "text", 1.4, None)], "Aggiungi prodotto")
+            ("Note", "text", 1.4, None)], "Aggiungi prodotto", "Nessun prodotto inserito.")
         if tecnica == "Classico":
             st.markdown("#### Scioline di tenuta")
             _gara51_editor("gara_tenuta_table", _gara_empty_products(1, "tenuta"), [
                 ("Strato / ruolo", "select", 1.2, ["—", "Base", "Sciolina", "Copertura", "Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Altro"]),
                 ("Prodotto", "multi", 2.5, tenuta_labels),
                 ("Mani", "number", 1.15, (1, 20, 1)), ("T app. °C", "number", 2.25, (0.0, 200.0, 1.0)),
-                ("Macchinetta", "bool", .85, None), ("Ferro", "bool", .65, None), ("Note", "text", 1.25, None)], "Aggiungi sciolina")
+                ("Macchinetta", "bool", .85, None), ("Ferro", "bool", .65, None), ("Note", "text", 1.25, None)], "Aggiungi sciolina", "Nessuna sciolina inserita.")
         st.markdown("#### Rigature manuali")
         zone = ["—", "Coda", "Fine attacco", "Inizio attacco", "Inizio canalina", "Punta"] if tecnica == "Skating" else ["—", "Coda", "Fine ponte", "Inizio ponte", "Inizio canalina", "Punta"]
         _gara51_editor("gara_rig_table", _gara_empty_rigature(1), [
             ("Rigatura", "select", 2.2, rig_labels), ("Direzione", "select", 1, ["—", "Λ", "V", "ΛV"]),
-            ("Hand drive", "bool", .85, None), ("Da", "select", 1.25, zone), ("A", "select", 1.25, zone), ("Note", "text", 1.4, None)], "Aggiungi rigatura")
+            ("Hand drive", "bool", .85, None), ("Da", "select", 1.25, zone), ("A", "select", 1.25, zone), ("Note", "text", 1.4, None)], "Aggiungi rigatura", "Nessuna riga inserita.")
 
         _gara51_sezione("Rendimento degli sci", "monitoring")
         valutazione_sci = _gara51_rating()
@@ -10613,6 +10718,9 @@ def _render_gara_editor(gara_edit_id):
                     _reset_gara_form()
                     st.rerun()
                 b.button("Continua a compilare", key="gara51_continue", use_container_width=True, on_click=st.session_state.__setitem__, args=("gara51_confirm_cancel", False))
+        if salva_gara and any(v is _SDP67_INVALID for v in (temp_aria, temp_aria_finale, temp_neve, temp_neve_finale, umidita_neve_iniziale, umidita_neve_finale)):
+            st.error("Correggi le misure climatiche non valide prima di salvare.")
+            salva_gara = False
         foto_gara_preparata = None
         if salva_gara and foto_gara_upload is not None:
             try:
@@ -11290,7 +11398,7 @@ def _test65_extra(sessione_id):
 
 def _test65_temp_txt(value):
     v = _gara_temperatura_valore(value)
-    return "" if v is None else f"{v:.1f}"
+    return "" if v is None else _sdp67_decimal_text(v)
 
 
 def _test65_parse_temp(value):
@@ -11329,9 +11437,9 @@ def _test65_climate_form(prefix, sid, *, clima_note=False):
         with cc[i if i < 2 else i-2]:
             v = _gara_temperatura_valore(data.get(field))
             if humidity:
-                values[field] = st.number_input(label, min_value=0.0, max_value=100.0, value=v if v is not None and 0 <= v <= 100 else None, step=1.0, format="%.1f", placeholder="N/D", key=key+field)
+                values[field] = _sdp67_temperature_number(label, min_value=0.0, max_value=100.0, value=v if v is not None and 0 <= v <= 100 else None, step=1.0, format="%.1f", placeholder="N/D", key=key+field)
             else:
-                values[field] = st.number_input(label, min_value=-60.0, max_value=60.0, value=v, step=0.1, format="%.1f", placeholder="N/D", key=key+field)
+                values[field] = _sdp67_temperature_number(label, min_value=-60.0, max_value=60.0, value=v, step=0.1, format="%.1f", placeholder="N/D", key=key+field)
     if clima_note:
         values["note_clima"] = st.text_area("Note meteo / clima", value=_testo_pulito(data.get("note_clima")) or _testo_pulito(data.get("note")), key=key+"climate_note")
     return values
@@ -11357,7 +11465,7 @@ def _test65_gallery(sid):
         if img:
             img = img.replace("Foto neve della gara", label).replace("Ingrandisci o riduci la foto neve", "Ingrandisci o riduci: "+label)
             items.append('<div class="sdp65-photo"><span class="sdp65-photo-caption">'+label+'</span>'+img+'</div>')
-    return '<div class="sdp65-gallery">'+''.join(items)+'</div>' if items else ""
+    return f'<div class="sdp65-gallery sdp66-gallery-{len(items)}">'+''.join(items)+'</div>' if items else ""
 
 
 def _test65_section(label):
@@ -11386,6 +11494,7 @@ def _test65_render_conclusions(test):
     html = _gara_archivio_note_html("Considerazioni finali", test.get("considerazioni_finali"), preparazione=True)
     if html:
         st.markdown('<div class="sdp65-conclusions">'+html+'</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sdp66-footer-separator" aria-hidden="true"></div>', unsafe_allow_html=True)
 
 
 def _test65_pdf_climate(test):
@@ -11573,18 +11682,18 @@ def render_form_test_scorrimento():
             value=datetime.now().time().replace(second=0, microsecond=0),
             key="scroll_time",
         )
-        scroll_taria_txt = st.text_input(
+        scroll_taria_txt = _sdp67_temperature_text(
             "Temperatura aria iniziale (°C)",
             value="",
             key="scroll_air",
-            help="Usa il punto come separatore decimale, es. -3.0",
+            help="Usa la virgola o il punto, es. -3,0",
         )
     with c3:
-        scroll_tneve_txt = st.text_input(
+        scroll_tneve_txt = _sdp67_temperature_text(
             "Temperatura neve iniziale (°C)",
             value="",
             key="scroll_snow",
-            help="Usa il punto come separatore decimale, es. -1.5",
+            help="Usa la virgola o il punto, es. -1,5",
         )
         if "scroll_rh_missing" not in st.session_state:
             st.session_state["scroll_rh_missing"] = True
@@ -12045,6 +12154,9 @@ def render_form_test_scorrimento():
         )
 
         if salva_scroll:
+            if any(v is _SDP67_INVALID for v in extra65.values()):
+                st.error("Correggi le misure climatiche non valide prima di salvare.")
+                return
             if not colonne_prodotto_attive:
                 st.error("Seleziona almeno una colonna prodotto da usare nel test.")
             elif colonna_focus_test and colonna_focus_test not in colonne_prodotto_attive:
@@ -12059,7 +12171,7 @@ def render_form_test_scorrimento():
                     temp_aria_val = _test65_parse_temp(scroll_taria_txt)
                     temp_neve_val = _test65_parse_temp(scroll_tneve_txt)
                 except Exception:
-                    st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3.0 o 0.0.")
+                    st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3,0 o 0,0.")
                     return
                 try:
                     scroll_foto_pista_preparata, scroll_foto_neve_preparata = _prepara_foto_test_doppia(
@@ -12709,9 +12821,9 @@ def render_form_test_tenuta():
         luogo = st.text_input("Luogo *", key="tenuta_test_place", placeholder="es. Davos (SUI)")
     with c2:
         ora = st.time_input("Ora", value=datetime.now().time().replace(second=0, microsecond=0), key="tenuta_test_time")
-        taria_txt = st.text_input("Temperatura aria iniziale (°C)", value="", key="tenuta_test_air")
+        taria_txt = _sdp67_temperature_text("Temperatura aria iniziale (°C)", value="", key="tenuta_test_air")
     with c3:
-        tneve_txt = st.text_input("Temperatura neve iniziale (°C)", value="", key="tenuta_test_snow")
+        tneve_txt = _sdp67_temperature_text("Temperatura neve iniziale (°C)", value="", key="tenuta_test_snow")
         if "tenuta_test_rh_missing" not in st.session_state:
             st.session_state["tenuta_test_rh_missing"] = True
         ur = st.number_input(
@@ -13088,6 +13200,9 @@ def render_form_test_tenuta():
     )
 
     if salva_tenuta:
+        if any(v is _SDP67_INVALID for v in extra65.values()):
+            st.error("Correggi le misure climatiche non valide prima di salvare.")
+            return
         if not colonne_attive:
             st.error("Seleziona almeno una colonna tra Base, Sciolina e Copertura.")
             return
@@ -13098,7 +13213,7 @@ def render_form_test_tenuta():
             temp_aria_val = _test65_parse_temp(taria_txt)
             temp_neve_val = _test65_parse_temp(tneve_txt)
         except Exception:
-            st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3.0 o 0.0.")
+            st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3,0 o 0,0.")
             return
         try:
             tenuta_foto_pista_preparata, tenuta_foto_neve_preparata = _prepara_foto_test_doppia(
@@ -13533,11 +13648,11 @@ def _render_test_tenuta_podium(df_righe, colonne_attive=None, focus_test=None):
         unsafe_allow_html=True,
     )
     st.markdown(
-        '<div class="tenuta-podium-wrap"><div class="tenuta-podium">' + _entry(2) + _entry(1) + _entry(3) + '</div></div>',
+        ('<div class="tenuta-podium-wrap sdp66-single-category">' if len(colonne_attive) == 1 else '<div class="tenuta-podium-wrap">') + '<div class="tenuta-podium">' + _entry(2) + _entry(1) + _entry(3) + '</div></div>',
         unsafe_allow_html=True,
     )
 
-def _render_test_tenuta_detail_table(df_righe, colonne_attive=None):
+def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=None):
     """Tabella storico tenuta con hover immagine e parametri tecnici di applicazione."""
     if df_righe is None or df_righe.empty:
         return
@@ -13553,7 +13668,10 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None):
         "Sciolina": ("Sciolina", "sciolina_foto", "sciolina_mime", "sciolina_prodotti_info"),
         "Copertura": ("Copertura", "copertura_foto", "copertura_mime", "copertura_prodotti_info"),
     }
-    larghezza_minima = 520 + 340 * len(colonne_attive)
+    focus = _tenuta_focus_normalizza(focus_test, colonne_attive)
+    focus_col = TENUTA_FOCUS_STRATI.get(focus)
+    # The note column absorbs remaining width, keeping sticky identifiers aligned.
+    larghezza_minima = 64 + 76 + 70 + 92 + 140 + sum(170 + 3*54 + (54 if c == "Base" else 0) for c in colonne_attive)
 
     st.markdown(
         f"""
@@ -13594,7 +13712,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None):
 
     headers = '<th class="col-pos">Posizione</th><th class="col-sci">Numero sci</th>'
     for c in colonne_attive:
-        headers += f'<th class="col-prod">{html_escape(c)}</th>'
+        headers += f'<th class="col-prod{" sdp66-focus" if c == focus_col else ""}">{html_escape(c)}</th>'
         headers += '<th class="col-small">Mani</th><th class="col-small">T app.</th><th class="col-small">Macch.</th>'
         if c == "Base":
             headers += '<th class="col-small">Ferro</th>'
@@ -13611,7 +13729,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None):
         try:
             f = float(v)
             txt = str(int(round(f))) if abs(f - round(f)) < 1e-9 else f"{f:.1f}"
-            return html_escape(txt + suffisso)
+            return html_escape(txt.replace(".", ",") + suffisso)
         except Exception:
             t = str(v).strip()
             return html_escape(t) if t else "—"
@@ -13663,7 +13781,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None):
         note = html_escape(str(record.get("Note") or "—"))
         cells = []
         for c in colonne_attive:
-            cells.append(f'<td class="col-prod">{_multi_product_cell(record, c)}</td>')
+            cells.append(f'<td class="col-prod{" sdp66-focus" if c == focus_col else ""}">{_multi_product_cell(record, c)}</td>')
             cells.append(f'<td class="col-small">{_fmt_num(record.get(f"Mani {c}"))}</td>')
             cells.append(f'<td class="col-small">{_fmt_num(record.get(f"T app {c} (°C)"), " °C")}</td>')
             mac = record.get(f"Macch. {c}")
@@ -13690,7 +13808,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None):
         )
 
     st.markdown(
-        '<div class="tenuta-test-table-wrap"><table class="tenuta-test-table"><thead><tr>'
+        '<div class="tenuta-test-table-wrap"><table class="tenuta-test-table" style="min-width:' + str(larghezza_minima) + 'px"><thead><tr>'
         + headers + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>',
         unsafe_allow_html=True,
     )
@@ -13893,9 +14011,9 @@ def render_form_test_rigature():
         luogo = st.text_input("Luogo *", key="rig_test_place", placeholder="es. Davos (SUI)")
     with c2:
         ora = st.time_input("Ora", value=datetime.now().time().replace(second=0, microsecond=0), key="rig_test_time")
-        taria_txt = st.text_input("Temperatura aria iniziale (°C)", value="", key="rig_test_air")
+        taria_txt = _sdp67_temperature_text("Temperatura aria iniziale (°C)", value="", key="rig_test_air")
     with c3:
-        tneve_txt = st.text_input("Temperatura neve iniziale (°C)", value="", key="rig_test_snow")
+        tneve_txt = _sdp67_temperature_text("Temperatura neve iniziale (°C)", value="", key="rig_test_snow")
         if "rig_test_rh_missing" not in st.session_state:
             st.session_state["rig_test_rh_missing"] = True
         ur = st.number_input("Umidità aria iniziale (%)", 0, 100, 70, 1, disabled=bool(st.session_state.get("rig_test_rh_missing", False)), key="rig_test_rh")
@@ -14296,6 +14414,9 @@ def render_form_test_rigature():
     )
     if not salva:
         return
+    if any(v is _SDP67_INVALID for v in extra65.values()):
+        st.error("Correggi le misure climatiche non valide prima di salvare.")
+        return
     if not str(luogo or "").strip():
         st.error("Inserisci il luogo del test.")
         return
@@ -14303,7 +14424,7 @@ def render_form_test_rigature():
         taria = _test65_parse_temp(taria_txt)
         tneve = _test65_parse_temp(tneve_txt)
     except Exception:
-        st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3.0 o 0.0.")
+        st.error("Controlla temperatura aria e temperatura neve. Usa valori come -3,0 o 0,0.")
         return
     try:
         rig_foto_pista_preparata, rig_foto_neve_preparata = _prepara_foto_test_doppia(
@@ -14658,7 +14779,7 @@ def _render_tabella_rigature(df_rows, df_comp):
     headers = ['<th class="col-pos">Posizione</th>', '<th class="col-sci">Numero sci</th>']
     for i in range(1, max_col + 1):
         headers += [
-            f'<th class="col-rig">Rigatura {i}</th>',
+            f'<th class="col-rig sdp66-focus">Rigatura {i}</th>',
             f'<th class="col-dir">Direzione {i}</th>',
             f'<th class="col-hand">Hand drive {i}</th>',
             f'<th class="col-zone">Zona {i}</th>',
@@ -14681,7 +14802,7 @@ def _render_tabella_rigature(df_rows, df_comp):
             else:
                 direzione, hand, zona = "—", "—", "—"
             cells += [
-                f'<td class="col-rig">{hover_cell(c)}</td>',
+                f'<td class="col-rig sdp66-focus">{hover_cell(c)}</td>',
                 f'<td class="col-dir">{html_escape(direzione)}</td>',
                 f'<td class="col-hand">{html_escape(hand)}</td>',
                 f'<td class="col-zone">{html_escape(zona)}</td>',
@@ -14691,7 +14812,7 @@ def _render_tabella_rigature(df_rows, df_comp):
         attr = f' data-rank="{int(rank)}"' if rank in (1,2,3) else ''
         rows_html.append('<tr'+attr+'>' + ''.join(cells) + '</tr>')
 
-    min_width = 300 + max_col * 560
+    min_width = 64 + 76 + 140 + max_col * (150 + 78 + 82 + 140)
     st.markdown(
         f"""
         <style>
@@ -14715,7 +14836,7 @@ def _render_tabella_rigature(df_rows, df_comp):
         .rig-table-empty {{ color:#9aa5ad; }}
         </style>
         <div class="rig-detail-wrap">
-            <table class="rig-detail-table">
+            <table class="rig-detail-table" style="min-width:{min_width}px">
                 <thead><tr>{''.join(headers)}</tr></thead>
                 <tbody>{''.join(rows_html)}</tbody>
             </table>
@@ -14823,6 +14944,11 @@ def _crea_pdf_test_tenuta(test, df_righe):
                     val="Sì" if int(float(val or 0)) else "—"
                 except Exception:
                     val="—"
+            if c.startswith("T app "):
+                try:
+                    val = _sdp67_decimal_text(val, 0) or "—"
+                except (ValueError, TypeError, OverflowError):
+                    val = pv(val)
             riga_pdf.append(para(val))
         data.append(riga_pdf)
     widths=[]
@@ -14973,13 +15099,13 @@ def render_form_zero_test():
             value=_safe_time_zero(riga_sessione.get("ora") if riga_sessione is not None else None),
             key=f"insert_zero_time_{suffix_zero}",
         )
-        zero_t_aria_txt = st.text_input(
+        zero_t_aria_txt = _sdp67_temperature_text(
             "Temperatura aria iniziale (°C)",
             value=_test65_temp_txt(riga_sessione.get("temperatura_aria") if riga_sessione is not None else None),
             key=f"insert_zero_air_{suffix_zero}",
         )
     with c3:
-        zero_t_neve_txt = st.text_input(
+        zero_t_neve_txt = _sdp67_temperature_text(
             "Temperatura neve iniziale (°C)",
             value=_test65_temp_txt(riga_sessione.get("temperatura_neve") if riga_sessione is not None else None),
             key=f"insert_zero_snow_{suffix_zero}",
@@ -15360,6 +15486,9 @@ def render_form_zero_test():
         cambia_pagina("Zero test")
 
     if salva_zero:
+        if any(v is _SDP67_INVALID for v in extra65.values()):
+            st.error("Correggi le misure climatiche non valide prima di salvare.")
+            return
         try:
             _test65_parse_temp(zero_t_aria_txt); _test65_parse_temp(zero_t_neve_txt)
         except (ValueError, TypeError):
@@ -15882,8 +16011,8 @@ def _render_test_scorrimento_podium(df_righe, tipo_prodotti_testati=None):
         )
 
     podium_html = (
-        '<div class="scroll-podium-wrap">'
-        '<div class="scroll-podium">'
+        ('<div class="scroll-podium-wrap sdp66-single-category">' if len(categorie_podio) == 1 else '<div class="scroll-podium-wrap">')
+        + '<div class="scroll-podium">'
         f'{_entry_html(2)}{_entry_html(1)}{_entry_html(3)}'
         '</div>'
         '</div>'
@@ -15928,7 +16057,7 @@ def _render_test_scorrimento_podium(df_righe, tipo_prodotti_testati=None):
     )
     st.markdown(podium_html, unsafe_allow_html=True)
 
-def _render_test_scorrimento_detail_table(df_righe):
+def _render_test_scorrimento_detail_table(df_righe, tipo_prodotti_testati=None):
     """Tabella storico test scorrimento con colonne prodotto e dettagli tecnici realmente usati."""
     if df_righe is None or df_righe.empty:
         return
@@ -15976,7 +16105,8 @@ def _render_test_scorrimento_detail_table(df_righe):
             schema_colonne.append((f"Lucid. {etichetta}", "testo", campo_luc, None, None))
             numero_colonne_render += 1
 
-    larghezza_minima = 320 + (126 * max(numero_colonne_render, 1))
+    focus_col = {"Test basi":"base", "Test paraffine":"paraffina", "Test top coating":"top_coating", "Test liquidi":"liquido"}.get(_normalizza_tipo_prodotti_test_scorrimento(tipo_prodotti_testati))
+    larghezza_minima = 64 + 76 + 140 + sum(170 if c[1] == "prodotto" else 82 for c in schema_colonne)
 
     st.markdown(
         f"""
@@ -16037,7 +16167,7 @@ def _render_test_scorrimento_detail_table(df_righe):
         celle = []
         for _, tipo_col, campo, campo_foto, campo_mime in schema_colonne:
             if tipo_col == "prodotto":
-                celle.append(f'<td class="col-prodotto">{_product_cell_html(record.get(campo), record.get(campo_foto), record.get(campo_mime))}</td>')
+                celle.append(f'<td class="col-prodotto{" sdp66-focus" if campo == focus_col else ""}">{_product_cell_html(record.get(campo), record.get(campo_foto), record.get(campo_mime))}</td>')
             else:
                 valore = str(record.get(campo) or "—").strip() or "—"
                 celle.append(f'<td class="col-tecnica"><div class="scroll-test-tech">{html_escape(valore)}</div></td>')
@@ -16052,13 +16182,13 @@ def _render_test_scorrimento_detail_table(df_righe):
         )
 
     intestazioni = ''.join(
-        f'<th class="{"col-prodotto" if tipo_col == "prodotto" else "col-tecnica"}">{html_escape(etichetta)}</th>'
-        for etichetta, tipo_col, _, _, _ in schema_colonne
+        f'<th class="{"col-prodotto" if tipo_col == "prodotto" else "col-tecnica"}{" sdp66-focus" if campo == focus_col and tipo_col == "prodotto" else ""}">{html_escape(etichetta)}</th>'
+        for etichetta, tipo_col, campo, _, _ in schema_colonne
     )
 
     html = (
         '<div class="scroll-test-table-wrap">'
-        '<table class="scroll-test-table">'
+        f'<table class="scroll-test-table" style="min-width:{larghezza_minima}px">'
         '<thead><tr>'
         '<th class="col-posizione">Posizione</th>'
         '<th class="col-sci">Numero sci</th>'
@@ -16996,12 +17126,12 @@ def _render_archivio_test_zero_dettaglio(sessione_zero):
 
     st.markdown('<div style="height:0.75rem"></div>', unsafe_allow_html=True)
     _test65_render_conclusions(sessione_zero)
-    az1, az2 = st.columns(2)
+    az1, _, az2 = st.columns([1.2, 4.4, 1.2])
     with az1:
         if st.button(
             "Modifica test",
             icon=":material/edit:",
-            use_container_width=True,
+            use_container_width=False,
             key=f"edit_zero_history_{sessione_id_zero}",
         ):
             st.session_state["zero_edit_session_id"] = int(sessione_id_zero)
@@ -17011,7 +17141,7 @@ def _render_archivio_test_zero_dettaglio(sessione_zero):
         if st.button(
             "Elimina test",
             icon=":material/delete:",
-            use_container_width=True,
+            use_container_width=False,
             key=f"delete_zero_history_{sessione_id_zero}",
         ):
             st.session_state[f"confirm_delete_zero_{sessione_id_zero}"] = True
@@ -17092,11 +17222,7 @@ def _render_archivio_test_scroll_dettaglio(test):
 
     if not df_righe.empty:
         st.markdown("##### Podio test")
-        if tipo_prodotti_testati_storico != "Test combinazioni":
-            st.caption(
-                "Sul podio sono mostrati solo i prodotti oggetto del confronto: "
-                f"**{confronto_label}**. La tabella sotto mantiene la preparazione completa dello sci."
-            )
+        st.caption(f"{tipo_prodotti_testati_storico} · {combinazioni_testate} preparazioni · Classifica delle preparazioni")
         _render_test_scorrimento_podium(
             df_righe,
             tipo_prodotti_testati_storico,
@@ -17148,7 +17274,7 @@ def _render_archivio_test_scroll_dettaglio(test):
             else "Ordine per numero sci"
         )
         st.caption(f"Visualizzazione: {stato_ordine}")
-        _render_test_scorrimento_detail_table(df_righe_visual)
+        _render_test_scorrimento_detail_table(df_righe_visual, tipo_prodotti_testati_storico)
 
     st.markdown(
         """
@@ -17245,7 +17371,7 @@ def _render_archivio_test_scroll_dettaglio(test):
 
     st.markdown('<div style="height:0.45rem"></div>', unsafe_allow_html=True)
     _test65_render_conclusions(test)
-    download_c, edit_c, delete_c = st.columns(3)
+    download_c, edit_c, _, delete_c = st.columns([1.2, 1.2, 3.2, 1.2])
     with download_c:
         st.download_button(
             "Scarica test",
@@ -17253,7 +17379,7 @@ def _render_archivio_test_scroll_dettaglio(test):
             file_name=_nome_file_pdf_test_scorrimento(test),
             mime="application/pdf",
             icon=":material/download:",
-            use_container_width=True,
+            use_container_width=False,
             disabled=bool(errore_pdf_test),
             key=f"download_scroll_test_{sid}",
         )
@@ -17261,7 +17387,7 @@ def _render_archivio_test_scroll_dettaglio(test):
         if st.button(
             "Modifica test",
             icon=":material/edit:",
-            use_container_width=True,
+            use_container_width=False,
             key=f"edit_scroll_history_{sid}",
         ):
             st.session_state["scroll_edit_session_id"] = sid
@@ -17273,7 +17399,7 @@ def _render_archivio_test_scroll_dettaglio(test):
         if st.button(
             "Elimina test",
             icon=":material/delete:",
-            use_container_width=True,
+            use_container_width=False,
             key=f"delete_scroll_history_{sid}",
         ):
             st.session_state[f"confirm_delete_scroll_{sid}"] = True
@@ -17358,15 +17484,15 @@ def _render_archivio_test_rig_dettaglio(test):
         pdf_rig=b""; pdf_err=str(exc)
     st.markdown('<div style="height:0.45rem"></div>',unsafe_allow_html=True)
     _test65_render_conclusions(test)
-    d1,d2,d3=st.columns(3)
+    d1,d2,_,d3=st.columns([1.2, 1.2, 3.2, 1.2])
     with d1:
-        st.download_button("Scarica test",data=pdf_rig,file_name=_nome_file_pdf_test_rigature(test),mime="application/pdf",icon=":material/download:",use_container_width=True,disabled=bool(pdf_err),key=f"download_rig_test_{sid}")
+        st.download_button("Scarica test",data=pdf_rig,file_name=_nome_file_pdf_test_rigature(test),mime="application/pdf",icon=":material/download:",use_container_width=False,disabled=bool(pdf_err),key=f"download_rig_test_{sid}")
     with d2:
-        if st.button("Modifica test",icon=":material/edit:",use_container_width=True,key=f"edit_rig_history_{sid}"):
+        if st.button("Modifica test",icon=":material/edit:",use_container_width=False,key=f"edit_rig_history_{sid}"):
             _avvia_modifica_test_rigature(sid)
             st.rerun()
     with d3:
-        if st.button("Elimina test",icon=":material/delete:",use_container_width=True,key=f"delete_rig_history_{sid}"):
+        if st.button("Elimina test",icon=":material/delete:",use_container_width=False,key=f"delete_rig_history_{sid}"):
             st.session_state[f"confirm_delete_rig_{sid}"]=True; st.rerun(scope="fragment")
     if pdf_err: st.caption(f"PDF non disponibile: {pdf_err}")
     if st.session_state.get(f"confirm_delete_rig_{sid}",False):
@@ -17475,11 +17601,11 @@ def _render_archivio_test_tenuta_dettaglio(test):
     visible=[c for c in visible if c in df_det.columns]
     if not df_det.empty:
         st.markdown("##### Podio test")
-        st.caption(f"**{focus_storico}** · La classifica è quella delle preparazioni; nel podio sono evidenziati gli strati oggetto del confronto. La tabella mantiene tutti i prodotti.")
+        st.caption(f"{focus_storico} · {len(df_det)} preparazioni · Classifica delle preparazioni")
         _render_test_tenuta_podium(df_det, cols_attive, focus_storico)
 
     st.markdown("##### Dettaglio test")
-    _render_test_tenuta_detail_table(df_det, cols_attive)
+    _render_test_tenuta_detail_table(df_det, cols_attive, focus_storico)
 
     try:
         pdf_tenuta=_crea_pdf_test_tenuta(test, df_det[visible])
@@ -17489,19 +17615,19 @@ def _render_archivio_test_tenuta_dettaglio(test):
         pdf_err=str(exc)
 
     _test65_render_conclusions(test)
-    az1,az2,az3=st.columns(3)
+    az1,az2,_,az3=st.columns([1.2, 1.2, 3.2, 1.2])
     with az1:
         st.download_button(
             "Scarica test", data=pdf_tenuta, file_name=_nome_file_pdf_test_tenuta(test),
-            mime="application/pdf", icon=":material/download:", use_container_width=True,
+            mime="application/pdf", icon=":material/download:", use_container_width=False,
             disabled=bool(pdf_err), key=f"download_tenuta_test_{sid}"
         )
     with az2:
-        if st.button("Modifica test", icon=":material/edit:", use_container_width=True, key=f"edit_tenuta_history_{sid}"):
+        if st.button("Modifica test", icon=":material/edit:", use_container_width=False, key=f"edit_tenuta_history_{sid}"):
             _avvia_modifica_test_tenuta(sid)
             st.rerun()
     with az3:
-        if st.button("Elimina test", icon=":material/delete:", use_container_width=True, key=f"delete_tenuta_history_{sid}"):
+        if st.button("Elimina test", icon=":material/delete:", use_container_width=False, key=f"delete_tenuta_history_{sid}"):
             st.session_state[f"confirm_delete_tenuta_{sid}"]=True
             st.rerun(scope="fragment")
 
@@ -17564,10 +17690,10 @@ with st.container(key="sector_page_content"):
                 luogo = st.text_input("Luogo *")
             with c2:
                 temperatura_aria_txt = st.text_input(
-                    "Temperatura aria (°C)", value="0.0"
+                    "Temperatura aria (°C)", value="0,0"
                 )
                 temperatura_neve_txt = st.text_input(
-                    "Temperatura neve (°C)", value="0.0"
+                    "Temperatura neve (°C)", value="0,0"
                 )
                 umidita = st.number_input(
                     "Umidità relativa (%)", min_value=0.0, max_value=100.0,
@@ -19462,3 +19588,16 @@ html body [class*="st-key-sdp_race_archive_test_"] [data-testid="stExpander"] > 
 st.markdown('\n<style>\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-tech-heading,html body [class*="st-key-sdp_race_detail_test_"] .sdp65-section {border-top:1px solid #293640;padding-top:1.55rem;margin-top:1.8rem;margin-bottom:1.15rem;}\n.sdp65-technical {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1.1rem;}\n.sdp65-gallery {display:grid;gap:.85rem;min-width:0;align-content:start;}\n.sdp65-photo {min-width:0;position:relative;}\n.sdp65-photo-caption {display:block;color:#AAB7C2;font-size:.78rem;margin-bottom:.3rem;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery summary {aspect-ratio:16/9;border-radius:6px;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery details[open] summary {aspect-ratio:auto;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery .sdp-race-photo-action {display:none!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-wrap,.scroll-podium-wrap,.rig-podium-wrap,.tenuta-podium-card,.podium-result-card,.rig-podium-card) {background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.55rem .35rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-img,.tenuta-podium-placeholder,.podium-product-image,.podium-product-placeholder,.rig-work-img,.rig-work-image) {max-height:112px!important;object-fit:contain!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-name,.podium-product-name,.rig-work-name) {display:block!important;overflow:visible!important;-webkit-line-clamp:unset!important;white-space:normal!important;color:#F2F5F8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step,.podium-step,.rig-podium-step) {background:#19232D!important;box-shadow:none!important;border-radius:2px!important;border:0!important;border-top:3px solid #8394A1!important;align-items:center!important;padding:0!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step-first,.podium-step-first,.rig-podium-step-first) {height:64px!important;border-top-color:#D9B74F!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step-second,.podium-step-second,.rig-podium-step-second) {height:44px!important;border-top-color:#B7C7D3!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step-third,.podium-step-third,.rig-podium-step-third) {height:30px!important;border-top-color:#B98558!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table-wrap,.scroll-test-table-wrap,.rig-detail-wrap) {background:#10161D!important;border:1px solid #293640!important;border-radius:5px!important;box-shadow:none!important;scrollbar-color:#50616e #10161D!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) :is(td,th) {background:#121920!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;border:0!important;border-bottom:1px solid #293640!important;border-right:1px solid #263440!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) th {background:#1B2630!important;color:#D0DCE5!important;-webkit-text-fill-color:#D0DCE5!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.test-product-name,.rig-table-name,.scroll-test-note,.scroll-test-tech,.tenuta-score,.winner-position) {color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.test-product-hover-target,.rig-hover-target):hover :is(.test-product-name,.rig-table-name) {color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) :is(td,th):first-child {position:sticky!important;left:0;z-index:3;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) :is(td,th):nth-child(2) {position:sticky!important;left:var(--sdp65-first-width,70px);z-index:3;}\nhtml body [class*="st-key-sdp_race_detail_test_"] table.tenuta-test-table {--sdp65-first-width:68px;}\nhtml body [class*="st-key-sdp_race_detail_test_"] table.scroll-test-table {--sdp65-first-width:76px;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) :is(th,td):first-child {width:var(--sdp65-first-width,70px)!important;box-sizing:border-box!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-winner,.test-winner) td:first-child {color:#D9B74F!important;-webkit-text-fill-color:#D9B74F!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-conclusions {margin:1.7rem 0 1.2rem;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-edit_"][class*="history_"]) button {background:transparent!important;border:1px solid #344650!important;border-radius:5px!important;box-shadow:none!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-edit_"][class*="history_"] button :is(p,svg) {color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-delete_"][class*="history_"] button {border-color:transparent!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-delete_"][class*="history_"] button :is(p,svg) {color:#E58A8A!important;-webkit-text-fill-color:#E58A8A!important;}\n</style>\n', unsafe_allow_html=True)
 
 st.markdown('<style>\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-card,.podium-result-card,.rig-podium-card) {min-height:145px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-grid,.podium-product-grid) img {max-height:112px!important;object-fit:contain!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-pair-images img {max-height:112px!important;object-fit:contain!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) tr[data-rank="1"] td:first-child,html body [class*="st-key-sdp_race_detail_test_"] tr[data-rank="1"] .winner-position {color:#D9B74F!important;-webkit-text-fill-color:#D9B74F!important;font-weight:700!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) tr[data-rank="2"] td:first-child {color:#B7C7D3!important;-webkit-text-fill-color:#B7C7D3!important;font-weight:700!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) tr[data-rank="3"] td:first-child {color:#D6A078!important;-webkit-text-fill-color:#D6A078!important;font-weight:700!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery .sdp-race-photo-hover {z-index:2147483647!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-technical .sdp-race-snow-item b {color:#F2F5F8!important;}\n</style>', unsafe_allow_html=True)
+
+
+# SnowDataPro v66 — ritocchi grafici localizzati alle schede test.
+st.markdown('<style>\n\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-tech-heading {padding-top:.85rem!important;margin-top:1.15rem!important;margin-bottom:.6rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-technical {display:flex;flex-wrap:wrap;gap:.65rem 0;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-technical .sdp-race-snow-item {flex:1 1 150px;padding:0 1rem;border-left:1px solid #293640;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-technical .sdp-race-snow-item:first-child {padding-left:0;border-left:0;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-technical + .sdp-race-snow-heading {margin-top:1.2rem!important;padding-top:1.2rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery {grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;align-items:start;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp66-gallery-1 {grid-template-columns:minmax(0,1fr);}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp66-gallery-2 summary {aspect-ratio:2/3!important;border-radius:6px;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp66-gallery-1 summary {aspect-ratio:4/3!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp-race-snow-with-photo:has(.sdp66-gallery-2) {grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:1.5rem;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp-race-snow-with-photo:has(.sdp65-gallery details[open]) .sdp65-gallery {grid-column:1/-1;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery .sdp65-photo:has(details[open]) {grid-column:1/-1;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery details[open] summary {aspect-ratio:auto!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery .sdp65-photo-caption {font-size:.77rem;margin-bottom:.35rem;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-wrap,.scroll-podium-wrap,.rig-podium-wrap) {padding:.1rem .15rem .1rem!important;margin:.2rem 0 1rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-card,.podium-result-card,.rig-podium-card) {min-height:0!important;padding:.15rem .3rem .1rem!important;align-items:flex-end!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-grid,.podium-product-grid) {align-items:end;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-grid,.podium-product-grid) :is(img.tenuta-podium-img,img.podium-product-image,.tenuta-podium-placeholder,.podium-product-placeholder) {height:126px!important;max-height:126px!important;margin-bottom:.3rem!important;object-fit:contain!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-grid,.podium-product-grid) :is(.tenuta-podium-single,.podium-single-image) {width:160px!important;height:160px!important;max-height:160px!important;max-width:100%!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-pair-images {min-height:0!important;margin-bottom:.3rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-pair-images img {height:126px!important;max-height:126px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-pair-images.single img {width:160px!important;height:160px!important;max-height:160px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-work-row {align-items:flex-end!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-work-plus {align-self:center;color:#AAB7C2!important;font-size:1.4rem!important;font-weight:400!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .tenuta-podium-product.tenuta-podium-plus-before::before {background:transparent!important;box-shadow:none!important;border:0!important;border-radius:0!important;color:#AAB7C2!important;font-weight:400!important;font-size:1.4rem!important;padding:0!important;top:63px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp66-single-category :is(.tenuta-podium-cat,.podium-product-category) {display:none!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-name,.podium-product-name,.rig-work-name) {font-size:.86rem!important;font-weight:550!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-podium-step,.podium-step,.rig-podium-step) {margin:.3rem .12rem 0!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) {--sdp65-first-width:64px!important;table-layout:fixed!important;font-size:.73rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) :is(td,th) {box-sizing:border-box!important;padding:.36rem .3rem!important;line-height:1.23!important;font-size:.73rem!important;font-weight:400!important;white-space:normal!important;overflow-wrap:anywhere;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) th {font-size:.70rem!important;font-weight:600!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) :is(th,td):first-child {width:64px!important;min-width:64px!important;max-width:64px!important;left:0!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) :is(th,td):nth-child(2) {width:76px!important;min-width:76px!important;max-width:76px!important;left:64px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) :is(.col-prod,.col-prodotto) {width:170px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .tenuta-test-table .col-small {width:54px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .tenuta-test-table .col-score {width:70px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .tenuta-test-table .col-score:nth-last-child(2) {width:92px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .scroll-test-table .col-tecnica {width:82px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-detail-table .col-rig {width:150px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-detail-table .col-dir {width:78px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-detail-table .col-hand {width:82px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .rig-detail-table .col-zone {width:140px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) .col-note {width:auto!important;min-width:140px;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) :is(.test-product-name,.rig-table-name,.scroll-test-note,.scroll-test-tech,.tenuta-score,.test-product-empty,.rig-table-empty) {font-size:.73rem!important;font-weight:400!important;line-height:1.23!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) .test-product-cell {min-height:0!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) td.sdp66-focus {background:#14262E!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) th.sdp66-focus {background:#19303A!important;color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(table.tenuta-test-table,table.scroll-test-table,table.rig-detail-table) tr[data-rank="1"] .sdp66-focus :is(.test-product-name,.rig-table-name) {font-weight:650!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) tr[data-rank="1"] .col-score .tenuta-score {font-weight:650!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp65-conclusions {margin:1.8rem 0 .4rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] .sdp66-footer-separator {margin:1.2rem 0 .5rem;border-top:1px solid #293640;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-edit_"][class*="history_"]) button {width:auto!important;max-width:100%;height:auto!important;min-height:38px!important;padding:.4rem .8rem!important;font-weight:400!important;background:transparent!important;box-shadow:none!important;border:1px solid #344650!important;border-radius:5px!important;white-space:nowrap;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-edit_"][class*="history_"]) button p {font-weight:400!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-edit_"][class*="history_"] button :is(p,svg) {color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-delete_"][class*="history_"] button {border-color:transparent!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-delete_"][class*="history_"] button :is(p,svg) {color:#E58A8A!important;-webkit-text-fill-color:#E58A8A!important;}\n@media(max-width:850px) {\n html body [class*="st-key-sdp_race_detail_test_"] .sdp-race-snow-with-photo:has(.sdp66-gallery-2) {grid-template-columns:1fr!important;}\n html body [class*="st-key-sdp_race_detail_test_"] .sdp65-technical .sdp-race-snow-item {flex-basis:125px;}\n html body [class*="st-key-sdp_race_detail_test_"] .sdp65-gallery {max-width:640px;}\n}\n@media(max-width:550px) {\n html body [class*="st-key-sdp_race_detail_test_"] .sdp65-technical .sdp-race-snow-item {border-left:0;padding:0;}\n html body [class*="st-key-sdp_race_detail_test_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-edit_"][class*="history_"]) button {white-space:normal;}\n}\n\nhtml body [class*="st-key-sdp_race_detail_test_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-edit_"][class*="history_"]) [class*="st-key-delete_"][class*="history_"] button {border-color:transparent!important;}\n\n</style>', unsafe_allow_html=True)
+
+# v67 – piccoli controlli numerici coerenti con il tema dark.
+st.markdown("""<style>
+.sdp67-decimal-label {font-size:.875rem;color:#c5d0da;font-weight:500;margin:0 0 .30rem;}
+[class*="st-key-sdp67_decimal_"] [data-testid="stHorizontalBlock"] {gap:.22rem!important;flex-wrap:nowrap!important;}
+[class*="st-key-sdp67_decimal_"] [data-testid="stColumn"] {min-width:0!important;}
+[class*="st-key-sdp67_decimal_"] button {min-width:0!important;padding:.15rem!important;background:#182129!important;color:#c5d0da!important;border:1px solid #293640!important;}
+[class*="st-key-sdp67_decimal_"] button:hover {border-color:#00D4E8!important;}
+</style>""", unsafe_allow_html=True)
