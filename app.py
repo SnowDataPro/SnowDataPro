@@ -11478,8 +11478,8 @@ def _test73_draft(kind):
 
 
 def _test73_clear_form(kind):
-    # Called only from the archive (or a new-form cancellation). Keep all
-    # archive filters and notices; clear previous form widgets/editor buffers.
+    # Called when opening a fresh form, including after a completed save.
+    # Keep archive filters and notices; clear previous results and widget state.
     prefixes = {
         "zero": ("insert_zero_", "zero_matrix_data_", "save_insert_zero_", "cancel_insert_zero_", "zero_test_"),
         "scroll": ("scroll_", "insert_scroll_"),
@@ -11577,6 +11577,30 @@ def _test73_photo_prefix(prefix, draft):
 
 def _test73_finished(kind):
     st.session_state.pop("test73_draft_" + kind, None)
+
+
+# v74 — un solo percorso di salvataggio per entrambi i pulsanti.
+def _test74_save_actions(kind, label, key):
+    """Restituisce (salva, continua) senza eseguire scritture.
+    Cambiare generazione rende i pulsanti nuovi dopo ogni salvataggio.
+    """
+    generation = st.session_state.get("sdp65_generation_" + kind, 0)
+    left, right = st.columns(2, gap="medium")
+    with left:
+        save = st.button(label, type="secondary", use_container_width=True,
+                         key=f"{key}_finish_{generation}")
+    with right:
+        more = st.button("Salva e aggiungi altro test", type="primary", use_container_width=True,
+                         key=f"{key}_continue_{generation}",
+                         help="Salva questo test e apre subito un nuovo test con le stesse condizioni iniziali, senza copiare i risultati.")
+    return bool(save or more), bool(more)
+
+
+def _test74_continue_after_save(kind, sid):
+    """Solo dopo il commit: il test salvato diventa la sorgente del nuovo.
+    Il nuovo test resta distinto da quello precedente, anche in modifica.
+    """
+    _test73_start(kind, int(sid), kind, duplicate=False)
 
 
 # v65: dati climatici e conclusioni condivisi fra le quattro famiglie di test.
@@ -12335,7 +12359,7 @@ def render_form_test_scorrimento():
         firma_colonne = "_".join(
             col.lower().replace(" ", "_") for col in colonne_prodotto_attive
         ) or "nessuna"
-        scroll_editor_key = f"scroll_rods_editor_{n_aste}_{firma_colonne}_{st.session_state[versione_key]}"
+        scroll_editor_key = f"scroll_rods_editor_{n_aste}_{firma_colonne}_{st.session_state[versione_key]}_{st.session_state.get('sdp65_generation_scroll', 0)}"
         tabella_editata_visibile = st.data_editor(
             df_aste_visibile,
             key=scroll_editor_key,
@@ -12382,11 +12406,10 @@ def render_form_test_scorrimento():
 
         st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
         conclusions65 = _test65_conclusions_form("scroll", edit_scroll_session_id)
-        salva_scroll = st.button(
+        salva_scroll, continua_scroll = _test74_save_actions(
+            "scroll",
             "Salva modifiche test" if edit_scroll_session_id is not None else "Salva test prodotti scorrimento",
-            type="primary",
-            use_container_width=True,
-            key="save_scroll_rod_test",
+            "save_scroll_rod_test",
         )
 
         if salva_scroll:
@@ -12620,6 +12643,8 @@ def render_form_test_scorrimento():
                         "scroll_product_columns", "scroll_product_test_type", "scroll_test_context"
                     ]:
                         st.session_state.pop(k, None)
+                    if continua_scroll:
+                        _test74_continue_after_save("scroll", sessione_scroll_id)
                     st.rerun()
     else:
         st.info(
@@ -13428,7 +13453,7 @@ def render_form_test_tenuta():
         )
 
     firma_colonne = "_".join(c.lower() for c in colonne_attive) or "nessuna"
-    tenuta_editor_key = f"tenuta_test_editor_{n_righe}_{firma_colonne}_{st.session_state[versione_key]}"
+    tenuta_editor_key = f"tenuta_test_editor_{n_righe}_{firma_colonne}_{st.session_state[versione_key]}_{st.session_state.get('sdp65_generation_tenuta', 0)}"
     edited = st.data_editor(
         df_visibile,
         key=tenuta_editor_key,
@@ -13471,11 +13496,10 @@ def render_form_test_tenuta():
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
     conclusions65 = _test65_conclusions_form("tenuta", edit_id)
-    salva_tenuta = st.button(
+    salva_tenuta, continua_tenuta = _test74_save_actions(
+        "tenuta",
         "Salva modifiche test" if edit_id is not None else "Salva test scioline di tenuta",
-        type="primary",
-        use_container_width=True,
-        key="save_tenuta_test",
+        "save_tenuta_test",
     )
 
     if salva_tenuta:
@@ -13673,6 +13697,8 @@ def render_form_test_tenuta():
             else "Test scioline di tenuta salvato correttamente."
         )
         _reset_tenuta_test_form_state()
+        if continua_tenuta:
+            _test74_continue_after_save("tenuta", sessione_id)
         st.rerun()
 
 
@@ -14670,7 +14696,7 @@ def render_form_test_rigature():
     visible_cols.append("Note")
     # Non riutilizzare i delta di un editor testuale in una NumberColumn (o viceversa).
     tipo_numero_sci = "coppie" if test_a_coppie else "aste"
-    rig_editor_key = f"rig_test_editor_{n_aste}_{n_cols}_{st.session_state['rig_test_table_version']}_{tipo_numero_sci}"
+    rig_editor_key = f"rig_test_editor_{n_aste}_{n_cols}_{st.session_state['rig_test_table_version']}_{tipo_numero_sci}_{st.session_state.get('sdp65_generation_rig', 0)}"
     edited = st.data_editor(
         df_tab[visible_cols], hide_index=True, use_container_width=True,
         height=min(650, 38 + n_aste * 36), column_config=config,
@@ -14706,9 +14732,10 @@ def render_form_test_rigature():
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
     conclusions65 = _test65_conclusions_form("rig", edit_id)
-    salva = st.button(
+    salva, continua_rig = _test74_save_actions(
+        "rig",
         "Salva modifiche test" if edit_id is not None else "Salva test rigature manuali",
-        type="primary", use_container_width=True, key="save_rig_test",
+        "save_rig_test",
     )
     if not salva:
         return
@@ -14855,6 +14882,8 @@ def render_form_test_rigature():
         f"Test rigature manuali salvato correttamente · {len(righe_salva)} righe registrate."
     )
     _reset_rig_test_form_state()
+    if continua_rig:
+        _test74_continue_after_save("rig", sid)
     st.rerun()
 
 
@@ -15388,7 +15417,7 @@ def render_form_zero_test():
         except Exception:
             return datetime.now().time().replace(second=0, microsecond=0)
 
-    suffix_zero = f"edit_{int(edit_zero_session_id)}" if edit_zero_session_id is not None else "new"
+    suffix_zero = f"edit_{int(edit_zero_session_id)}" if edit_zero_session_id is not None else f"new_{st.session_state.get('sdp65_generation_zero', 0)}"
     suffix_zero = _test73_photo_prefix(suffix_zero, draft73)
     _test73_draft_notice("zero", draft73)
 
@@ -15779,22 +15808,18 @@ def render_form_zero_test():
     # 5. SALVATAGGIO
     # ------------------------------------------------------------
     conclusions65 = _test65_conclusions_form("zero", edit_zero_session_id)
-    c_save, c_cancel = st.columns([3, 1])
-    with c_save:
-        salva_zero = st.button(
-            "Salva modifiche" if edit_zero_session_id is not None else "Salva Zero test",
-            type="primary",
+    salva_zero, continua_zero = _test74_save_actions(
+        "zero",
+        "Salva modifiche" if edit_zero_session_id is not None else "Salva Zero test",
+        f"save_insert_zero_{suffix_zero}",
+    )
+    annulla_zero = False
+    if edit_zero_session_id is not None:
+        annulla_zero = st.button(
+            "Annulla modifica",
             use_container_width=True,
-            key=f"save_insert_zero_{suffix_zero}",
+            key=f"cancel_insert_zero_{suffix_zero}",
         )
-    with c_cancel:
-        annulla_zero = False
-        if edit_zero_session_id is not None:
-            annulla_zero = st.button(
-                "Annulla modifica",
-                use_container_width=True,
-                key=f"cancel_insert_zero_{suffix_zero}",
-            )
 
     if annulla_zero:
         st.session_state.pop("zero_edit_session_id", None)
@@ -15915,6 +15940,8 @@ def render_form_zero_test():
                     if edit_zero_session_id is not None
                     else "Zero test salvato correttamente."
                 )
+                if continua_zero:
+                    _test74_continue_after_save("zero", sessione_id)
                 cambia_pagina("Zero test")
 
 if "pagina" not in st.session_state:
