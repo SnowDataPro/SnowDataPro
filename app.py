@@ -11457,6 +11457,128 @@ def _salva_contesto_test_conn(conn, sessione_id, valore):
                  (_contesto_test_normalizzato(valore), int(sessione_id)))
 
 
+
+# v73 — giornate di test: ciascun test mantiene il suo ID e i propri risultati.
+_TEST73_FORM = {
+    "zero": ("zero_edit_session_id", "zero_insert_open", "Zero test"),
+    "scroll": ("scroll_edit_session_id", "scroll_test_form_keep_open", "Test prodotti scorrimento"),
+    "rig": ("rig_test_edit_session_id", "rig_test_form_keep_open", "Test rigature manuali"),
+    "tenuta": ("tenuta_test_edit_session_id", "tenuta_test_form_keep_open", "Test scioline di tenuta"),
+}
+
+
+def _test73_draft(kind):
+    edit_key = _TEST73_FORM[kind][0]
+    key = "test73_draft_" + kind
+    # A true edit explicitly overrides a previously open new-test draft.
+    if st.session_state.get(edit_key) is not None:
+        st.session_state.pop(key, None)
+        return None
+    return st.session_state.get(key)
+
+
+def _test73_clear_form(kind):
+    # Called only from the archive (or a new-form cancellation). Keep all
+    # archive filters and notices; clear previous form widgets/editor buffers.
+    prefixes = {
+        "zero": ("insert_zero_", "zero_matrix_data_", "save_insert_zero_", "cancel_insert_zero_", "zero_test_"),
+        "scroll": ("scroll_", "insert_scroll_"),
+        "tenuta": ("tenuta_test_",),
+        "rig": ("rig_test_",),
+    }[kind]
+    preserve = {"zero_history_notice", "scroll_history_notice", "rig_test_history_notice", "tenuta_test_history_notice"}
+    for key in list(st.session_state.keys()):
+        if key.startswith(prefixes) and key not in preserve:
+            st.session_state.pop(key, None)
+    edit_key, open_key, _ = _TEST73_FORM[kind]
+    st.session_state.pop(edit_key, None)
+    st.session_state.pop(open_key, None)
+    st.session_state.pop("test73_draft_" + kind, None)
+    _test65_reset(kind)
+
+
+def _test73_start(kind, source_id, source_kind, *, duplicate=False):
+    if duplicate and kind != source_kind:
+        raise ValueError("È possibile duplicare solo un test della stessa tipologia.")
+    _test73_clear_form(kind)
+    st.session_state["test73_draft_" + kind] = {
+        "sid": int(source_id), "source_kind": source_kind, "duplicate": bool(duplicate),
+        "generation": st.session_state.get("sdp65_generation_" + kind, 0),
+        "hora": datetime.now().strftime("%H:%M"),
+    }
+    st.session_state[_TEST73_FORM[kind][1]] = True
+    cambia_pagina(_TEST73_FORM[kind][2])
+
+
+def _test73_draft_notice(kind, draft):
+    if draft is None:
+        return
+    title = "Nuovo test da duplicazione" if draft["duplicate"] else "Nuovo test con condizioni precompilate"
+    left, right = st.columns([4, 1.4], vertical_alignment="center")
+    with left:
+        st.info(title + " · Verifica l'orario, le condizioni e inserisci i nuovi risultati. Il test originale non verrà modificato.")
+    with right:
+        if st.button("Annulla nuovo test", key="test73_cancel_" + kind, use_container_width=True):
+            _test73_clear_form(kind)
+            st.rerun()
+
+
+def _test73_clear_results(rows):
+    # Preserve the ski codes, products, mixes and application settings only.
+    for row in rows:
+        for col in ("Posizione", "Tenuta", "Scorrevolezza"):
+            if col in row:
+                row[col] = None
+        if "Note" in row:
+            row["Note"] = ""
+    return rows
+
+
+def _test73_inherited_extra(kind, sid):
+    if sid is not None:
+        return _test65_extra(sid)
+    draft = _test73_draft(kind)
+    if not draft:
+        return {}
+    values = _test65_extra(draft["sid"])
+    # Do not present past final measurements or conclusions as new readings.
+    return {k: values.get(k) for k in ("umidita_neve_iniziale", "note_clima", "note")}
+
+
+def _test73_photo_source(kind, sid):
+    draft = _test73_draft(kind) if sid is None else None
+    if not draft:
+        return sid
+    key = "test73_copy_photos_" + kind + "_" + str(draft["generation"])
+    if st.checkbox("Mantieni le foto del test di riferimento", value=True, key=key):
+        return draft["sid"]
+    return None
+
+
+def _test73_inherited_photos(kind, pista, neve):
+    draft = _test73_draft(kind)
+    if draft is None or not st.session_state.get("test73_copy_photos_" + kind + "_" + str(draft["generation"]), True):
+        return pista, neve
+    photos = _foto_test_correnti(draft["sid"])
+    def photo(prefix, new):
+        if new is not None:
+            return new
+        data = _testo_pulito(photos.get("foto_" + prefix + "_data"))
+        if not data:
+            return None
+        return (data, _testo_pulito(photos.get("foto_" + prefix + "_mime")) or "image/jpeg",
+                _testo_pulito(photos.get("foto_" + prefix + "_nome")) or prefix + ".jpg")
+    return photo("pista", pista), photo("neve", neve)
+
+
+def _test73_photo_prefix(prefix, draft):
+    return prefix if draft is None else prefix + "_giornata_" + str(draft["generation"])
+
+
+def _test73_finished(kind):
+    st.session_state.pop("test73_draft_" + kind, None)
+
+
 # v65: dati climatici e conclusioni condivisi fra le quattro famiglie di test.
 _TEST65_FIELDS = ("temperatura_aria_finale", "temperatura_neve_finale", "umidita_aria_finale", "umidita_neve_iniziale", "umidita_neve_finale", "considerazioni_finali")
 
@@ -11487,7 +11609,7 @@ def _test65_reset(prefix):
 
 
 def _test65_climate_form(prefix, sid, *, clima_note=False):
-    data = _test65_extra(sid)
+    data = _test73_inherited_extra(prefix, sid)
     key = _test65_form_key(prefix, sid)
     st.markdown("#### Misure climatiche aggiuntive")
     st.caption("Inizio = misure sopra. Lascia vuoti i valori non rilevati (N/D). L’umidità in percentuale è distinta dalla classificazione qualitativa della neve.")
@@ -11573,7 +11695,6 @@ def _test65_pdf_climate(test):
     return [f"{label}: inizio {fmt(test.get(a))} / fine {fmt(test.get(b))}" for label,a,b,fmt in fields]
 
 
-@st.fragment
 def _scroll72_cell_text(value, default=""):
     # Legacy drafts can contain [] in the single-product Base column.
     if isinstance(value, (list, tuple)):
@@ -11597,13 +11718,17 @@ def _scroll72_normalize_table(df):
     return df
 
 
+@st.fragment
 def render_form_test_scorrimento():
     snow_options_scroll = _snow_option_groups_standard()
 
     edit_scroll_session_id = st.session_state.get("scroll_edit_session_id")
+    draft73 = _test73_draft("scroll")
+    load_scroll_id = edit_scroll_session_id if edit_scroll_session_id is not None else (draft73["sid"] if draft73 else None)
+    load_preparations = edit_scroll_session_id is not None or bool(draft73 and draft73["duplicate"])
     edit_scroll_row = None
     needs_scroll_edit_load = False
-    if edit_scroll_session_id is not None:
+    if load_scroll_id is not None:
         df_edit_scroll = leggi_df(
             """
             SELECT id, data, ora, luogo, temperatura_aria, temperatura_neve,
@@ -11613,17 +11738,22 @@ def render_form_test_scorrimento():
             FROM sessioni
             WHERE id = ?
             """,
-            (int(edit_scroll_session_id),),
+            (int(load_scroll_id),),
         )
         if not df_edit_scroll.empty:
             edit_scroll_row = df_edit_scroll.iloc[0]
             needs_scroll_edit_load = (
-                st.session_state.get("scroll_edit_loaded_id") != int(edit_scroll_session_id)
+                st.session_state.get("scroll_edit_loaded_id") != int(load_scroll_id)
             )
         else:
             st.session_state.pop("scroll_edit_session_id", None)
             st.session_state.pop("scroll_edit_loaded_id", None)
+            if draft73:
+                st.error("Il test di riferimento non è più disponibile. Annulla il nuovo test e riprova.")
+                _test73_draft_notice("scroll", draft73)
+                return
             edit_scroll_session_id = None
+            load_scroll_id = None
 
     if needs_scroll_edit_load and edit_scroll_row is not None:
         st.session_state["scroll_test_context"] = _contesto_test_normalizzato(edit_scroll_row.get("contesto_test")) or CONTESTI_TEST[0]
@@ -11660,12 +11790,17 @@ def render_form_test_scorrimento():
         st.session_state["scroll_grain"] = _valori_sessione_neve(edit_scroll_row.get("snow_forma_grano"), snow_options_scroll["Forma grano"])
         st.session_state["scroll_size"] = _valori_sessione_neve(edit_scroll_row.get("snow_granulometria"), snow_options_scroll["Granulometria"])
         st.session_state["scroll_features"] = _valori_sessione_neve(edit_scroll_row.get("snow_caratteristiche"), snow_options_scroll["Caratteristiche"])
-        df_edit_count = leggi_df(
-            "SELECT COUNT(*) AS n FROM test_scorrimento_aste WHERE sessione_id = ?",
-            (int(edit_scroll_session_id),),
-        )
-        n_edit = int(df_edit_count.iloc[0]["n"] or 1) if not df_edit_count.empty else 1
-        st.session_state["scroll_num_rods"] = max(1, n_edit)
+        if draft73:
+            st.session_state["scroll_time"] = datetime.now().time().replace(second=0, microsecond=0)
+        if load_preparations:
+            df_edit_count = leggi_df(
+                "SELECT COUNT(*) AS n FROM test_scorrimento_aste WHERE sessione_id = ?",
+                (int(load_scroll_id),),
+            )
+            n_edit = int(df_edit_count.iloc[0]["n"] or 1) if not df_edit_count.empty else 1
+            st.session_state["scroll_num_rods"] = max(1, n_edit)
+        else:
+            st.session_state["scroll_edit_loaded_id"] = int(load_scroll_id)
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
     st.markdown('<div class="insert-test-title">Test prodotti scorrimento</div>', unsafe_allow_html=True)
@@ -11689,6 +11824,8 @@ def render_form_test_scorrimento():
                 ]:
                     st.session_state.pop(k, None)
                 st.rerun()
+
+    _test73_draft_notice("scroll", draft73)
 
     # 1. TIPO DI TEST + ZERO TEST DI RIFERIMENTO
     st.markdown("#### Impostazione test")
@@ -11821,8 +11958,8 @@ def render_form_test_scorrimento():
 
     extra65 = _test65_climate_form("scroll", edit_scroll_session_id, clima_note=True)
     scroll_foto_pista_upload, scroll_foto_neve_upload = _render_foto_test_form(
-        f"scroll_test_{edit_scroll_session_id if edit_scroll_session_id is not None else 'new'}",
-        edit_scroll_session_id,
+        _test73_photo_prefix(f"scroll_test_{edit_scroll_session_id if edit_scroll_session_id is not None else 'new'}", draft73),
+        _test73_photo_source("scroll", edit_scroll_session_id),
     )
 
     # 3. CLASSIFICAZIONE NEVE - STESSO SISTEMA DELLO ZERO TEST
@@ -11924,7 +12061,7 @@ def render_form_test_scorrimento():
         # Quando si apre un test in modifica, mostra automaticamente soltanto le
         # colonne prodotto realmente utilizzate in quel test. Se non è possibile
         # ricavarle, mantiene la configurazione completa tradizionale.
-        if needs_scroll_edit_load and edit_scroll_session_id is not None:
+        if needs_scroll_edit_load and load_preparations and load_scroll_id is not None:
             df_colonne_usate = leggi_df(
                 """
                 SELECT base_prodotto_id, paraffina_prodotto_id,
@@ -11932,7 +12069,7 @@ def render_form_test_scorrimento():
                 FROM test_scorrimento_aste
                 WHERE sessione_id = ?
                 """,
-                (int(edit_scroll_session_id),),
+                (int(load_scroll_id),),
             )
             mappa_colonne_db = {
                 "Base": "base_prodotto_id",
@@ -12011,7 +12148,7 @@ def render_form_test_scorrimento():
 
         n_aste = int(numero_aste)
 
-        if needs_scroll_edit_load and edit_scroll_session_id is not None:
+        if needs_scroll_edit_load and load_preparations and load_scroll_id is not None:
             df_edit_aste = leggi_df(
                 """
                 SELECT a.posizione, a.numero_sci,
@@ -12032,7 +12169,7 @@ def render_form_test_scorrimento():
                 WHERE a.sessione_id = ?
                 ORDER BY a.id
                 """,
-                (int(edit_scroll_session_id),),
+                (int(load_scroll_id),),
             )
             righe_edit = []
             for idx_edit, r_edit in df_edit_aste.reset_index(drop=True).iterrows():
@@ -12058,11 +12195,13 @@ def render_form_test_scorrimento():
                     "Lucid. Liquido": _normalizza_scelta_scorrimento(r_edit.get("liquido_lucidatura")),
                     "Note": str(r_edit.get("note") or ""),
                 })
+            if draft73:
+                _test73_clear_results(righe_edit)
             if righe_edit:
                 st.session_state["scroll_rods_table_data"] = pd.DataFrame(righe_edit)
                 st.session_state["scroll_rods_table_n"] = len(righe_edit)
                 st.session_state["scroll_rods_table_version"] = st.session_state.get("scroll_rods_table_version", 0) + 1
-            st.session_state["scroll_edit_loaded_id"] = int(edit_scroll_session_id)
+            st.session_state["scroll_edit_loaded_id"] = int(load_scroll_id)
 
         def _tabella_aste_vuota(n):
             return pd.DataFrame({
@@ -12406,7 +12545,7 @@ def render_form_test_scorrimento():
                         _test65_save(conn, sessione_scroll_id, extra65, conclusions65)
                         _aggiorna_foto_test_conn(
                             conn, sessione_scroll_id,
-                            scroll_foto_pista_preparata, scroll_foto_neve_preparata,
+                            *_test73_inherited_photos("scroll", scroll_foto_pista_preparata, scroll_foto_neve_preparata),
                         )
 
                         for riga in righe_asta:
@@ -12465,6 +12604,7 @@ def render_form_test_scorrimento():
                             except Exception:
                                 import logging
                                 logging.getLogger(__name__).exception("Chiusura connessione test scorrimento non riuscita")
+                    _test73_finished("scroll")
                     _test65_reset("scroll")
                     st.session_state["scroll_test_form_keep_open"] = False
                     st.session_state[versione_key] += 1
@@ -12781,11 +12921,14 @@ def render_form_test_tenuta():
     """Inserimento/modifica Test scioline di tenuta, coerente con le altre pagine test."""
     snow_options = _snow_option_groups_standard()
     edit_id = st.session_state.get("tenuta_test_edit_session_id")
+    draft73 = _test73_draft("tenuta")
+    load_id = edit_id if edit_id is not None else (draft73["sid"] if draft73 else None)
+    load_preparations = edit_id is not None or bool(draft73 and draft73["duplicate"])
     edit_row = None
     needs_load = False
     edit_prep = pd.DataFrame()
 
-    if edit_id is not None:
+    if load_id is not None:
         df_edit = leggi_df(
             """
             SELECT id, data, ora, luogo, temperatura_aria, temperatura_neve,
@@ -12793,18 +12936,23 @@ def render_form_test_tenuta():
                    snow_forma_grano, snow_granulometria, snow_caratteristiche,
                    zero_modello_sci, tipo_test, zero_riferimento_id, note_clima, contesto_test
             FROM sessioni WHERE id = ?
-            """, (int(edit_id),)
+            """, (int(load_id),)
         )
         if not df_edit.empty:
             edit_row = df_edit.iloc[0]
             needs_load = (
                 bool(st.session_state.get("tenuta_test_edit_load_requested", False))
-                or st.session_state.get("tenuta_test_edit_loaded_id") != int(edit_id)
+                or st.session_state.get("tenuta_test_edit_loaded_id") != int(load_id)
             )
         else:
             st.session_state.pop("tenuta_test_edit_session_id", None)
             st.session_state.pop("tenuta_test_edit_loaded_id", None)
+            if draft73:
+                st.error("Il test di riferimento non è più disponibile.")
+                _test73_draft_notice("tenuta", draft73)
+                return
             edit_id = None
+            load_id = None
 
     if needs_load and edit_row is not None:
         st.session_state["tenuta_test_context"] = _contesto_test_normalizzato(edit_row.get("contesto_test")) or CONTESTI_TEST[0]
@@ -12840,32 +12988,39 @@ def render_form_test_tenuta():
         st.session_state["tenuta_test_size"] = _valori_sessione_neve(edit_row.get("snow_granulometria"), snow_options["Granulometria"])
         st.session_state["tenuta_test_features"] = _valori_sessione_neve(edit_row.get("snow_caratteristiche"), snow_options["Caratteristiche"])
 
-        edit_prep = leggi_df(
-            """SELECT id, posizione, numero_sci, base_prodotto_id, sciolina_prodotto_id,
-                      copertura_prodotto_id, base_prodotti_ids, sciolina_prodotti_ids, copertura_prodotti_ids,
-                      base_mani, base_temp_app, base_macchinetta, base_ferro,
-                      sciolina_mani, sciolina_temp_app, sciolina_macchinetta,
-                      copertura_mani, copertura_temp_app, copertura_macchinetta,
-                      voto_tenuta, voto_scorrevolezza, note
-               FROM test_tenuta_preparazioni
-               WHERE sessione_id = ? ORDER BY id""",
-            (int(edit_id),),
-        )
-        st.session_state["tenuta_test_num_rows"] = max(1, len(edit_prep))
-        df_cfg = leggi_df("SELECT colonne_attive, focus_test FROM test_tenuta_config WHERE sessione_id = ?", (int(edit_id),))
-        cols_edit = []
-        if not df_cfg.empty:
-            try:
-                cols_edit = [x for x in json.loads(str(df_cfg.iloc[0].get("colonne_attive") or "[]")) if x in ["Base", "Sciolina", "Copertura"]]
-            except Exception:
-                cols_edit = []
-        if not cols_edit and not edit_prep.empty:
-            if edit_prep["base_prodotto_id"].notna().any() or edit_prep["base_prodotti_ids"].fillna("").astype(str).str.strip().ne("").any(): cols_edit.append("Base")
-            if edit_prep["sciolina_prodotto_id"].notna().any() or edit_prep["sciolina_prodotti_ids"].fillna("").astype(str).str.strip().ne("").any(): cols_edit.append("Sciolina")
-            if edit_prep["copertura_prodotto_id"].notna().any() or edit_prep["copertura_prodotti_ids"].fillna("").astype(str).str.strip().ne("").any(): cols_edit.append("Copertura")
-        st.session_state["tenuta_test_product_columns"] = cols_edit or ["Sciolina"]
-        focus_edit = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
-        st.session_state["tenuta_test_focus"] = _tenuta_focus_normalizza(focus_edit, cols_edit or ["Sciolina"])
+        if draft73:
+            st.session_state["tenuta_test_time"] = datetime.now().time().replace(second=0, microsecond=0)
+            st.session_state["tenuta_test_climate_notes"] = _testo_pulito(edit_row.get("note_clima")) or _testo_pulito(_test65_extra(load_id).get("note"))
+        if load_preparations:
+            edit_prep = leggi_df(
+                """SELECT id, posizione, numero_sci, base_prodotto_id, sciolina_prodotto_id,
+                          copertura_prodotto_id, base_prodotti_ids, sciolina_prodotti_ids, copertura_prodotti_ids,
+                          base_mani, base_temp_app, base_macchinetta, base_ferro,
+                          sciolina_mani, sciolina_temp_app, sciolina_macchinetta,
+                          copertura_mani, copertura_temp_app, copertura_macchinetta,
+                          voto_tenuta, voto_scorrevolezza, note
+                   FROM test_tenuta_preparazioni
+                   WHERE sessione_id = ? ORDER BY id""",
+                (int(load_id),),
+            )
+            st.session_state["tenuta_test_num_rows"] = max(1, len(edit_prep))
+            df_cfg = leggi_df("SELECT colonne_attive, focus_test FROM test_tenuta_config WHERE sessione_id = ?", (int(load_id),))
+            cols_edit = []
+            if not df_cfg.empty:
+                try:
+                    cols_edit = [x for x in json.loads(str(df_cfg.iloc[0].get("colonne_attive") or "[]")) if x in ["Base", "Sciolina", "Copertura"]]
+                except Exception:
+                    cols_edit = []
+            if not cols_edit and not edit_prep.empty:
+                if edit_prep["base_prodotto_id"].notna().any() or edit_prep["base_prodotti_ids"].fillna("").astype(str).str.strip().ne("").any(): cols_edit.append("Base")
+                if edit_prep["sciolina_prodotto_id"].notna().any() or edit_prep["sciolina_prodotti_ids"].fillna("").astype(str).str.strip().ne("").any(): cols_edit.append("Sciolina")
+                if edit_prep["copertura_prodotto_id"].notna().any() or edit_prep["copertura_prodotti_ids"].fillna("").astype(str).str.strip().ne("").any(): cols_edit.append("Copertura")
+            st.session_state["tenuta_test_product_columns"] = cols_edit or ["Sciolina"]
+            focus_edit = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
+            st.session_state["tenuta_test_focus"] = _tenuta_focus_normalizza(focus_edit, cols_edit or ["Sciolina"])
+        else:
+            st.session_state["tenuta_test_edit_loaded_id"] = int(load_id)
+            st.session_state.pop("tenuta_test_edit_load_requested", None)
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
     st.markdown('<div class="insert-test-title">Test scioline di tenuta</div>', unsafe_allow_html=True)
@@ -12883,6 +13038,7 @@ def render_form_test_tenuta():
                 _reset_tenuta_test_form_state()
                 st.rerun()
 
+    _test73_draft_notice("tenuta", draft73)
     st.markdown("#### Impostazione test")
     c_metodo, c_contesto, c_zero = st.columns([1, 1, 1.6])
     with c_contesto:
@@ -12968,8 +13124,8 @@ def render_form_test_tenuta():
 
     extra65 = _test65_climate_form("tenuta", edit_id, clima_note=False)
     tenuta_foto_pista_upload, tenuta_foto_neve_upload = _render_foto_test_form(
-        f"tenuta_test_{edit_id if edit_id is not None else 'new'}",
-        edit_id,
+        _test73_photo_prefix(f"tenuta_test_{edit_id if edit_id is not None else 'new'}", draft73),
+        _test73_photo_source("tenuta", edit_id),
     )
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
@@ -13088,7 +13244,7 @@ def render_form_test_tenuta():
 
     # Completa il caricamento della tabella in modalità modifica dopo aver creato
     # la mappa ID -> nome prodotto del catalogo.
-    if needs_load and edit_id is not None:
+    if needs_load and load_preparations and load_id is not None:
         righe_edit = []
         for idx, r in edit_prep.reset_index(drop=True).iterrows():
             pos = r.get("posizione")
@@ -13113,11 +13269,13 @@ def render_form_test_tenuta():
                 "Scorrevolezza": None if pd.isna(r.get("voto_scorrevolezza")) else int(r.get("voto_scorrevolezza")),
                 "Note": str(r.get("note") or ""),
             })
+        if draft73:
+            _test73_clear_results(righe_edit)
         if righe_edit:
             st.session_state["tenuta_test_table_data"] = pd.DataFrame(righe_edit)
             st.session_state["tenuta_test_table_n"] = len(righe_edit)
         st.session_state["tenuta_test_table_version"] = int(st.session_state.get("tenuta_test_table_version", 0)) + 1
-        st.session_state["tenuta_test_edit_loaded_id"] = int(edit_id)
+        st.session_state["tenuta_test_edit_loaded_id"] = int(load_id)
         st.session_state["tenuta_test_edit_load_requested"] = False
 
     n_righe = int(numero_righe)
@@ -13198,6 +13356,11 @@ def render_form_test_tenuta():
         colonne_editor.extend(campi_applicazione[col])
     colonne_editor.extend(["Tenuta", "Scorrevolezza", "Note"])
     df_visibile = df_tenuta[colonne_editor].copy()
+    # La duplicazione azzera le valutazioni; Arrow/Streamlit devono comunque
+    # riconoscere queste colonne come numeriche anche se sono tutte vuote.
+    for col in df_visibile.columns:
+        if col in ("Posizione", "Tenuta", "Scorrevolezza") or col.startswith(("Mani ", "T app ")):
+            df_visibile[col] = pd.to_numeric(df_visibile[col], errors="coerce").astype(float)
 
     config_editor = {
         "_ordine_inserimento": None,
@@ -13469,7 +13632,7 @@ def render_form_test_tenuta():
             _test65_save(conn, sessione_id, extra65, conclusions65)
             _aggiorna_foto_test_conn(
                 conn, sessione_id,
-                tenuta_foto_pista_preparata, tenuta_foto_neve_preparata,
+                *_test73_inherited_photos("tenuta", tenuta_foto_pista_preparata, tenuta_foto_neve_preparata),
             )
 
             conn.execute(
@@ -13502,6 +13665,7 @@ def render_form_test_tenuta():
         finally:
             conn.close()
 
+        _test73_finished("tenuta")
         _test65_reset("tenuta")
         _invalida_cache_dati()
         st.session_state["tenuta_test_history_notice"] = (
@@ -13973,9 +14137,12 @@ def render_form_test_rigature():
     """Inserimento/modifica Test rigature manuali, allineato al Test prodotti scorrimento."""
     snow_options = _snow_option_groups_standard()
     edit_id = st.session_state.get("rig_test_edit_session_id")
+    draft73 = _test73_draft("rig")
+    load_id = edit_id if edit_id is not None else (draft73["sid"] if draft73 else None)
+    load_preparations = edit_id is not None or bool(draft73 and draft73["duplicate"])
     edit_row = None
     needs_load = False
-    if edit_id is not None:
+    if load_id is not None:
         df_edit = leggi_df(
             """
             SELECT id, data, ora, luogo, temperatura_aria, temperatura_neve,
@@ -13983,18 +14150,23 @@ def render_form_test_rigature():
                    snow_forma_grano, snow_granulometria, snow_caratteristiche,
                    zero_modello_sci, tipo_test, zero_riferimento_id, note_clima, contesto_test
             FROM sessioni WHERE id = ?
-            """, (int(edit_id),)
+            """, (int(load_id),)
         )
         if not df_edit.empty:
             edit_row = df_edit.iloc[0]
             needs_load = (
                 bool(st.session_state.get("rig_test_edit_load_requested", False))
-                or st.session_state.get("rig_test_edit_loaded_id") != int(edit_id)
+                or st.session_state.get("rig_test_edit_loaded_id") != int(load_id)
             )
         else:
             st.session_state.pop("rig_test_edit_session_id", None)
             st.session_state.pop("rig_test_edit_loaded_id", None)
+            if draft73:
+                st.error("Il test di riferimento non è più disponibile.")
+                _test73_draft_notice("rig", draft73)
+                return
             edit_id = None
+            load_id = None
 
     if needs_load and edit_row is not None:
         st.session_state["rig_test_context"] = _contesto_test_normalizzato(edit_row.get("contesto_test")) or CONTESTI_TEST[0]
@@ -14029,31 +14201,38 @@ def render_form_test_rigature():
         st.session_state["rig_test_grain"] = _valori_sessione_neve(edit_row.get("snow_forma_grano"), snow_options["Forma grano"])
         st.session_state["rig_test_size"] = _valori_sessione_neve(edit_row.get("snow_granulometria"), snow_options["Granulometria"])
         st.session_state["rig_test_features"] = _valori_sessione_neve(edit_row.get("snow_caratteristiche"), snow_options["Caratteristiche"])
-        df_count = leggi_df("SELECT COUNT(*) AS n FROM test_rigature_aste WHERE sessione_id = ?", (int(edit_id),))
-        st.session_state["rig_test_num_rods"] = max(1, int(df_count.iloc[0]["n"] or 1)) if not df_count.empty else 1
-        df_cols = leggi_df(
-            """SELECT MAX(c.colonna_numero) AS n
-               FROM test_rigature_componenti c
-               JOIN test_rigature_aste a ON a.id = c.test_rigatura_asta_id
-               WHERE a.sessione_id = ?""", (int(edit_id),)
-        )
-        ncols = 1
-        if not df_cols.empty and not pd.isna(df_cols.iloc[0]["n"]):
-            ncols = max(1, int(df_cols.iloc[0]["n"]))
-        st.session_state["rig_test_num_columns"] = ncols
-        df_tecnica = leggi_df(
-            """SELECT c.tecnica_sci
-               FROM test_rigature_componenti c
-               JOIN test_rigature_aste a ON a.id = c.test_rigatura_asta_id
-               WHERE a.sessione_id = ? AND TRIM(COALESCE(c.tecnica_sci, '')) <> ''
-               ORDER BY c.id LIMIT 1""", (int(edit_id),)
-        )
-        tecnica_edit = "Skating"
-        if not df_tecnica.empty:
-            val = str(df_tecnica.iloc[0].get("tecnica_sci") or "").strip()
-            if val in ["Skating", "Classico"]:
-                tecnica_edit = val
-        st.session_state["rig_test_technique"] = tecnica_edit
+        if draft73:
+            st.session_state["rig_test_time"] = datetime.now().time().replace(second=0, microsecond=0)
+            st.session_state["rig_test_climate_notes"] = _testo_pulito(edit_row.get("note_clima")) or _testo_pulito(_test65_extra(load_id).get("note"))
+        if load_preparations:
+            df_count = leggi_df("SELECT COUNT(*) AS n FROM test_rigature_aste WHERE sessione_id = ?", (int(load_id),))
+            st.session_state["rig_test_num_rods"] = max(1, int(df_count.iloc[0]["n"] or 1)) if not df_count.empty else 1
+            df_cols = leggi_df(
+                """SELECT MAX(c.colonna_numero) AS n
+                   FROM test_rigature_componenti c
+                   JOIN test_rigature_aste a ON a.id = c.test_rigatura_asta_id
+                   WHERE a.sessione_id = ?""", (int(load_id),)
+            )
+            ncols = 1
+            if not df_cols.empty and not pd.isna(df_cols.iloc[0]["n"]):
+                ncols = max(1, int(df_cols.iloc[0]["n"]))
+            st.session_state["rig_test_num_columns"] = ncols
+            df_tecnica = leggi_df(
+                """SELECT c.tecnica_sci
+                   FROM test_rigature_componenti c
+                   JOIN test_rigature_aste a ON a.id = c.test_rigatura_asta_id
+                   WHERE a.sessione_id = ? AND TRIM(COALESCE(c.tecnica_sci, '')) <> ''
+                   ORDER BY c.id LIMIT 1""", (int(load_id),)
+            )
+            tecnica_edit = "Skating"
+            if not df_tecnica.empty:
+                val = str(df_tecnica.iloc[0].get("tecnica_sci") or "").strip()
+                if val in ["Skating", "Classico"]:
+                    tecnica_edit = val
+            st.session_state["rig_test_technique"] = tecnica_edit
+        else:
+            st.session_state["rig_test_edit_loaded_id"] = int(load_id)
+            st.session_state.pop("rig_test_edit_load_requested", None)
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
     st.markdown('<div class="insert-test-title">Test rigature manuali</div>', unsafe_allow_html=True)
@@ -14071,6 +14250,7 @@ def render_form_test_rigature():
                 _reset_rig_test_form_state()
                 st.rerun()
 
+    _test73_draft_notice("rig", draft73)
     st.markdown("#### Impostazione test")
     c_metodo, c_contesto, c_zero = st.columns([1, 1, 1.6])
     with c_contesto:
@@ -14150,8 +14330,8 @@ def render_form_test_rigature():
 
     extra65 = _test65_climate_form("rig", edit_id, clima_note=False)
     rig_foto_pista_upload, rig_foto_neve_upload = _render_foto_test_form(
-        f"rig_test_{edit_id if edit_id is not None else 'new'}",
-        edit_id,
+        _test73_photo_prefix(f"rig_test_{edit_id if edit_id is not None else 'new'}", draft73),
+        _test73_photo_source("rig", edit_id),
     )
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
@@ -14267,8 +14447,8 @@ def render_form_test_rigature():
     n_cols = int(numero_colonne)
     col_rig = [f"Rigatura {i}" for i in range(1, n_cols + 1)]
 
-    if needs_load and edit_id is not None:
-        df_rows = leggi_df("SELECT id, posizione, numero_sci, note FROM test_rigature_aste WHERE sessione_id = ? ORDER BY id", (int(edit_id),))
+    if needs_load and load_preparations and load_id is not None:
+        df_rows = leggi_df("SELECT id, posizione, numero_sci, note FROM test_rigature_aste WHERE sessione_id = ? ORDER BY id", (int(load_id),))
         comp = leggi_df(
             """SELECT c.test_rigatura_asta_id, c.colonna_numero, c.direzione, c.hand_drive,
                       c.tecnica_sci, c.zona_da, c.zona_a,
@@ -14278,7 +14458,7 @@ def render_form_test_rigature():
                LEFT JOIN catalogo_prodotti p ON p.id = c.rigatura_prodotto_id
                LEFT JOIN catalogo_prodotti p2 ON p2.id = c.rigatura_prodotto_id_2
                JOIN test_rigature_aste a ON a.id = c.test_rigatura_asta_id
-               WHERE a.sessione_id = ? ORDER BY c.test_rigatura_asta_id, c.colonna_numero""", (int(edit_id),)
+               WHERE a.sessione_id = ? ORDER BY c.test_rigatura_asta_id, c.colonna_numero""", (int(load_id),)
         )
         comp_map = {}
         for _, c in comp.iterrows():
@@ -14310,12 +14490,14 @@ def render_form_test_rigature():
                 rr[f"Da {i}"] = comp_val["zona_da"] if comp_val["zona_da"] in zone_tecnica else "—"
                 rr[f"A {i}"] = comp_val["zona_a"] if comp_val["zona_a"] in zone_tecnica else "—"
             righe.append(rr)
+        if draft73:
+            _test73_clear_results(righe)
         if righe:
             st.session_state["rig_test_table_data"] = pd.DataFrame(righe)
             st.session_state["rig_test_table_n"] = len(righe)
             st.session_state["rig_test_table_cols"] = n_cols
             st.session_state["rig_test_table_version"] = st.session_state.get("rig_test_table_version", 0) + 1
-        st.session_state["rig_test_edit_loaded_id"] = int(edit_id)
+        st.session_state["rig_test_edit_loaded_id"] = int(load_id)
         st.session_state.pop("rig_test_edit_load_requested", None)
 
     def _tabella_vuota(n, nc):
@@ -14632,7 +14814,7 @@ def render_form_test_rigature():
         _test65_save(conn, sid, extra65, conclusions65)
         _aggiorna_foto_test_conn(
             conn, sid,
-            rig_foto_pista_preparata, rig_foto_neve_preparata,
+            *_test73_inherited_photos("rig", rig_foto_pista_preparata, rig_foto_neve_preparata),
         )
 
         for rr in righe_salva:
@@ -14664,6 +14846,7 @@ def render_form_test_rigature():
         raise
     finally:
         conn.close()
+    _test73_finished("rig")
     _test65_reset("rig")
     _invalida_cache_dati()
     st.session_state["rig_test_history_notice"] = (
@@ -15145,13 +15328,15 @@ def _crea_pdf_test_rigature(test, df_rows, df_comp):
 @st.fragment
 def render_form_zero_test():
     edit_zero_session_id = st.session_state.get("zero_edit_session_id")
+    draft73 = _test73_draft("zero")
+    load_zero_id = edit_zero_session_id if edit_zero_session_id is not None else (draft73["sid"] if draft73 else None)
     # 2. DATI SESSIONE ZERO TEST
     # ------------------------------------------------------------
-    df_sessioni_corrente = sessioni_df() if edit_zero_session_id is not None else pd.DataFrame()
+    df_sessioni_corrente = sessioni_df() if load_zero_id is not None else pd.DataFrame()
     riga_sessione = None
-    if edit_zero_session_id is not None and not df_sessioni_corrente.empty:
+    if load_zero_id is not None and not df_sessioni_corrente.empty:
         match_sessione = df_sessioni_corrente[
-            df_sessioni_corrente["id"].astype(int) == int(edit_zero_session_id)
+            df_sessioni_corrente["id"].astype(int) == int(load_zero_id)
         ]
         if not match_sessione.empty:
             riga_sessione = match_sessione.iloc[0]
@@ -15163,6 +15348,21 @@ def render_form_zero_test():
             st.session_state.pop("zero_insert_open", None)
             cambia_pagina("Zero test")
         return
+
+    if draft73 and riga_sessione is None:
+        st.error("Il test di riferimento non è più disponibile.")
+        _test73_draft_notice("zero", draft73)
+        return
+    if draft73:
+        riga_sessione = riga_sessione.copy()
+        riga_sessione["ora"] = draft73["hora"]
+        if not _testo_pulito(riga_sessione.get("zero_batteria")):
+            riga_sessione["zero_batteria"] = {
+                "scroll": "Batteria prodotti scorrimento",
+                "rig": "Batteria rigature manuali",
+                "tenuta": "Batteria scioline di tenuta",
+            }.get(draft73["source_kind"], "")
+        riga_sessione["note"] = _testo_pulito(_test65_extra(load_zero_id).get("note_clima")) or _testo_pulito(riga_sessione.get("note"))
 
     def _safe_float_zero(valore, default=0.0):
         try:
@@ -15189,6 +15389,8 @@ def render_form_zero_test():
             return datetime.now().time().replace(second=0, microsecond=0)
 
     suffix_zero = f"edit_{int(edit_zero_session_id)}" if edit_zero_session_id is not None else "new"
+    suffix_zero = _test73_photo_prefix(suffix_zero, draft73)
+    _test73_draft_notice("zero", draft73)
 
     st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
     st.markdown('<div class="insert-test-title">Dati Zero test</div>', unsafe_allow_html=True)
@@ -15308,7 +15510,7 @@ def render_form_zero_test():
     extra65 = _test65_climate_form("zero", edit_zero_session_id, clima_note=False)
     zero_foto_pista_upload, zero_foto_neve_upload = _render_foto_test_form(
         f"zero_test_{suffix_zero}",
-        edit_zero_session_id,
+        _test73_photo_source("zero", edit_zero_session_id),
     )
 
     # ------------------------------------------------------------
@@ -15700,8 +15902,9 @@ def render_form_zero_test():
                 salva_zero_test_matrice(sessione_id, righe_da_salvare, classificazione, extra65=extra65, conclusions65=conclusions65)
                 _aggiorna_foto_test_sessione(
                     sessione_id,
-                    zero_foto_pista_preparata, zero_foto_neve_preparata,
+                    *_test73_inherited_photos("zero", zero_foto_pista_preparata, zero_foto_neve_preparata),
                 )
+                _test73_finished("zero")
                 _test65_reset("zero")
                 st.session_state.pop("zero_edit_session_id", None)
                 st.session_state.pop("zero_insert_open", None)
@@ -17048,6 +17251,8 @@ def _archivio_test_meta(test, kind):
     categoria = ""
     if kind == "scroll" and _testo_pulito(test.get("categoria_test_scorrimento")):
         categoria = _normalizza_tipo_prodotti_test_scorrimento(test.get("categoria_test_scorrimento")).replace("Test ", "", 1).capitalize()
+    if kind == "tenuta":
+        categoria = _testo_pulito(test.get("focus_test"))
     contesto = _contesto_test_normalizzato(test.get("contesto_test"))
     return " · ".join(filter(None, (metodo if metodo != "—" else _ARCHIVIO_TEST_TITOLI[kind], categoria, contesto)))
 
@@ -17076,6 +17281,57 @@ def _archivio_test_select(label, options, key, **kwargs):
     if st.session_state.get(key) not in options:
         st.session_state[key] = options[0]
     return st.selectbox(label, options, key=key, **kwargs)
+
+
+
+def _test73_group_key(test):
+    """Same calendar date and locality (case/whitespace insensitive).
+    Missing dates or places must never combine unrelated legacy records.
+    """
+    day = pd.to_datetime(test.get("data"), errors="coerce")
+    place = " ".join(_testo_pulito(test.get("luogo")).split()).casefold()
+    if pd.isna(day) or not place:
+        return ("singolo", int(test["id"]))
+    return (day.date().isoformat(), place)
+
+
+def _test73_time(test):
+    raw = _testo_pulito(test.get("ora"))
+    try:
+        return datetime.strptime(raw[:5], "%H:%M").strftime("%H:%M")
+    except (ValueError, TypeError):
+        return ""
+
+
+def _test73_group_archive(records):
+    groups = {}
+    seen = set()
+    for test in records:
+        sid = int(test["id"])
+        if sid in seen:
+            continue
+        seen.add(sid)
+        groups.setdefault(_test73_group_key(test), []).append(test)
+    for group in groups.values():
+        group.sort(key=lambda t: (_test73_time(t) or "99:99", int(t["id"])))
+    return groups
+
+
+def _test73_group_meta(group, kind):
+    if len(group) == 1:
+        return " · ".join(filter(None, (_archivio_test_meta(group[0], kind), _test73_time(group[0]))))
+    times = sorted({_test73_time(t) for t in group} - {""})
+    orari = (times[0] + " – " + times[-1]) if len(times) > 1 else (times[0] if times else "")
+    contesti = list(dict.fromkeys(_contesto_test_normalizzato(t.get("contesto_test")) for t in group))
+    contesti = " / ".join(c for c in contesti if c) if kind != "zero" else ""
+    return " · ".join(filter(None, (f"{len(group)} test", orari, contesti)))
+
+
+def _test73_group_row(group, kind):
+    return _gara_archivio_riga_html({
+        "data": group[0].get("data"), "luogo": group[0].get("luogo"),
+        "tecnica": _test73_group_meta(group, kind),
+    })
 
 
 def _render_archivio_test(df, kind):
@@ -17155,41 +17411,86 @@ def _render_archivio_test(df, kind):
                 d = pd.to_datetime(r.get("data"), errors="coerce")
                 return pd.notna(d) and limiti[0] <= d.normalize() <= limiti[1]
             visibili = [r for r in visibili if _nel_periodo(r)]
+        groups = _test73_group_archive(records)
+        matches = _test73_group_archive(visibili)
+        keys = list(matches)
+        # SQL supplies newest calendar date first; reverse only the days, not
+        # the individual tests inside their chronological card.
         if ordine == "Meno recenti":
-            visibili.reverse()
-        st.caption(f"{len(visibili)} test visualizzati · {len(records)} registrati")
-        if not visibili:
+            keys.reverse()
+        st.caption(f"{len(keys)} schede giornaliere · {len(visibili)} test corrispondenti · {len(records)} test registrati")
+        if not keys:
             st.info("Nessun test corrisponde ai filtri selezionati.")
             return
         scelta = None
-        for test in visibili:
-            sid = int(test["id"])
+        for group_key in keys:
+            group = groups[group_key]
+            sid = min(int(test["id"]) for test in group)
             with st.container(key=f"sdp_race_row_test_{kind}_{sid}"):
                 c_info, c_open = st.columns([5,1], vertical_alignment="center")
                 with c_info:
-                    st.markdown(_archivio_test_riga_html(test, kind), unsafe_allow_html=True)
+                    st.markdown(_test73_group_row(group, kind), unsafe_allow_html=True)
+                    if len(matches[group_key]) != len(group):
+                        st.caption(f"{len(matches[group_key])} di {len(group)} test corrispondono ai filtri")
                 with c_open:
-                    if st.button("Apri test", key=f"sdp_race_open_test_{kind}_{sid}", icon=":material/chevron_right:", use_container_width=True):
-                        scelta = test
+                    if st.button("Apri scheda" if len(group) > 1 else "Apri test", key=f"sdp_race_open_test_{kind}_{sid}", icon=":material/chevron_right:", use_container_width=True):
+                        scelta = (group, matches[group_key])
         if scelta is not None:
-            _apri_archivio_test_dialog(scelta, kind)
+            _apri_archivio_test_dialog(scelta[0], kind, matched=scelta[1])
 
 
-def _apri_archivio_test_dialog(test, kind):
-    sid = int(test["id"])
-    st.session_state.pop(f"confirm_delete_{kind}_{sid}", None)
-    st.session_state.pop(f"sdp62_photo_zoom_{sid}", None)
+def _apri_archivio_test_dialog(group, kind, *, matched=None):
+    # Only the selected test is rendered, so opening a busy day does not
+    # load all tables, PDFs and photos at the same time.
+    if isinstance(group, dict):
+        group = [group]
+    matched = matched or group
+    gid = min(int(t["id"]) for t in group)
+    ids = [int(t["id"]) for t in group]
+    by_id = dict(zip(ids, group))
+    labels = {
+        int(t["id"]): f"{i+1}. " + " · ".join(filter(None, (_test73_time(t) or "Ora N/D", _archivio_test_meta(t, kind))))
+        for i, t in enumerate(group)
+    }
+    default_sid = int(matched[0]["id"])
+    key = f"sdp73_day_choice_{kind}_{gid}"
+    st.session_state[key] = default_sid
+    for sid in ids:
+        st.session_state.pop(f"confirm_delete_{kind}_{sid}", None)
+        st.session_state.pop(f"sdp62_photo_zoom_{sid}", None)
     render = {"zero": _render_archivio_test_zero_dettaglio,
               "scroll": _render_archivio_test_scroll_dettaglio,
               "rig": _render_archivio_test_rig_dettaglio,
               "tenuta": _render_archivio_test_tenuta_dettaglio}[kind]
-    test = dict(test, **_test65_extra(sid))
+
     @st.dialog("\u200b", width="large")
     def _scheda_test():
+        if len(group) > 1:
+            with st.container(key=f"sdp_race_detail_test_{kind}_{gid}_day"):
+                st.markdown(_test73_group_row(group, kind), unsafe_allow_html=True)
+                sid = st.radio("Test della giornata", ids, format_func=lambda x: labels[x], key=key, horizontal=False)
+                if len(matched) < len(group):
+                    st.caption("La scheda comprende tutti i test della giornata, anche quelli non corrispondenti ai filtri dell'archivio.")
+        else:
+            sid = ids[0]
+        test = dict(by_id[sid], **_test65_extra(sid))
         with st.container(key=f"sdp_race_detail_test_{kind}_{sid}"):
             with st.container(key=f"sdp_race_sticky_header_test_{kind}_{sid}"):
                 header = dict(test, tecnica=_archivio_test_meta(test,kind), tipologia_gara="", circuito_gara="")
                 st.markdown(_gara_dialog_intestazione_html(header).replace("Orario inizio gara", "Orario inizio test"), unsafe_allow_html=True)
+
+            st.caption("Nuovo test nella stessa giornata · riprendi le condizioni del test selezionato.")
+            c_kind, c_add, c_dup = st.columns([2, 1.25, 1.25], vertical_alignment="bottom")
+            with c_kind:
+                kinds = [kind] + [k for k in _ARCHIVIO_TEST_TITOLI if k != kind]
+                destination = st.selectbox("Tipologia nuovo test", kinds, format_func=lambda k: _ARCHIVIO_TEST_TITOLI[k], key=f"test73_dest_{kind}_{gid}")
+            with c_add:
+                if st.button("Aggiungi test", icon=":material/add:", key=f"test73_add_{kind}_{gid}", use_container_width=True):
+                    _test73_start(destination, sid, kind)
+            with c_dup:
+                if kind != "zero" and st.button("Duplica preparazioni", key=f"test73_duplicate_{kind}_{gid}", use_container_width=True,
+                                                help="Copia condizioni e preparazioni, ma non classifica, voti o note del risultato."):
+                    _test73_start(kind, sid, kind, duplicate=True)
             render(test)
     _scheda_test()
 
@@ -17998,7 +18299,7 @@ with st.container(key="sector_page_content"):
         if st.session_state.get("zero_history_notice"):
             st.success(st.session_state.pop("zero_history_notice"))
         st.write(
-            "Database cronologico degli Zero Test. Ogni test resta compatto e può essere "
+            "Zero Test raggruppati per giornata e località. Ogni test resta indipendente e può essere "
             "aperto per visualizzare condizioni neve, quattro passaggi di ogni paio e "
             "analisi di similarità."
         )
@@ -18062,7 +18363,7 @@ with st.container(key="sector_page_content"):
         if st.session_state.get("scroll_history_notice"):
             st.success(st.session_state.pop("scroll_history_notice"))
         st.write(
-            "Archivio dei test prodotti scorrimento. Apri un test per vedere condizioni, preparazioni e classifica."
+            "Archivio per giornata e località. Apri una scheda per vedere i singoli test, le condizioni, le preparazioni e le classifiche."
         )
 
         scroll_edit_active = st.session_state.get("scroll_edit_session_id") is not None
@@ -18098,7 +18399,7 @@ with st.container(key="sector_page_content"):
 
         if st.session_state.get("rig_test_history_notice"):
             st.success(st.session_state.pop("rig_test_history_notice"))
-        st.write("Archivio dei test rigature manuali. Apri un test per vedere condizioni, combinazioni e classifica.")
+        st.write("Archivio per giornata e località. Apri una scheda per vedere i singoli test e le relative combinazioni e classifiche.")
 
         rig_edit_active = st.session_state.get("rig_test_edit_session_id") is not None
         rig_form_keep_open = bool(st.session_state.get("rig_test_form_keep_open", False))
@@ -18135,7 +18436,7 @@ with st.container(key="sector_page_content"):
         if notice:
             st.success(notice)
 
-        st.write("Archivio dei test scioline di tenuta. Apri un test per vedere condizioni, preparazioni e classifica.")
+        st.write("Archivio per giornata e località. Apri una scheda per vedere i singoli test e le relative preparazioni e classifiche.")
 
         tenuta_edit_active = st.session_state.get("tenuta_test_edit_session_id") is not None
         tenuta_form_label = "✎ Modifica test scioline di tenuta" if tenuta_edit_active else "＋ Nuovo test scioline di tenuta"
@@ -18149,7 +18450,8 @@ with st.container(key="sector_page_content"):
                    s.umidita, s.meteo, s.snow_origine, s.snow_consistenza, s.snow_fondo,
                    s.snow_umidita, s.snow_forma_grano, s.snow_granulometria, s.snow_caratteristiche,
                    s.zero_modello_sci, s.tipo_test, s.contesto_test, s.zero_riferimento_id, s.note_clima,
-                   COUNT(t.id) AS n_test
+                   COUNT(t.id) AS n_test,
+                   (SELECT tc.focus_test FROM test_tenuta_config tc WHERE tc.sessione_id = s.id LIMIT 1) AS focus_test
             FROM sessioni s
             JOIN test_tenuta_preparazioni t ON t.sessione_id = s.id
             GROUP BY s.id
