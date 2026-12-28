@@ -11403,6 +11403,8 @@ def _render_gara_archivio_dettaglio(gara, gid):
 
 
 def _stile_moduli_test():
+    # v72: contrasto emesso prima dei widget, anche se il modulo restituisce un errore.
+    st.markdown('<style>\n:root {color-scheme:dark;}\n@supports selector(:is(html, #sdp-contrast-priority)) {\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stTextInput"],[data-testid="stTextArea"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"]) :is(input,textarea,[data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"],[role="combobox"],[data-baseweb="select"] > div,[data-baseweb="select"] > div > div) {\n background:#182129!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;border-color:#344650!important;color-scheme:dark!important;caret-color:#00D4E8!important;opacity:1!important;transition:none!important;animation:none!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stDateInput"],[data-testid="stTimeInput"]) :is([data-baseweb="select"],[data-baseweb="input"]) :is(div,span) {color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stTextInput"],[data-testid="stTextArea"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"]) :is(input,textarea)::placeholder {color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;opacity:1!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stTextInput"],[data-testid="stTextArea"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"]) :is(input,textarea):disabled {background:#202A33!important;color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"]) [data-baseweb="tag"],\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"]) [data-baseweb="tag"] :is(div,span) {background:#163039!important;color:#A5F1F6!important;-webkit-text-fill-color:#A5F1F6!important;}\n}\n</style>', unsafe_allow_html=True)
     st.markdown(
         """
         <style>
@@ -11472,12 +11474,8 @@ def _test65_temp_txt(value):
 
 
 def _test65_parse_temp(value):
-    if not str(value or "").strip():
-        return None
-    n = _parse_temperatura_1d(value)
-    if not math.isfinite(n):
-        raise ValueError("Temperatura non valida")
-    return n
+    n = _sdp67_decimal_value(value)
+    return None if n is None else round(n, 1)
 
 
 def _test65_form_key(prefix, sid):
@@ -11576,6 +11574,29 @@ def _test65_pdf_climate(test):
 
 
 @st.fragment
+def _scroll72_cell_text(value, default=""):
+    # Legacy drafts can contain [] in the single-product Base column.
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return default
+        if len(value) == 1:
+            return _scroll72_cell_text(value[0], default)
+        raise ValueError("La cella contiene più prodotti: seleziona un solo prodotto per questa colonna.")
+    text = _testo_pulito(value)
+    return default if text in {"", "—", "[]"} else text
+
+
+def _scroll72_normalize_table(df):
+    df = df.copy()
+    for col in df.columns:
+        if col == "Posizione":
+            df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
+        elif col != "_ordine_inserimento":
+            default = "" if col in {"Numero sci", "Note"} else "—"
+            df[col] = df[col].map(lambda v: _scroll72_cell_text(v, default)).astype(object)
+    return df
+
+
 def render_form_test_scorrimento():
     snow_options_scroll = _snow_option_groups_standard()
 
@@ -11659,6 +11680,7 @@ def render_form_test_scorrimento():
             st.info("Modalità modifica attiva: stai aggiornando un test prodotti scorrimento già presente nello storico.")
         with ce2:
             if st.button("Annulla modifica", use_container_width=True, key="cancel_scroll_edit"):
+                st.session_state["scroll_test_form_keep_open"] = False
                 st.session_state.pop("scroll_edit_session_id", None)
                 st.session_state.pop("scroll_edit_loaded_id", None)
                 for k in [
@@ -12047,7 +12069,7 @@ def render_form_test_scorrimento():
                 "_ordine_inserimento": list(range(n)),
                 "Posizione": [None] * n,
                 "Numero sci": [""] * n,
-                "Base": [[] for _ in range(n)],
+                "Base": ["—"] * n,
                 "Paraffina": ["—"] * n,
                 "Top coating": ["—"] * n,
                 "Liquido": ["—"] * n,
@@ -12095,7 +12117,12 @@ def render_form_test_scorrimento():
             st.session_state[stato_n_key] = n_aste
             st.session_state[versione_key] += 1
 
-        df_aste = st.session_state[stato_tabella_key].copy()
+        try:
+            df_aste = _scroll72_normalize_table(st.session_state[stato_tabella_key])
+        except ValueError as exc:
+            st.error(str(exc))
+            return
+        st.session_state[stato_tabella_key] = df_aste.copy()
 
         # Le colonne non selezionate vengono realmente escluse dal test corrente:
         # non compaiono nell'editor e vengono azzerate, così non restano prodotti
@@ -12178,7 +12205,7 @@ def render_form_test_scorrimento():
             height=min(650, 38 + n_aste * 36),
             column_config=config_editor,
             on_change=_sincronizza_modifiche_data_editor,
-            args=(stato_tabella_key, scroll_editor_key, None),
+            args=(stato_tabella_key, scroll_editor_key, "scroll_test_form_keep_open"),
         )
 
         # Ricompone lo stato completo richiesto dal database mantenendo invisibili
@@ -12224,6 +12251,7 @@ def render_form_test_scorrimento():
         )
 
         if salva_scroll:
+            st.session_state["scroll_test_form_keep_open"] = True
             if any(v is _SDP67_INVALID for v in extra65.values()):
                 st.error("Correggi le misure climatiche non valide prima di salvare.")
                 return
@@ -12254,12 +12282,15 @@ def render_form_test_scorrimento():
                 tab_da_salvare = st.session_state[stato_tabella_key].copy()
                 righe_asta = []
                 for _, riga in tab_da_salvare.iterrows():
-                    numero_sci = str(riga.get("Numero sci") or "").strip()
-                    base_label = str(riga.get("Base") or "—").strip()
-                    paraffina_label = str(riga.get("Paraffina") or "—").strip()
-                    top_label = str(riga.get("Top coating") or "—").strip()
-                    liquido_label = str(riga.get("Liquido") or "—").strip()
-                    note_riga = str(riga.get("Note") or "").strip()
+                    numero_sci = _scroll72_cell_text(riga.get("Numero sci"))
+                    base_label = _scroll72_cell_text(riga.get("Base"), "—")
+                    paraffina_label = _scroll72_cell_text(riga.get("Paraffina"), "—")
+                    top_label = _scroll72_cell_text(riga.get("Top coating"), "—")
+                    liquido_label = _scroll72_cell_text(riga.get("Liquido"), "—")
+                    note_riga = _scroll72_cell_text(riga.get("Note"))
+                    if any(label not in prodotto_id_da_label for label in (base_label, paraffina_label, top_label, liquido_label)):
+                        st.error("Un prodotto non è più presente nel catalogo. Controlla la riga " + (numero_sci or str(len(righe_asta)+1)) + ".")
+                        return
 
                     posizione_raw = riga.get("Posizione")
                     posizione = None
@@ -12298,8 +12329,9 @@ def render_form_test_scorrimento():
                 if not righe_asta:
                     st.error("Compila almeno una riga della tabella prima di salvare il test.")
                 else:
-                    conn = apri_connessione_database()
+                    conn = None
                     try:
+                        conn = apri_connessione_database()
                         if edit_scroll_session_id is not None:
                             sessione_scroll_id = int(edit_scroll_session_id)
                             conn.execute(
@@ -12416,12 +12448,26 @@ def render_form_test_scorrimento():
                                 ),
                             )
                         conn.commit()
-                    except Exception:
-                        conn.rollback()
-                        raise
+                    except Exception as exc:
+                        import logging
+                        logging.getLogger(__name__).exception("Errore salvataggio test scorrimento")
+                        if conn is not None:
+                            try:
+                                conn.rollback()
+                            except Exception:
+                                logging.getLogger(__name__).exception("Rollback test scorrimento non riuscito")
+                        st.error(f"Salvataggio non riuscito ({type(exc).__name__}). I dati del modulo sono ancora disponibili; controlla i campi e riprova dopo aver verificato lo storico.")
+                        return
                     finally:
-                        conn.close()
+                        if conn is not None:
+                            try:
+                                conn.close()
+                            except Exception:
+                                import logging
+                                logging.getLogger(__name__).exception("Chiusura connessione test scorrimento non riuscita")
                     _test65_reset("scroll")
+                    st.session_state["scroll_test_form_keep_open"] = False
+                    st.session_state[versione_key] += 1
                     _invalida_cache_dati()
                     if edit_scroll_session_id is not None:
                         st.session_state["scroll_history_notice"] = f"Test prodotti scorrimento aggiornato correttamente · {len(righe_asta)} righe registrate."
@@ -17970,7 +18016,8 @@ with st.container(key="sector_page_content"):
             "＋ Nuovo / modifica Zero test",
             expanded=zero_form_open,
         ):
-            render_form_zero_test()
+            with st.container(key="sdp72_test_form_zero"):
+                render_form_zero_test()
 
         df_zero_storico = leggi_df(
             """
@@ -18020,8 +18067,9 @@ with st.container(key="sector_page_content"):
 
         scroll_edit_active = st.session_state.get("scroll_edit_session_id") is not None
         scroll_form_label = "✎ Modifica test prodotti scorrimento" if scroll_edit_active else "＋ Nuovo test prodotti scorrimento"
-        with st.expander(scroll_form_label, expanded=scroll_edit_active):
-            render_form_test_scorrimento()
+        with st.expander(scroll_form_label, expanded=bool(scroll_edit_active or st.session_state.get("scroll_test_form_keep_open", False))):
+            with st.container(key="sdp72_test_form_scroll"):
+                render_form_test_scorrimento()
 
         df_scroll_storico = leggi_df(
             """
@@ -18056,7 +18104,8 @@ with st.container(key="sector_page_content"):
         rig_form_keep_open = bool(st.session_state.get("rig_test_form_keep_open", False))
         rig_form_label = "✎ Modifica test rigature manuali" if rig_edit_active else "＋ Nuovo test rigature manuali"
         with st.expander(rig_form_label, expanded=(rig_edit_active or rig_form_keep_open)):
-            render_form_test_rigature()
+            with st.container(key="sdp72_test_form_rig"):
+                render_form_test_rigature()
 
         df_rig_storico = leggi_df(
             """
@@ -18091,7 +18140,8 @@ with st.container(key="sector_page_content"):
         tenuta_edit_active = st.session_state.get("tenuta_test_edit_session_id") is not None
         tenuta_form_label = "✎ Modifica test scioline di tenuta" if tenuta_edit_active else "＋ Nuovo test scioline di tenuta"
         with st.expander(tenuta_form_label, expanded=bool(tenuta_edit_active or st.session_state.get("tenuta_test_form_keep_open", False))):
-            render_form_test_tenuta()
+            with st.container(key="sdp72_test_form_tenuta"):
+                render_form_test_tenuta()
 
         df_tenuta_storico = leggi_df(
             """
