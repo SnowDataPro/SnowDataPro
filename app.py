@@ -11599,6 +11599,21 @@ def _test65_reset(prefix):
     st.session_state['sdp65_generation_'+prefix] = st.session_state.get('sdp65_generation_'+prefix, 0) + 1
 
 
+def _test76_umidita_aria_input(key, *, value=None, legacy_missing_key=None):
+    """Umidità iniziale facoltativa: campo vuoto = N/D = NULL, anche nei vecchi draft."""
+    legacy_key = legacy_missing_key or key + "_missing"
+    was_missing = st.session_state.pop(legacy_key, False)
+    if was_missing:
+        # In v75 la casella lasciava 70 nel widget, pur salvando NULL.
+        st.session_state[key] = None
+    elif key not in st.session_state:
+        st.session_state[key] = _gara_umidita_valore(value)
+    return st.number_input(
+        "Inizio (%)", min_value=0, max_value=100, value=None, step=1,
+        format="%d", placeholder="N/D", key=key,
+    )
+
+
 def _test65_climate_form(prefix, sid, climate_cols, *, data=None):
     if data is None:
         data = _test73_inherited_extra(prefix, sid)
@@ -11769,8 +11784,8 @@ def render_form_test_scorrimento():
         st.session_state["scroll_air"] = _test65_temp_txt(edit_scroll_row.get("temperatura_aria"))
         st.session_state["scroll_snow"] = _test65_temp_txt(edit_scroll_row.get("temperatura_neve"))
         ur_edit = edit_scroll_row.get("umidita")
-        st.session_state["scroll_rh_missing"] = bool(pd.isna(ur_edit))
-        st.session_state["scroll_rh"] = 70 if pd.isna(ur_edit) else int(round(float(ur_edit)))
+        st.session_state.pop("scroll_rh_missing", None)
+        st.session_state["scroll_rh"] = _gara_umidita_valore(ur_edit)
         st.session_state["scroll_ski_model"] = str(edit_scroll_row.get("zero_modello_sci") or "")
         meteo_edit = str(edit_scroll_row.get("meteo") or "").strip()
         st.session_state["scroll_weather"] = _meteo_lista(meteo_edit)
@@ -11934,27 +11949,11 @@ def render_form_test_scorrimento():
             )
         with climate_cols[2]:
             st.markdown("**Umidità aria**")
-            if "scroll_rh_missing" not in st.session_state:
-                st.session_state["scroll_rh_missing"] = True
-            scroll_ur = st.number_input(
-                "Inizio (%)",
-                min_value=0,
-                max_value=100,
-                value=70,
-                step=1,
-                format="%d",
-                disabled=bool(st.session_state.get("scroll_rh_missing", False)),
-                key="scroll_rh",
-            )
+            scroll_ur = _test76_umidita_aria_input("scroll_rh")
         with climate_cols[3]:
             st.markdown("**Umidità neve**")
         climate_data75 = _test73_inherited_extra("scroll", edit_scroll_session_id)
         extra65 = _test65_climate_form("scroll", edit_scroll_session_id, climate_cols, data=climate_data75)
-        with climate_cols[2]:
-            scroll_ur_missing = st.checkbox(
-                "Umidità non disponibile",
-                key="scroll_rh_missing",
-            )
 
     _gara51_sezione("Classificazione neve", "ac_unit")
     with st.container(key="sdp75_snow_scroll"):
@@ -12480,7 +12479,7 @@ def render_form_test_scorrimento():
                                     str(scroll_luogo).strip(),
                                     temp_aria_val,
                                     temp_neve_val,
-                                    None if scroll_ur_missing else int(scroll_ur),
+                                    _gara_umidita_valore(scroll_ur),
                                     _meteo_storage(scroll_meteo),
                                     _compatta_neve_sessione(scroll_origine, snow_options_scroll["Origine"]),
                                     _compatta_neve_sessione(scroll_consistenza, snow_options_scroll["Consistenza"]),
@@ -12514,7 +12513,7 @@ def render_form_test_scorrimento():
                                     str(scroll_luogo).strip(),
                                     temp_aria_val,
                                     temp_neve_val,
-                                    None if scroll_ur_missing else int(scroll_ur),
+                                    _gara_umidita_valore(scroll_ur),
                                     _meteo_storage(scroll_meteo),
                                     _compatta_neve_sessione(scroll_origine, snow_options_scroll["Origine"]),
                                     _compatta_neve_sessione(scroll_consistenza, snow_options_scroll["Consistenza"]),
@@ -12965,8 +12964,8 @@ def render_form_test_tenuta():
         st.session_state["tenuta_test_air"] = _test65_temp_txt(edit_row.get("temperatura_aria"))
         st.session_state["tenuta_test_snow"] = _test65_temp_txt(edit_row.get("temperatura_neve"))
         ur_edit = edit_row.get("umidita")
-        st.session_state["tenuta_test_rh_missing"] = bool(pd.isna(ur_edit))
-        st.session_state["tenuta_test_rh"] = 70 if pd.isna(ur_edit) else int(round(float(ur_edit)))
+        st.session_state.pop("tenuta_test_rh_missing", None)
+        st.session_state["tenuta_test_rh"] = _gara_umidita_valore(ur_edit)
         st.session_state["tenuta_test_ski_model"] = str(edit_row.get("zero_modello_sci") or "")
         meteo_edit = str(edit_row.get("meteo") or "").strip()
         if meteo_edit == "Soleggiato":
@@ -13101,18 +13100,10 @@ def render_form_test_tenuta():
             tneve_txt = _sdp67_temperature_text("Inizio (°C)", value="", key="tenuta_test_snow", placeholder="N/D")
         with climate_cols[2]:
             st.markdown("**Umidità aria**")
-            if "tenuta_test_rh_missing" not in st.session_state:
-                st.session_state["tenuta_test_rh_missing"] = True
-            ur = st.number_input(
-                "Inizio (%)", 0, 100, 70, 1,
-                disabled=bool(st.session_state.get("tenuta_test_rh_missing", False)),
-                key="tenuta_test_rh",
-            )
+            ur = _test76_umidita_aria_input("tenuta_test_rh")
         with climate_cols[3]:
             st.markdown("**Umidità neve**")
         extra65 = _test65_climate_form("tenuta", edit_id, climate_cols)
-        with climate_cols[2]:
-            ur_missing = st.checkbox("Umidità non disponibile", key="tenuta_test_rh_missing")
 
     _gara51_sezione("Classificazione neve", "ac_unit")
     with st.container(key="sdp75_snow_tenuta"):
@@ -13576,7 +13567,7 @@ def render_form_test_tenuta():
                        WHERE id=?""",
                     (
                         data_test.isoformat(), ora.strftime("%H:%M"), str(luogo).strip(),
-                        temp_aria_val, temp_neve_val, None if ur_missing else int(ur), _meteo_storage(meteo),
+                        temp_aria_val, temp_neve_val, _gara_umidita_valore(ur), _meteo_storage(meteo),
                         _compatta_neve_sessione(origine, snow_options["Origine"]),
                         _compatta_neve_sessione(consistenza, snow_options["Consistenza"]),
                         _compatta_neve_sessione(fondo, snow_options["Fondo sottostante"]),
@@ -13603,7 +13594,7 @@ def render_form_test_tenuta():
                        ) VALUES (?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)""",
                     (
                         data_test.isoformat(), ora.strftime("%H:%M"), str(luogo).strip(),
-                        temp_aria_val, temp_neve_val, None if ur_missing else int(ur), _meteo_storage(meteo),
+                        temp_aria_val, temp_neve_val, _gara_umidita_valore(ur), _meteo_storage(meteo),
                         _compatta_neve_sessione(origine, snow_options["Origine"]),
                         _compatta_neve_sessione(consistenza, snow_options["Consistenza"]),
                         _compatta_neve_sessione(fondo, snow_options["Fondo sottostante"]),
@@ -14180,8 +14171,8 @@ def render_form_test_rigature():
         st.session_state["rig_test_air"] = _test65_temp_txt(edit_row.get("temperatura_aria"))
         st.session_state["rig_test_snow"] = _test65_temp_txt(edit_row.get("temperatura_neve"))
         ur = edit_row.get("umidita")
-        st.session_state["rig_test_rh_missing"] = bool(pd.isna(ur))
-        st.session_state["rig_test_rh"] = 70 if pd.isna(ur) else int(round(float(ur)))
+        st.session_state.pop("rig_test_rh_missing", None)
+        st.session_state["rig_test_rh"] = _gara_umidita_valore(ur)
         st.session_state["rig_test_ski_model"] = str(edit_row.get("zero_modello_sci") or "")
         meteo = str(edit_row.get("meteo") or "").strip()
         if meteo == "Soleggiato":
@@ -14313,14 +14304,10 @@ def render_form_test_rigature():
             tneve_txt = _sdp67_temperature_text("Inizio (°C)", value="", key="rig_test_snow", placeholder="N/D")
         with climate_cols[2]:
             st.markdown("**Umidità aria**")
-            if "rig_test_rh_missing" not in st.session_state:
-                st.session_state["rig_test_rh_missing"] = True
-            ur = st.number_input("Inizio (%)", 0, 100, 70, 1, disabled=bool(st.session_state.get("rig_test_rh_missing", False)), key="rig_test_rh")
+            ur = _test76_umidita_aria_input("rig_test_rh")
         with climate_cols[3]:
             st.markdown("**Umidità neve**")
         extra65 = _test65_climate_form("rig", edit_id, climate_cols)
-        with climate_cols[2]:
-            ur_missing = st.checkbox("Umidità non disponibile", key="rig_test_rh_missing")
 
     _gara51_sezione("Classificazione neve", "ac_unit")
     with st.container(key="sdp75_snow_rig"):
@@ -14772,7 +14759,7 @@ def render_form_test_rigature():
                    snow_origine=?, snow_consistenza=?, snow_fondo=?, snow_umidita=?, snow_forma_grano=?, snow_granulometria=?, snow_caratteristiche=?,
                    zero_modello_sci=?, tipo_test=?, zero_riferimento_id=?, note_clima=? WHERE id=?""",
                 (data_test.isoformat(), ora.strftime("%H:%M"), str(luogo).strip(), taria, tneve,
-                 None if ur_missing else int(ur), _meteo_storage(meteo),
+                 _gara_umidita_valore(ur), _meteo_storage(meteo),
                  _compatta_neve_sessione(origine, snow_options["Origine"]),
                  _compatta_neve_sessione(consistenza, snow_options["Consistenza"]),
                  _compatta_neve_sessione(fondo, snow_options["Fondo sottostante"]),
@@ -14794,7 +14781,7 @@ def render_form_test_rigature():
                    zero_modello_sci, tipo_test, zero_riferimento_id, note, note_clima, creato_il)
                    VALUES (?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)""",
                 (data_test.isoformat(), ora.strftime("%H:%M"), str(luogo).strip(), taria, tneve,
-                 None if ur_missing else int(ur), _meteo_storage(meteo),
+                 _gara_umidita_valore(ur), _meteo_storage(meteo),
                  _compatta_neve_sessione(origine, snow_options["Origine"]),
                  _compatta_neve_sessione(consistenza, snow_options["Consistenza"]),
                  _compatta_neve_sessione(fondo, snow_options["Fondo sottostante"]),
@@ -15483,30 +15470,14 @@ def render_form_zero_test():
                 if riga_sessione is not None and "umidita" in riga_sessione.index
                 else None
             )
-            umidita_non_disponibile_default = bool(
-                pd.isna(umidita_db_zero)
-            )
-            zero_rh_missing_key = f"insert_zero_rh_missing_{suffix_zero}"
-            if zero_rh_missing_key not in st.session_state:
-                st.session_state[zero_rh_missing_key] = umidita_non_disponibile_default
-            zero_ur = st.number_input(
-                "Inizio (%)",
-                min_value=0,
-                max_value=100,
-                value=int(round(_safe_float_zero(umidita_db_zero if pd.notna(umidita_db_zero) else 70, 70.0))),
-                step=1,
-                format="%d",
-                disabled=bool(st.session_state.get(zero_rh_missing_key, False)),
-                key=f"insert_zero_rh_{suffix_zero}",
+            zero_ur = _test76_umidita_aria_input(
+                f"insert_zero_rh_{suffix_zero}",
+                value=umidita_db_zero,
+                legacy_missing_key=f"insert_zero_rh_missing_{suffix_zero}",
             )
         with climate_cols[3]:
             st.markdown("**Umidità neve**")
         extra65 = _test65_climate_form("zero", edit_zero_session_id, climate_cols)
-        with climate_cols[2]:
-            zero_ur_non_disponibile = st.checkbox(
-                "Umidità non disponibile",
-                key=zero_rh_missing_key,
-            )
     zero_snow_options = _snow_option_groups_standard()
 
     _gara51_sezione("Classificazione neve", "ac_unit")
@@ -15845,7 +15816,7 @@ def render_form_zero_test():
                             zero_luogo.strip(),
                             _test65_parse_temp(zero_t_aria_txt),
                             _test65_parse_temp(zero_t_neve_txt),
-                            None if zero_ur_non_disponibile else int(zero_ur),
+                            _gara_umidita_valore(zero_ur),
                             _meteo_storage(zero_meteo),
                             zero_note.strip(),
                             zero_batteria,
@@ -15868,7 +15839,7 @@ def render_form_zero_test():
                             zero_luogo.strip(),
                             _test65_parse_temp(zero_t_aria_txt),
                             _test65_parse_temp(zero_t_neve_txt),
-                            None if zero_ur_non_disponibile else int(zero_ur),
+                            _gara_umidita_valore(zero_ur),
                             _meteo_storage(zero_meteo),
                             zero_note.strip(),
                             zero_batteria,
