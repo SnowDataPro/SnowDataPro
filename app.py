@@ -5157,16 +5157,13 @@ def _foto_test_correnti(sessione_id):
     return {} if df.empty else df.iloc[0].to_dict()
 
 
-def _render_foto_test_form(prefix, sessione_id=None):
+def _render_foto_test_form(prefix, sessione_id=None, *, compact=False):
     """Due uploader opzionali: pista generale e dettaglio neve."""
     correnti = _foto_test_correnti(sessione_id)
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Foto pista / neve")
-    st.caption(
-        "Facoltative. Le immagini vengono compresse automaticamente prima del salvataggio. "
-        "Consiglio: una foto generale della pista e una ravvicinata della neve."
-    )
-    c1, c2 = st.columns(2)
+    if not compact:
+        _gara51_sezione("Foto pista / neve", "photo_camera")
+    st.caption("Fotografie facoltative: pista e dettaglio neve.")
+    c1, c2 = (st.container(), st.container()) if compact else st.columns(2)
     with c1:
         if str(correnti.get("foto_pista_data") or "").strip():
             st.caption("Foto pista attuale")
@@ -10520,8 +10517,8 @@ def pagina_gare():
     _render_archivio_gare()
 
 
-def _gara51_sezione(titolo, icona):
-    prima = " sdp52-first-section" if titolo == "Dati gara" else ""
+def _gara51_sezione(titolo, icona, *, first=False):
+    prima = " sdp52-first-section" if first or titolo == "Dati gara" else ""
     st.markdown(f'<div class="sdp51-section{prima}"><span class="material-symbols-rounded" aria-hidden="true">{html_escape(icona)}</span><b>{html_escape(titolo)}</b></div>', unsafe_allow_html=True)
 
 
@@ -11403,38 +11400,8 @@ def _render_gara_archivio_dettaglio(gara, gid):
 
 
 def _stile_moduli_test():
-    # v72: contrasto emesso prima dei widget, anche se il modulo restituisce un errore.
-    st.markdown('<style>\n:root {color-scheme:dark;}\n@supports selector(:is(html, #sdp-contrast-priority)) {\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stTextInput"],[data-testid="stTextArea"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"]) :is(input,textarea,[data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"],[role="combobox"],[data-baseweb="select"] > div,[data-baseweb="select"] > div > div) {\n background:#182129!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;border-color:#344650!important;color-scheme:dark!important;caret-color:#00D4E8!important;opacity:1!important;transition:none!important;animation:none!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stDateInput"],[data-testid="stTimeInput"]) :is([data-baseweb="select"],[data-baseweb="input"]) :is(div,span) {color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stTextInput"],[data-testid="stTextArea"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"]) :is(input,textarea)::placeholder {color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;opacity:1!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stTextInput"],[data-testid="stTextArea"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"]) :is(input,textarea):disabled {background:#202A33!important;color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"]) [data-baseweb="tag"],\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp72_test_form_"] :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"]) [data-baseweb="tag"] :is(div,span) {background:#163039!important;color:#A5F1F6!important;-webkit-text-fill-color:#A5F1F6!important;}\n}\n</style>', unsafe_allow_html=True)
-    st.markdown(
-        """
-        <style>
-        .insert-test-panel {
-            background: #121920;
-            border: 1px solid #26323B;
-            border-radius: 14px;
-            padding: 1.15rem 1.25rem;
-            margin: 0.7rem 0 1rem 0;
-            box-shadow: 0 2px 10px rgba(15,23,42,.04);
-        }
-        .insert-test-title {
-            font-size: 1.15rem;
-            font-weight: 700;
-            color: #F2F5F8;
-            margin-bottom: .2rem;
-        }
-        .insert-test-caption {
-            color: #AAB7C2;
-            font-size: .92rem;
-            margin-bottom: .85rem;
-        }
-        .insert-test-divider {
-            border-top: 1px solid #26323B;
-            margin: 1.15rem 0 1rem 0;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    # v75: stessa palette dei cinque editor; il DB e la velocità di scrittura restano invariati.
+    st.markdown('\n<style>\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) {--sdp75-panel:#10161D;--sdp75-field:#19222B;--sdp75-border:#344650;--sdp75-ink:#F2F5F8;--sdp75-muted:#AAB7C2;color-scheme:dark;}\n\n/* Former v53 single-contour design, independent of the old race dialog. */\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])) {\n  box-sizing:border-box!important; background:var(--sdp75-field)!important;\n  color:var(--sdp75-ink)!important; -webkit-text-fill-color:var(--sdp75-ink)!important;\n  border:1px solid var(--sdp75-border)!important; border-radius:8px!important;\n  box-shadow:none!important; outline:0!important; background-image:none!important;\n  color-scheme:dark!important; transition:none!important; animation:none!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])) :is(div,input,textarea,span,button,[role="spinbutton"],[role="combobox"],[role="group"]):not([data-baseweb="tag"],[data-baseweb="tag"] *) {\n  box-sizing:border-box!important; background-color:transparent!important;\n  background-image:none!important; border:0!important; border-radius:0!important;\n  box-shadow:none!important; outline:0!important;\n  color:var(--sdp75-ink)!important;-webkit-text-fill-color:var(--sdp75-ink)!important;\n  caret-color:#00D4E8!important; color-scheme:dark!important;\n  transition:none!important; animation:none!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])):focus-within {border-color:#00A6B8!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])):is([aria-invalid="true"],:has([aria-invalid="true"])) {border-color:#E58A8A!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])) :is(input,textarea):disabled {color:#8798A6!important;-webkit-text-fill-color:#8798A6!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) :is(input,textarea)::placeholder {color:var(--sdp75-muted)!important;-webkit-text-fill-color:var(--sdp75-muted)!important;opacity:1!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])) :is(button,[role="button"],[role="spinbutton"]):focus-visible {outline:1px solid #00D4E8!important;outline-offset:-3px!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])) :is(button,[role="button"]):hover:not(:disabled) {background:#26343F!important;color:#00D4E8!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])) svg {color:#AAB7C2!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stTextInput"],[data-testid="stNumberInput"],[data-testid="stDateInput"],[data-testid="stTimeInput"],[data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTextArea"]) > :is(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea),div:has(:is([data-baseweb="input"],[data-baseweb="select"],[data-baseweb="textarea"],[data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stDateInputField"],[data-testid="stTimeInputField"],[data-testid="stDateInputContainer"],[data-testid="stTimeInputContainer"],[role="combobox"],[role="spinbutton"],[role="group"],input,textarea))):not([data-testid="stWidgetLabel"],[data-testid="stInputInstructions"],label,:has([data-testid="stWidgetLabel"])) input:-webkit-autofill {-webkit-box-shadow:0 0 0 1000px #19222B inset!important;-webkit-text-fill-color:var(--sdp75-ink)!important;}\n\n/* Date/time variants: classic BaseWeb, segmented accessible controls, native input. */\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit-fields-wrapper,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit-text,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit-day-field,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit-month-field,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit-year-field,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit-hour-field,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit-minute-field,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-datetime-edit-ampm-field {\n background:transparent!important;color:var(--sdp75-ink)!important;-webkit-text-fill-color:var(--sdp75-ink)!important;border:0!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDateInput"],[data-testid="stTimeInput"]) input::-webkit-calendar-picker-indicator {color-scheme:dark;opacity:.85;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stMultiSelect"] [data-baseweb="tag"] {background:#163039!important;color:#A5F1F6!important;-webkit-text-fill-color:#A5F1F6!important;border:1px solid #28505A!important;border-radius:5px!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stMultiSelect"] [data-baseweb="tag"] :is(div,span,button,svg) {background:transparent!important;color:#A5F1F6!important;-webkit-text-fill-color:#A5F1F6!important;border:0!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stWidgetLabel"] :is(p,span), :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .sdp67-decimal-label {color:#C4D0DA!important;-webkit-text-fill-color:#C4D0DA!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stCaptionContainer"] p {color:var(--sdp75-muted)!important;-webkit-text-fill-color:var(--sdp75-muted)!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stButton"],[data-testid="stFileUploaderDropzone"]) button:not([kind="primary"],[data-testid="stBaseButton-primary"]) {\n background:#19222B!important;border:1px solid #344650!important;border-radius:7px!important;color:#D0DBE3!important;-webkit-text-fill-color:#D0DBE3!important;box-shadow:none!important;transition:none!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stButton"],[data-testid="stFileUploaderDropzone"]) button:not([kind="primary"],[data-testid="stBaseButton-primary"]):hover:not(:disabled) {\n background:#22313B!important;border-color:#00A6B8!important;color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stButton"],[data-testid="stFileUploaderDropzone"]) button :is(p,span,svg) {color:inherit!important;-webkit-text-fill-color:currentColor!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stButton"] button:is([kind="primary"],[data-testid="stBaseButton-primary"]) {\n background:#16282F!important;border:1px solid #00A6B8!important;border-radius:7px!important;color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;box-shadow:none!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stButton"] button:is([kind="primary"],[data-testid="stBaseButton-primary"]):hover:not(:disabled) {background:#20363E!important;border-color:#00D4E8!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) button:focus-visible {outline:2px solid #00D4E8!important;outline-offset:2px!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [class*="st-key-gara51_remove_"] button, :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .st-key-gara51_discard button {color:#E58A8A!important;-webkit-text-fill-color:#E58A8A!important;border-color:#634146!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stFileUploaderDropzone"] {\n background:#19222B!important;border:1px dashed #344650!important;border-radius:8px!important;color:#C4D0DA!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stFileUploaderDropzone"] :is(p,small,span) {color:inherit!important;-webkit-text-fill-color:currentColor!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stCheckbox"] [data-baseweb="checkbox"] > div:first-child {\n background:#19222B!important;border:1px solid #52616D!important;border-radius:4px!important;box-shadow:none!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stCheckbox"] label:has(input:checked) [data-baseweb="checkbox"] > div:first-child,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stCheckbox"] [data-baseweb="checkbox"]:has(input:checked) > div:first-child {background:#007D91!important;border-color:#00D4E8!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stCheckbox"] {accent-color:#00A6B8;color-scheme:dark;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .sdp51-section {\n display:flex;align-items:center;gap:.55rem;border-top:1px solid #344650!important;\n padding-top:1.15rem!important;margin:1.05rem 0 .45rem!important;\n color:#AAB7C2!important;font-size:.94rem!important;letter-spacing:.045em;text-transform:uppercase;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .sdp51-section.sdp52-first-section {border:0!important;margin-top:.2rem!important;padding-top:.15rem!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .sdp51-section b {color:#C4D0DA!important;font-weight:650;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .sdp51-section .material-symbols-rounded {font-size:20px!important;color:#00D4E8!important;font-family:"Material Symbols Rounded";font-weight:normal;font-style:normal;line-height:1;letter-spacing:normal;text-transform:none;white-space:nowrap;flex:none;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .sdp51-photo-empty {background:#151D25!important;border:1px dashed #344650!important;border-radius:8px!important;min-height:145px!important;padding:1rem!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.45rem;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .sdp51-photo-empty svg {width:44px!important;height:44px!important;max-width:44px!important;flex:none;fill:none!important;color:#82929F!important;stroke:currentColor!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([data-testid="stDataFrame"], [data-testid="stDataEditor"]) {border-radius:8px;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .insert-test-caption {color:#AAB7C2;font-size:.9rem;margin-bottom:.3rem;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [class*="st-key-sdp75_climate_"] [data-testid="stColumn"] {min-width:0;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [class*="st-key-sdp75_climate_"] [data-testid="stHorizontalBlock"] {gap:.8rem;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [class*="st-key-sdp67_decimal_"] [data-testid="stHorizontalBlock"] {gap:.3rem!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp75_test_shell_"] [data-testid="stExpander"] > details {border:1px solid #344650!important;border-radius:10px!important;background:#10161D!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp75_test_shell_"] [data-testid="stExpander"] > details > summary {background:#151D25!important;color:#D0DBE3!important;border-radius:9px!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp75_test_shell_"] [data-testid="stExpander"] > details[open] > summary {border-bottom:1px solid #344650!important;border-bottom-left-radius:0!important;border-bottom-right-radius:0!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp75_test_shell_"] [data-testid="stExpanderDetails"] {background:#10161D!important;padding:1rem 1.15rem 1.2rem!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .st-key-gara51_rating button {min-height:48px!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .st-key-gara51_rating .st-key-gara51_rate_0 button:is([kind="primary"],[data-testid="stBaseButton-primary"]) {background:#202C35!important;border-color:#8998A6!important;color:#8998A6!important;-webkit-text-fill-color:#8998A6!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .st-key-gara51_rating .st-key-gara51_rate_1 button:is([kind="primary"],[data-testid="stBaseButton-primary"]) {background:#202C35!important;border-color:#F18C8C!important;color:#F18C8C!important;-webkit-text-fill-color:#F18C8C!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .st-key-gara51_rating .st-key-gara51_rate_2 button:is([kind="primary"],[data-testid="stBaseButton-primary"]) {background:#202C35!important;border-color:#E7B17A!important;color:#E7B17A!important;-webkit-text-fill-color:#E7B17A!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .st-key-gara51_rating .st-key-gara51_rate_3 button:is([kind="primary"],[data-testid="stBaseButton-primary"]) {background:#202C35!important;border-color:#C2CED8!important;color:#C2CED8!important;-webkit-text-fill-color:#C2CED8!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .st-key-gara51_rating .st-key-gara51_rate_4 button:is([kind="primary"],[data-testid="stBaseButton-primary"]) {background:#202C35!important;border-color:#76D4B2!important;color:#76D4B2!important;-webkit-text-fill-color:#76D4B2!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .st-key-gara51_rating .st-key-gara51_rate_5 button:is([kind="primary"],[data-testid="stBaseButton-primary"]) {background:#202C35!important;border-color:#00D4E8!important;color:#00D4E8!important;-webkit-text-fill-color:#00D4E8!important;}\n@media (max-width: 860px) {\n  :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([class*="st-key-sdp75_climate_"],.st-key-gara51_climate) > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {flex-wrap:wrap!important;}\n  :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([class*="st-key-sdp75_climate_"],.st-key-gara51_climate) > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {flex:1 1 43%!important;min-width:135px!important;}\n}\n@media (max-width: 540px) {\n  :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([class*="st-key-sdp75_snow_"],.st-key-gara51_snow) > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {flex-wrap:wrap!important;}\n  :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) :is([class*="st-key-sdp75_snow_"],.st-key-gara51_snow) > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {flex:1 1 100%!important;min-width:0!important;}\n}\n\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stCheckbox"] label > div:first-child:not(:has(p)) {background:#19222B!important;border:1px solid #52616D!important;border-radius:4px!important;box-shadow:none!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stCheckbox"] label:has(input:checked) > div:first-child:not(:has(p)) {background:#007D91!important;border-color:#00D4E8!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) [data-testid="stCheckbox"] label:has(input:checked) svg {color:#FFFFFF!important;fill:currentColor!important;}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is(.st-key-sdp51_race_form,[class*="st-key-sdp72_test_form_"]) .sdp51-photo-empty svg * {fill:none!important;stroke:currentColor!important;}\n</style>\n', unsafe_allow_html=True)
 
 
 CONTESTI_TEST = ("Non specificato", "Race Day", "Field Test")
@@ -11632,34 +11599,34 @@ def _test65_reset(prefix):
     st.session_state['sdp65_generation_'+prefix] = st.session_state.get('sdp65_generation_'+prefix, 0) + 1
 
 
-def _test65_climate_form(prefix, sid, *, clima_note=False):
-    data = _test73_inherited_extra(prefix, sid)
+def _test65_climate_form(prefix, sid, climate_cols, *, data=None):
+    if data is None:
+        data = _test73_inherited_extra(prefix, sid)
     key = _test65_form_key(prefix, sid)
-    st.markdown("#### Misure climatiche aggiuntive")
-    st.caption("Inizio = misure sopra. Lascia vuoti i valori non rilevati (N/D). L’umidità in percentuale è distinta dalla classificazione qualitativa della neve.")
     fields = [
-        ("temperatura_aria_finale", "Temperatura aria finale (°C)", False),
-        ("temperatura_neve_finale", "Temperatura neve finale (°C)", False),
-        ("umidita_aria_finale", "Umidità aria finale (%)", True),
-        ("umidita_neve_iniziale", "Umidità neve iniziale (%)", True),
-        ("umidita_neve_finale", "Umidità neve finale (%)", True),
+        ("temperatura_aria_finale", "Fine (°C)", False, 0),
+        ("temperatura_neve_finale", "Fine (°C)", False, 1),
+        ("umidita_aria_finale", "Fine (%)", True, 2),
+        ("umidita_neve_iniziale", "Inizio (%)", True, 3),
+        ("umidita_neve_finale", "Fine (%)", True, 3),
     ]
     values = {}
-    for i, (field, label, humidity) in enumerate(fields):
-        if i in (0, 2):
-            cc = st.columns(2 if i == 0 else 3)
-        with cc[i if i < 2 else i-2]:
+    for field, label, humidity, col in fields:
+        with climate_cols[col]:
             v = _gara_temperatura_valore(data.get(field))
             if humidity:
                 values[field] = _sdp67_temperature_number(label, min_value=0.0, max_value=100.0, value=v if v is not None and 0 <= v <= 100 else None, step=1.0, format="%.1f", placeholder="N/D", key=key+field)
             else:
                 values[field] = _sdp67_temperature_number(label, min_value=-60.0, max_value=60.0, value=v, step=0.1, format="%.1f", placeholder="N/D", key=key+field)
-    if clima_note:
-        values["note_clima"] = st.text_area("Note meteo / clima", value=_testo_pulito(data.get("note_clima")) or _testo_pulito(data.get("note")), key=key+"climate_note")
     return values
 
 
+def _test75_climate_note(prefix, sid, data):
+    return st.text_area("Note meteo / clima", value=_testo_pulito(data.get("note_clima")) or _testo_pulito(data.get("note")), key=_test65_form_key(prefix, sid)+"climate_note")
+
+
 def _test65_conclusions_form(prefix, sid):
+    _gara51_sezione("Considerazioni finali", "description")
     return st.text_area("Considerazioni finali (facoltative)", value=_testo_pulito(_test65_extra(sid).get("considerazioni_finali")), placeholder="Conclusioni tecniche, comportamento dei prodotti, indicazioni per i prossimi test…", key=_test65_form_key(prefix, sid)+"conclusions")
 
 
@@ -11826,12 +11793,7 @@ def render_form_test_scorrimento():
         else:
             st.session_state["scroll_edit_loaded_id"] = int(load_scroll_id)
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<div class="insert-test-title">Test prodotti scorrimento</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="insert-test-caption">Imposta prima il tipo di test e registra le condizioni reali della sessione. Lo Zero Test di riferimento resta esclusivamente un collegamento informativo.</div>',
-        unsafe_allow_html=True,
-    )
+    # Titolo già presente nella testata del modulo.
 
     if edit_scroll_session_id is not None:
         ce1, ce2 = st.columns([4, 1.25])
@@ -11852,7 +11814,7 @@ def render_form_test_scorrimento():
     _test73_draft_notice("scroll", draft73)
 
     # 1. TIPO DI TEST + ZERO TEST DI RIFERIMENTO
-    st.markdown("#### Impostazione test")
+    _gara51_sezione("Impostazione test", "tune", first=True)
     c_tipo_scroll, c_contesto, c_zero_ref = st.columns([1, 1, 1.6])
     with c_contesto:
         contesto_test = _render_contesto_test("scroll_test_context")
@@ -11921,50 +11883,18 @@ def render_form_test_scorrimento():
         )
 
     # 2. DATI SESSIONE - INDIPENDENTI DALLO ZERO TEST
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Dati sessione")
-    st.caption("Inserisci le condizioni effettive rilevate durante il test prodotti.")
-
-    c1, c2, c3 = st.columns(3)
+    _gara51_sezione("Dati sessione", "calendar_month")
+    c1, c2, c3 = st.columns([1, 1, 2.2])
     with c1:
-        scroll_data = st.date_input("Data", value=date.today(), key="scroll_date")
-        scroll_luogo = st.text_input("Luogo *", key="scroll_place", placeholder="es. Davos (SUI)")
+        scroll_data = st.date_input("Data", value=date.today(), key="scroll_date", format="DD/MM/YYYY")
     with c2:
         scroll_ora = st.time_input(
             "Ora",
             value=datetime.now().time().replace(second=0, microsecond=0),
             key="scroll_time",
         )
-        scroll_taria_txt = _sdp67_temperature_text(
-            "Temperatura aria iniziale (°C)",
-            value="",
-            key="scroll_air",
-            help="Usa la virgola o il punto, es. -3,0",
-        )
     with c3:
-        scroll_tneve_txt = _sdp67_temperature_text(
-            "Temperatura neve iniziale (°C)",
-            value="",
-            key="scroll_snow",
-            help="Usa la virgola o il punto, es. -1,5",
-        )
-        if "scroll_rh_missing" not in st.session_state:
-            st.session_state["scroll_rh_missing"] = True
-        scroll_ur = st.number_input(
-            "Umidità aria iniziale (%)",
-            min_value=0,
-            max_value=100,
-            value=70,
-            step=1,
-            format="%d",
-            disabled=bool(st.session_state.get("scroll_rh_missing", False)),
-            key="scroll_rh",
-        )
-        scroll_ur_missing = st.checkbox(
-            "Umidità non disponibile",
-            key="scroll_rh_missing",
-        )
-
+        scroll_luogo = st.text_input("Luogo *", key="scroll_place", placeholder="es. Davos (SUI)")
     c4, c5 = st.columns(2)
     with c4:
         scroll_modello_sci = st.text_input(
@@ -11980,37 +11910,75 @@ def render_form_test_scorrimento():
             key="scroll_weather",
         )
 
-    extra65 = _test65_climate_form("scroll", edit_scroll_session_id, clima_note=True)
-    scroll_foto_pista_upload, scroll_foto_neve_upload = _render_foto_test_form(
-        _test73_photo_prefix(f"scroll_test_{edit_scroll_session_id if edit_scroll_session_id is not None else 'new'}", draft73),
-        _test73_photo_source("scroll", edit_scroll_session_id),
-    )
+    _gara51_sezione("Condizioni climatiche", "thermostat")
+    st.caption("Lascia vuoti i valori non rilevati (N/D).")
+    with st.container(key="sdp75_climate_scroll"):
+        climate_cols = st.columns(4)
+        with climate_cols[0]:
+            st.markdown("**Temperatura dell’aria**")
+            scroll_taria_txt = _sdp67_temperature_text(
+                "Inizio (°C)",
+                value="",
+                key="scroll_air",
+                help="Usa la virgola o il punto, es. -3,0",
+                placeholder="N/D",
+            )
+        with climate_cols[1]:
+            st.markdown("**Temperatura della neve**")
+            scroll_tneve_txt = _sdp67_temperature_text(
+                "Inizio (°C)",
+                value="",
+                key="scroll_snow",
+                help="Usa la virgola o il punto, es. -1,5",
+                placeholder="N/D",
+            )
+        with climate_cols[2]:
+            st.markdown("**Umidità aria**")
+            if "scroll_rh_missing" not in st.session_state:
+                st.session_state["scroll_rh_missing"] = True
+            scroll_ur = st.number_input(
+                "Inizio (%)",
+                min_value=0,
+                max_value=100,
+                value=70,
+                step=1,
+                format="%d",
+                disabled=bool(st.session_state.get("scroll_rh_missing", False)),
+                key="scroll_rh",
+            )
+        with climate_cols[3]:
+            st.markdown("**Umidità neve**")
+        climate_data75 = _test73_inherited_extra("scroll", edit_scroll_session_id)
+        extra65 = _test65_climate_form("scroll", edit_scroll_session_id, climate_cols, data=climate_data75)
+        with climate_cols[2]:
+            scroll_ur_missing = st.checkbox(
+                "Umidità non disponibile",
+                key="scroll_rh_missing",
+            )
 
-    # 3. CLASSIFICAZIONE NEVE - STESSO SISTEMA DELLO ZERO TEST
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Classificazione neve")
-    st.caption("Usa la stessa classificazione indipendente adottata nello Zero Test e nel catalogo scioline.")
+    _gara51_sezione("Classificazione neve", "ac_unit")
+    with st.container(key="sdp75_snow_scroll"):
+        left, right = st.columns([1.4, 1])
+        with left:
+            a, b = st.columns(2)
+            with a:
+                scroll_origine = st.multiselect("Origine", snow_options_scroll["Origine"], key="scroll_origin", placeholder="Seleziona")
+                scroll_fondo = st.multiselect("Fondo sottostante", snow_options_scroll["Fondo sottostante"], key="scroll_base_condition", placeholder="Seleziona")
+                scroll_forma = st.multiselect("Forma grano", snow_options_scroll["Forma grano"], key="scroll_grain", placeholder="Seleziona")
+            with b:
+                scroll_consistenza = st.multiselect("Consistenza superficiale", snow_options_scroll["Consistenza"], key="scroll_consistency", placeholder="Seleziona")
+                scroll_umidita_neve = st.multiselect("Umidità neve", snow_options_scroll["Umidità neve"], key="scroll_snow_humidity", placeholder="Seleziona")
+                scroll_granulometria = st.multiselect("Granulometria", snow_options_scroll["Granulometria"], key="scroll_size", placeholder="Seleziona")
+            scroll_caratteristiche = st.multiselect("Caratteristiche", snow_options_scroll["Caratteristiche"], key="scroll_features", placeholder="Seleziona")
+            extra65["note_clima"] = _test75_climate_note("scroll", edit_scroll_session_id, climate_data75)
+        with right:
+            scroll_foto_pista_upload, scroll_foto_neve_upload = _render_foto_test_form(
+                _test73_photo_prefix(f"scroll_test_{edit_scroll_session_id if edit_scroll_session_id is not None else 'new'}", draft73),
+                _test73_photo_source("scroll", edit_scroll_session_id),
+                compact=True,
+            )
 
-    s1, s2, s3, s4 = st.columns(4)
-    with s1:
-        scroll_origine = st.multiselect("Origine", snow_options_scroll["Origine"], key="scroll_origin")
-    with s2:
-        scroll_consistenza = st.multiselect("Consistenza superficiale", snow_options_scroll["Consistenza"], key="scroll_consistency")
-    with s3:
-        scroll_fondo = st.multiselect("Fondo sottostante", snow_options_scroll["Fondo sottostante"], key="scroll_base_condition")
-    with s4:
-        scroll_umidita_neve = st.multiselect("Umidità neve", snow_options_scroll["Umidità neve"], key="scroll_snow_humidity")
-
-    s5, s6, s7 = st.columns(3)
-    with s5:
-        scroll_forma = st.multiselect("Forma grano", snow_options_scroll["Forma grano"], key="scroll_grain")
-    with s6:
-        scroll_granulometria = st.multiselect("Granulometria", snow_options_scroll["Granulometria"], key="scroll_size")
-    with s7:
-        scroll_caratteristiche = st.multiselect("Caratteristiche", snow_options_scroll["Caratteristiche"], key="scroll_features")
-
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Prodotti testati")
+    _gara51_sezione("Prodotti testati", "science")
 
     if metodo_scroll == "Asta":
         st.caption(
@@ -13047,12 +13015,7 @@ def render_form_test_tenuta():
             st.session_state["tenuta_test_edit_loaded_id"] = int(load_id)
             st.session_state.pop("tenuta_test_edit_load_requested", None)
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<div class="insert-test-title">Test scioline di tenuta</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="insert-test-caption">Registra metodo, condizioni ambientali, classificazione neve e Zero Test di riferimento prima di inserire le scioline testate.</div>',
-        unsafe_allow_html=True,
-    )
+    # Titolo già presente nella testata del modulo.
 
     if edit_id is not None:
         ce1, ce2 = st.columns([4, 1.25])
@@ -13064,7 +13027,7 @@ def render_form_test_tenuta():
                 st.rerun()
 
     _test73_draft_notice("tenuta", draft73)
-    st.markdown("#### Impostazione test")
+    _gara51_sezione("Impostazione test", "tune", first=True)
     c_metodo, c_contesto, c_zero = st.columns([1, 1, 1.6])
     with c_contesto:
         contesto_test = _render_contesto_test("tenuta_test_context")
@@ -13109,27 +13072,14 @@ def render_form_test_tenuta():
         )
     zero_ref_id = ref_map.get(zero_label)
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Dati sessione")
-    st.caption("Inserisci le condizioni effettive rilevate durante il test scioline di tenuta.")
-    c1, c2, c3 = st.columns(3)
+    _gara51_sezione("Dati sessione", "calendar_month")
+    c1, c2, c3 = st.columns([1, 1, 2.2])
     with c1:
-        data_test = st.date_input("Data", value=date.today(), key="tenuta_test_date")
-        luogo = st.text_input("Luogo *", key="tenuta_test_place", placeholder="es. Davos (SUI)")
+        data_test = st.date_input("Data", value=date.today(), key="tenuta_test_date", format="DD/MM/YYYY")
     with c2:
         ora = st.time_input("Ora", value=datetime.now().time().replace(second=0, microsecond=0), key="tenuta_test_time")
-        taria_txt = _sdp67_temperature_text("Temperatura aria iniziale (°C)", value="", key="tenuta_test_air")
     with c3:
-        tneve_txt = _sdp67_temperature_text("Temperatura neve iniziale (°C)", value="", key="tenuta_test_snow")
-        if "tenuta_test_rh_missing" not in st.session_state:
-            st.session_state["tenuta_test_rh_missing"] = True
-        ur = st.number_input(
-            "Umidità aria iniziale (%)", 0, 100, 70, 1,
-            disabled=bool(st.session_state.get("tenuta_test_rh_missing", False)),
-            key="tenuta_test_rh",
-        )
-        ur_missing = st.checkbox("Umidità non disponibile", key="tenuta_test_rh_missing")
-
+        luogo = st.text_input("Luogo *", key="tenuta_test_place", placeholder="es. Davos (SUI)")
     c4, c5 = st.columns(2)
     with c4:
         modello_sci = st.text_input("Modello sci", key="tenuta_test_ski_model", placeholder="es. Speedmax 3D")
@@ -13139,42 +13089,60 @@ def render_form_test_tenuta():
             placeholder="Seleziona una o più condizioni", key="tenuta_test_weather",
         )
 
-    note_clima = st.text_area(
-        "Note",
-        key="tenuta_test_climate_notes",
-        placeholder="Considerazioni sul clima del giorno o dei giorni precedenti...",
-        help="Annota condizioni utili a interpretare il test: andamento termico, precipitazioni, rigelo, vento o altri aspetti dei giorni precedenti.",
-        height=90,
-    )
+    _gara51_sezione("Condizioni climatiche", "thermostat")
+    st.caption("Lascia vuoti i valori non rilevati (N/D).")
+    with st.container(key="sdp75_climate_tenuta"):
+        climate_cols = st.columns(4)
+        with climate_cols[0]:
+            st.markdown("**Temperatura dell’aria**")
+            taria_txt = _sdp67_temperature_text("Inizio (°C)", value="", key="tenuta_test_air", placeholder="N/D")
+        with climate_cols[1]:
+            st.markdown("**Temperatura della neve**")
+            tneve_txt = _sdp67_temperature_text("Inizio (°C)", value="", key="tenuta_test_snow", placeholder="N/D")
+        with climate_cols[2]:
+            st.markdown("**Umidità aria**")
+            if "tenuta_test_rh_missing" not in st.session_state:
+                st.session_state["tenuta_test_rh_missing"] = True
+            ur = st.number_input(
+                "Inizio (%)", 0, 100, 70, 1,
+                disabled=bool(st.session_state.get("tenuta_test_rh_missing", False)),
+                key="tenuta_test_rh",
+            )
+        with climate_cols[3]:
+            st.markdown("**Umidità neve**")
+        extra65 = _test65_climate_form("tenuta", edit_id, climate_cols)
+        with climate_cols[2]:
+            ur_missing = st.checkbox("Umidità non disponibile", key="tenuta_test_rh_missing")
 
-    extra65 = _test65_climate_form("tenuta", edit_id, clima_note=False)
-    tenuta_foto_pista_upload, tenuta_foto_neve_upload = _render_foto_test_form(
-        _test73_photo_prefix(f"tenuta_test_{edit_id if edit_id is not None else 'new'}", draft73),
-        _test73_photo_source("tenuta", edit_id),
-    )
+    _gara51_sezione("Classificazione neve", "ac_unit")
+    with st.container(key="sdp75_snow_tenuta"):
+        left, right = st.columns([1.4, 1])
+        with left:
+            a, b = st.columns(2)
+            with a:
+                origine = st.multiselect("Origine", snow_options["Origine"], key="tenuta_test_origin", placeholder="Seleziona")
+                fondo = st.multiselect("Fondo sottostante", snow_options["Fondo sottostante"], key="tenuta_test_base", placeholder="Seleziona")
+                forma = st.multiselect("Forma grano", snow_options["Forma grano"], key="tenuta_test_grain", placeholder="Seleziona")
+            with b:
+                consistenza = st.multiselect("Consistenza superficiale", snow_options["Consistenza"], key="tenuta_test_consistency", placeholder="Seleziona")
+                umidita_neve = st.multiselect("Umidità neve", snow_options["Umidità neve"], key="tenuta_test_humidity", placeholder="Seleziona")
+                granulometria = st.multiselect("Granulometria", snow_options["Granulometria"], key="tenuta_test_size", placeholder="Seleziona")
+            caratteristiche = st.multiselect("Caratteristiche", snow_options["Caratteristiche"], key="tenuta_test_features", placeholder="Seleziona")
+            note_clima = st.text_area(
+                "Note",
+                key="tenuta_test_climate_notes",
+                placeholder="Considerazioni sul clima del giorno o dei giorni precedenti...",
+                help="Annota condizioni utili a interpretare il test: andamento termico, precipitazioni, rigelo, vento o altri aspetti dei giorni precedenti.",
+                height=90,
+            )
+        with right:
+            tenuta_foto_pista_upload, tenuta_foto_neve_upload = _render_foto_test_form(
+                _test73_photo_prefix(f"tenuta_test_{edit_id if edit_id is not None else 'new'}", draft73),
+                _test73_photo_source("tenuta", edit_id),
+                compact=True,
+            )
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Classificazione neve")
-    st.caption("Usa la stessa classificazione indipendente adottata nel catalogo e negli altri test SnowDataPro.")
-    s1, s2, s3, s4 = st.columns(4)
-    with s1:
-        origine = st.multiselect("Origine", snow_options["Origine"], key="tenuta_test_origin")
-    with s2:
-        consistenza = st.multiselect("Consistenza superficiale", snow_options["Consistenza"], key="tenuta_test_consistency")
-    with s3:
-        fondo = st.multiselect("Fondo sottostante", snow_options["Fondo sottostante"], key="tenuta_test_base")
-    with s4:
-        umidita_neve = st.multiselect("Umidità neve", snow_options["Umidità neve"], key="tenuta_test_humidity")
-    s5, s6, s7 = st.columns(3)
-    with s5:
-        forma = st.multiselect("Forma grano", snow_options["Forma grano"], key="tenuta_test_grain")
-    with s6:
-        granulometria = st.multiselect("Granulometria", snow_options["Granulometria"], key="tenuta_test_size")
-    with s7:
-        caratteristiche = st.multiselect("Caratteristiche", snow_options["Caratteristiche"], key="tenuta_test_features")
-
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Scioline testate")
+    _gara51_sezione("Scioline testate", "science")
 
     test_a_coppie = metodo_test in ["Parallel", "Fotocellula"]
     st.caption(
@@ -13494,7 +13462,7 @@ def render_form_test_tenuta():
             st.session_state[versione_key] += 1
             st.rerun()
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
+    # Considerazioni finali: separatore comune.
     conclusions65 = _test65_conclusions_form("tenuta", edit_id)
     salva_tenuta, continua_tenuta = _test74_save_actions(
         "tenuta",
@@ -14260,12 +14228,7 @@ def render_form_test_rigature():
             st.session_state["rig_test_edit_loaded_id"] = int(load_id)
             st.session_state.pop("rig_test_edit_load_requested", None)
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<div class="insert-test-title">Test rigature manuali</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="insert-test-caption">Stessa struttura del Test prodotti scorrimento: registra metodo, condizioni, classificazione neve e combinazioni di rigature utilizzate su ogni sci.</div>',
-        unsafe_allow_html=True,
-    )
+    # Titolo già presente nella testata del modulo.
 
     if edit_id is not None:
         ce1, ce2 = st.columns([4, 1.25])
@@ -14277,7 +14240,7 @@ def render_form_test_rigature():
                 st.rerun()
 
     _test73_draft_notice("rig", draft73)
-    st.markdown("#### Impostazione test")
+    _gara51_sezione("Impostazione test", "tune", first=True)
     c_metodo, c_contesto, c_zero = st.columns([1, 1, 1.6])
     with c_contesto:
         contesto_test = _render_contesto_test("rig_test_context")
@@ -14324,64 +14287,70 @@ def render_form_test_rigature():
         )
     zero_ref_id = ref_map.get(zero_label)
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Dati sessione")
-    st.caption("Inserisci le condizioni effettive rilevate durante il test rigature.")
-    c1, c2, c3 = st.columns(3)
+    _gara51_sezione("Dati sessione", "calendar_month")
+    c1, c2, c3 = st.columns([1, 1, 2.2])
     with c1:
-        data_test = st.date_input("Data", value=date.today(), key="rig_test_date")
-        luogo = st.text_input("Luogo *", key="rig_test_place", placeholder="es. Davos (SUI)")
+        data_test = st.date_input("Data", value=date.today(), key="rig_test_date", format="DD/MM/YYYY")
     with c2:
         ora = st.time_input("Ora", value=datetime.now().time().replace(second=0, microsecond=0), key="rig_test_time")
-        taria_txt = _sdp67_temperature_text("Temperatura aria iniziale (°C)", value="", key="rig_test_air")
     with c3:
-        tneve_txt = _sdp67_temperature_text("Temperatura neve iniziale (°C)", value="", key="rig_test_snow")
-        if "rig_test_rh_missing" not in st.session_state:
-            st.session_state["rig_test_rh_missing"] = True
-        ur = st.number_input("Umidità aria iniziale (%)", 0, 100, 70, 1, disabled=bool(st.session_state.get("rig_test_rh_missing", False)), key="rig_test_rh")
-        ur_missing = st.checkbox("Umidità non disponibile", key="rig_test_rh_missing")
+        luogo = st.text_input("Luogo *", key="rig_test_place", placeholder="es. Davos (SUI)")
     c4, c5 = st.columns(2)
     with c4:
         modello_sci = st.text_input("Modello sci", key="rig_test_ski_model", placeholder="es. Speedmax 3D")
     with c5:
         meteo = st.multiselect("Meteo", METEO_OPZIONI, placeholder="Seleziona una o più condizioni", key="rig_test_weather")
 
-    note_clima = st.text_area(
-        "Note",
-        key="rig_test_climate_notes",
-        placeholder="Considerazioni sul clima del giorno o dei giorni precedenti...",
-        help="Annota condizioni utili a interpretare il test: andamento termico, precipitazioni, rigelo, vento o altri aspetti dei giorni precedenti.",
-        height=90,
-    )
+    _gara51_sezione("Condizioni climatiche", "thermostat")
+    st.caption("Lascia vuoti i valori non rilevati (N/D).")
+    with st.container(key="sdp75_climate_rig"):
+        climate_cols = st.columns(4)
+        with climate_cols[0]:
+            st.markdown("**Temperatura dell’aria**")
+            taria_txt = _sdp67_temperature_text("Inizio (°C)", value="", key="rig_test_air", placeholder="N/D")
+        with climate_cols[1]:
+            st.markdown("**Temperatura della neve**")
+            tneve_txt = _sdp67_temperature_text("Inizio (°C)", value="", key="rig_test_snow", placeholder="N/D")
+        with climate_cols[2]:
+            st.markdown("**Umidità aria**")
+            if "rig_test_rh_missing" not in st.session_state:
+                st.session_state["rig_test_rh_missing"] = True
+            ur = st.number_input("Inizio (%)", 0, 100, 70, 1, disabled=bool(st.session_state.get("rig_test_rh_missing", False)), key="rig_test_rh")
+        with climate_cols[3]:
+            st.markdown("**Umidità neve**")
+        extra65 = _test65_climate_form("rig", edit_id, climate_cols)
+        with climate_cols[2]:
+            ur_missing = st.checkbox("Umidità non disponibile", key="rig_test_rh_missing")
 
-    extra65 = _test65_climate_form("rig", edit_id, clima_note=False)
-    rig_foto_pista_upload, rig_foto_neve_upload = _render_foto_test_form(
-        _test73_photo_prefix(f"rig_test_{edit_id if edit_id is not None else 'new'}", draft73),
-        _test73_photo_source("rig", edit_id),
-    )
+    _gara51_sezione("Classificazione neve", "ac_unit")
+    with st.container(key="sdp75_snow_rig"):
+        left, right = st.columns([1.4, 1])
+        with left:
+            a, b = st.columns(2)
+            with a:
+                origine = st.multiselect("Origine", snow_options["Origine"], key="rig_test_origin", placeholder="Seleziona")
+                fondo = st.multiselect("Fondo sottostante", snow_options["Fondo sottostante"], key="rig_test_base", placeholder="Seleziona")
+                forma = st.multiselect("Forma grano", snow_options["Forma grano"], key="rig_test_grain", placeholder="Seleziona")
+            with b:
+                consistenza = st.multiselect("Consistenza superficiale", snow_options["Consistenza"], key="rig_test_consistency", placeholder="Seleziona")
+                umidita_neve = st.multiselect("Umidità neve", snow_options["Umidità neve"], key="rig_test_humidity", placeholder="Seleziona")
+                granulometria = st.multiselect("Granulometria", snow_options["Granulometria"], key="rig_test_size", placeholder="Seleziona")
+            caratteristiche = st.multiselect("Caratteristiche", snow_options["Caratteristiche"], key="rig_test_features", placeholder="Seleziona")
+            note_clima = st.text_area(
+                "Note",
+                key="rig_test_climate_notes",
+                placeholder="Considerazioni sul clima del giorno o dei giorni precedenti...",
+                help="Annota condizioni utili a interpretare il test: andamento termico, precipitazioni, rigelo, vento o altri aspetti dei giorni precedenti.",
+                height=90,
+            )
+        with right:
+            rig_foto_pista_upload, rig_foto_neve_upload = _render_foto_test_form(
+                _test73_photo_prefix(f"rig_test_{edit_id if edit_id is not None else 'new'}", draft73),
+                _test73_photo_source("rig", edit_id),
+                compact=True,
+            )
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Classificazione neve")
-    st.caption("Usa la stessa classificazione indipendente adottata nel catalogo e nei test di scorrimento.")
-    s1, s2, s3, s4 = st.columns(4)
-    with s1:
-        origine = st.multiselect("Origine", snow_options["Origine"], key="rig_test_origin")
-    with s2:
-        consistenza = st.multiselect("Consistenza superficiale", snow_options["Consistenza"], key="rig_test_consistency")
-    with s3:
-        fondo = st.multiselect("Fondo sottostante", snow_options["Fondo sottostante"], key="rig_test_base")
-    with s4:
-        umidita_neve = st.multiselect("Umidità neve", snow_options["Umidità neve"], key="rig_test_humidity")
-    s5, s6, s7 = st.columns(3)
-    with s5:
-        forma = st.multiselect("Forma grano", snow_options["Forma grano"], key="rig_test_grain")
-    with s6:
-        granulometria = st.multiselect("Granulometria", snow_options["Granulometria"], key="rig_test_size")
-    with s7:
-        caratteristiche = st.multiselect("Caratteristiche", snow_options["Caratteristiche"], key="rig_test_features")
-
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown("#### Rigature testate")
+    _gara51_sezione("Rigature testate", "build")
 
     test_a_coppie = metodo_test in ["Parallel", "Fotocellula"]
     if test_a_coppie:
@@ -14730,7 +14699,7 @@ def render_form_test_rigature():
             st.session_state["rig_test_form_keep_open"] = True
             st.rerun()
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
+    # Considerazioni finali: separatore comune.
     conclusions65 = _test65_conclusions_form("rig", edit_id)
     salva, continua_rig = _test74_save_actions(
         "rig",
@@ -15421,24 +15390,14 @@ def render_form_zero_test():
     suffix_zero = _test73_photo_prefix(suffix_zero, draft73)
     _test73_draft_notice("zero", draft73)
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<div class="insert-test-title">Dati Zero test</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="insert-test-caption">Registra una volta sola le condizioni della sessione e scegli la batteria utilizzata.</div>',
-        unsafe_allow_html=True,
-    )
-
-    c1, c2, c3 = st.columns(3)
+    _gara51_sezione("Dati sessione", "calendar_month", first=True)
+    c1, c2, c3 = st.columns([1, 1, 2.2])
     with c1:
         zero_data = st.date_input(
             "Data",
             value=_safe_date_zero(riga_sessione.get("data") if riga_sessione is not None else None),
             key=f"insert_zero_date_{suffix_zero}",
-        )
-        zero_luogo = st.text_input(
-            "Luogo *",
-            value=str(riga_sessione.get("luogo") or "") if riga_sessione is not None else "",
-            key=f"insert_zero_place_{suffix_zero}",
+            format="DD/MM/YYYY",
         )
     with c2:
         zero_ora = st.time_input(
@@ -15446,43 +15405,12 @@ def render_form_zero_test():
             value=_safe_time_zero(riga_sessione.get("ora") if riga_sessione is not None else None),
             key=f"insert_zero_time_{suffix_zero}",
         )
-        zero_t_aria_txt = _sdp67_temperature_text(
-            "Temperatura aria iniziale (°C)",
-            value=_test65_temp_txt(riga_sessione.get("temperatura_aria") if riga_sessione is not None else None),
-            key=f"insert_zero_air_{suffix_zero}",
-        )
     with c3:
-        zero_t_neve_txt = _sdp67_temperature_text(
-            "Temperatura neve iniziale (°C)",
-            value=_test65_temp_txt(riga_sessione.get("temperatura_neve") if riga_sessione is not None else None),
-            key=f"insert_zero_snow_{suffix_zero}",
+        zero_luogo = st.text_input(
+            "Luogo *",
+            value=str(riga_sessione.get("luogo") or "") if riga_sessione is not None else "",
+            key=f"insert_zero_place_{suffix_zero}",
         )
-        umidita_db_zero = (
-            riga_sessione.get("umidita")
-            if riga_sessione is not None and "umidita" in riga_sessione.index
-            else None
-        )
-        umidita_non_disponibile_default = bool(
-            pd.isna(umidita_db_zero)
-        )
-        zero_rh_missing_key = f"insert_zero_rh_missing_{suffix_zero}"
-        if zero_rh_missing_key not in st.session_state:
-            st.session_state[zero_rh_missing_key] = umidita_non_disponibile_default
-        zero_ur = st.number_input(
-            "Umidità aria iniziale (%)",
-            min_value=0,
-            max_value=100,
-            value=int(round(_safe_float_zero(umidita_db_zero if pd.notna(umidita_db_zero) else 70, 70.0))),
-            step=1,
-            format="%d",
-            disabled=bool(st.session_state.get(zero_rh_missing_key, False)),
-            key=f"insert_zero_rh_{suffix_zero}",
-        )
-        zero_ur_non_disponibile = st.checkbox(
-            "Umidità non disponibile",
-            key=zero_rh_missing_key,
-        )
-
     batteria_opzioni = [
         "Batteria prodotti scorrimento",
         "Batteria rigature manuali",
@@ -15528,78 +15456,114 @@ def render_form_zero_test():
             key=f"insert_zero_weather_{suffix_zero}",
         )
 
-    zero_note = st.text_area(
-        "Note sessione",
-        value=str(riga_sessione.get("note") or "") if riga_sessione is not None else "",
-        key=f"insert_zero_notes_{suffix_zero}",
-        placeholder="Note opzionali sulla giornata o sulle condizioni del test...",
-        height=80,
-    )
-
-    extra65 = _test65_climate_form("zero", edit_zero_session_id, clima_note=False)
-    zero_foto_pista_upload, zero_foto_neve_upload = _render_foto_test_form(
-        f"zero_test_{suffix_zero}",
-        _test73_photo_source("zero", edit_zero_session_id),
-    )
-
-    # ------------------------------------------------------------
-    # 3. CLASSIFICAZIONE NEVE
-    # ------------------------------------------------------------
+    _gara51_sezione("Condizioni climatiche", "thermostat")
+    st.caption("Lascia vuoti i valori non rilevati (N/D).")
+    with st.container(key="sdp75_climate_zero"):
+        climate_cols = st.columns(4)
+        with climate_cols[0]:
+            st.markdown("**Temperatura dell’aria**")
+            zero_t_aria_txt = _sdp67_temperature_text(
+                "Inizio (°C)",
+                value=_test65_temp_txt(riga_sessione.get("temperatura_aria") if riga_sessione is not None else None),
+                key=f"insert_zero_air_{suffix_zero}",
+                placeholder="N/D",
+            )
+        with climate_cols[1]:
+            st.markdown("**Temperatura della neve**")
+            zero_t_neve_txt = _sdp67_temperature_text(
+                "Inizio (°C)",
+                value=_test65_temp_txt(riga_sessione.get("temperatura_neve") if riga_sessione is not None else None),
+                key=f"insert_zero_snow_{suffix_zero}",
+                placeholder="N/D",
+            )
+        with climate_cols[2]:
+            st.markdown("**Umidità aria**")
+            umidita_db_zero = (
+                riga_sessione.get("umidita")
+                if riga_sessione is not None and "umidita" in riga_sessione.index
+                else None
+            )
+            umidita_non_disponibile_default = bool(
+                pd.isna(umidita_db_zero)
+            )
+            zero_rh_missing_key = f"insert_zero_rh_missing_{suffix_zero}"
+            if zero_rh_missing_key not in st.session_state:
+                st.session_state[zero_rh_missing_key] = umidita_non_disponibile_default
+            zero_ur = st.number_input(
+                "Inizio (%)",
+                min_value=0,
+                max_value=100,
+                value=int(round(_safe_float_zero(umidita_db_zero if pd.notna(umidita_db_zero) else 70, 70.0))),
+                step=1,
+                format="%d",
+                disabled=bool(st.session_state.get(zero_rh_missing_key, False)),
+                key=f"insert_zero_rh_{suffix_zero}",
+            )
+        with climate_cols[3]:
+            st.markdown("**Umidità neve**")
+        extra65 = _test65_climate_form("zero", edit_zero_session_id, climate_cols)
+        with climate_cols[2]:
+            zero_ur_non_disponibile = st.checkbox(
+                "Umidità non disponibile",
+                key=zero_rh_missing_key,
+            )
     zero_snow_options = _snow_option_groups_standard()
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<div class="insert-test-title">Classificazione neve</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="insert-test-caption">Usa la stessa classificazione indipendente già adottata nel catalogo scioline.</div>',
-        unsafe_allow_html=True,
-    )
-
-    z1, z2, z3, z4 = st.columns(4)
-    with z1:
-        zero_origine = st.multiselect(
-            "Origine", zero_snow_options["Origine"],
-            default=_valori_sessione_neve(riga_sessione.get("snow_origine") if riga_sessione is not None else "", zero_snow_options["Origine"]),
-            key=f"insert_zero_origin_{suffix_zero}", placeholder="Seleziona origine",
-        )
-    with z2:
-        zero_consistenza = st.multiselect(
-            "Consistenza superficiale", zero_snow_options["Consistenza"],
-            default=_valori_sessione_neve(riga_sessione.get("snow_consistenza") if riga_sessione is not None else "", zero_snow_options["Consistenza"]),
-            key=f"insert_zero_consistency_{suffix_zero}", placeholder="Seleziona consistenza",
-        )
-    with z3:
-        zero_fondo = st.multiselect(
-            "Fondo sottostante", zero_snow_options["Fondo sottostante"],
-            default=_valori_sessione_neve(riga_sessione.get("snow_fondo") if riga_sessione is not None else "", zero_snow_options["Fondo sottostante"]),
-            key=f"insert_zero_base_condition_{suffix_zero}", placeholder="Seleziona fondo",
-        )
-    with z4:
-        zero_umidita = st.multiselect(
-            "Umidità neve", zero_snow_options["Umidità neve"],
-            default=_valori_sessione_neve(riga_sessione.get("snow_umidita") if riga_sessione is not None else "", zero_snow_options["Umidità neve"]),
-            key=f"insert_zero_humidity_{suffix_zero}", placeholder="Seleziona umidità neve",
-        )
-
-    z5, z6, z7 = st.columns(3)
-    with z5:
-        zero_forma = st.multiselect(
-            "Forma grano", zero_snow_options["Forma grano"],
-            default=_valori_sessione_neve(riga_sessione.get("snow_forma_grano") if riga_sessione is not None else "", zero_snow_options["Forma grano"]),
-            key=f"insert_zero_grain_{suffix_zero}", placeholder="Seleziona forma grano",
-        )
-    with z6:
-        zero_granulometria = st.multiselect(
-            "Granulometria", zero_snow_options["Granulometria"],
-            default=_valori_sessione_neve(riga_sessione.get("snow_granulometria") if riga_sessione is not None else "", zero_snow_options["Granulometria"]),
-            key=f"insert_zero_size_{suffix_zero}", placeholder="Seleziona granulometria",
-        )
-    with z7:
-        zero_caratteristiche = st.multiselect(
-            "Caratteristiche", zero_snow_options["Caratteristiche"],
-            default=_valori_sessione_neve(riga_sessione.get("snow_caratteristiche") if riga_sessione is not None else "", zero_snow_options["Caratteristiche"]),
-            key=f"insert_zero_features_{suffix_zero}", placeholder="Seleziona caratteristiche",
-        )
-
+    _gara51_sezione("Classificazione neve", "ac_unit")
+    with st.container(key="sdp75_snow_zero"):
+        left, right = st.columns([1.4, 1])
+        with left:
+            a, b = st.columns(2)
+            with a:
+                zero_origine = st.multiselect(
+                    "Origine", zero_snow_options["Origine"],
+                    default=_valori_sessione_neve(riga_sessione.get("snow_origine") if riga_sessione is not None else "", zero_snow_options["Origine"]),
+                    key=f"insert_zero_origin_{suffix_zero}", placeholder="Seleziona origine",
+                )
+                zero_fondo = st.multiselect(
+                    "Fondo sottostante", zero_snow_options["Fondo sottostante"],
+                    default=_valori_sessione_neve(riga_sessione.get("snow_fondo") if riga_sessione is not None else "", zero_snow_options["Fondo sottostante"]),
+                    key=f"insert_zero_base_condition_{suffix_zero}", placeholder="Seleziona fondo",
+                )
+                zero_forma = st.multiselect(
+                    "Forma grano", zero_snow_options["Forma grano"],
+                    default=_valori_sessione_neve(riga_sessione.get("snow_forma_grano") if riga_sessione is not None else "", zero_snow_options["Forma grano"]),
+                    key=f"insert_zero_grain_{suffix_zero}", placeholder="Seleziona forma grano",
+                )
+            with b:
+                zero_consistenza = st.multiselect(
+                    "Consistenza superficiale", zero_snow_options["Consistenza"],
+                    default=_valori_sessione_neve(riga_sessione.get("snow_consistenza") if riga_sessione is not None else "", zero_snow_options["Consistenza"]),
+                    key=f"insert_zero_consistency_{suffix_zero}", placeholder="Seleziona consistenza",
+                )
+                zero_umidita = st.multiselect(
+                    "Umidità neve", zero_snow_options["Umidità neve"],
+                    default=_valori_sessione_neve(riga_sessione.get("snow_umidita") if riga_sessione is not None else "", zero_snow_options["Umidità neve"]),
+                    key=f"insert_zero_humidity_{suffix_zero}", placeholder="Seleziona umidità neve",
+                )
+                zero_granulometria = st.multiselect(
+                    "Granulometria", zero_snow_options["Granulometria"],
+                    default=_valori_sessione_neve(riga_sessione.get("snow_granulometria") if riga_sessione is not None else "", zero_snow_options["Granulometria"]),
+                    key=f"insert_zero_size_{suffix_zero}", placeholder="Seleziona granulometria",
+                )
+            zero_caratteristiche = st.multiselect(
+                "Caratteristiche", zero_snow_options["Caratteristiche"],
+                default=_valori_sessione_neve(riga_sessione.get("snow_caratteristiche") if riga_sessione is not None else "", zero_snow_options["Caratteristiche"]),
+                key=f"insert_zero_features_{suffix_zero}", placeholder="Seleziona caratteristiche",
+            )
+            zero_note = st.text_area(
+                "Note sessione",
+                value=str(riga_sessione.get("note") or "") if riga_sessione is not None else "",
+                key=f"insert_zero_notes_{suffix_zero}",
+                placeholder="Note opzionali sulla giornata o sulle condizioni del test...",
+                height=80,
+            )
+        with right:
+            zero_foto_pista_upload, zero_foto_neve_upload = _render_foto_test_form(
+                f"zero_test_{suffix_zero}",
+                _test73_photo_source("zero", edit_zero_session_id),
+                compact=True,
+            )
     # ------------------------------------------------------------
     # 4. MATRICE 10 PAIA x 4 PASSAGGI
     # ------------------------------------------------------------
@@ -15739,8 +15703,7 @@ def render_form_zero_test():
         else:
             st.session_state[zero_matrix_state_key] = df_zero_input.copy()
 
-    st.markdown('<div class="insert-test-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<div class="insert-test-title">Zero test · 10 paia × 4 passaggi</div>', unsafe_allow_html=True)
+    _gara51_sezione("Zero test · 10 paia × 4 passaggi", "timer")
     st.markdown(
         '<div class="insert-test-caption">Inserisci i quattro tempi nelle celle P1–P4. Media, deviazione standard e paio più simile vengono calcolati automaticamente sotto la tabella.</div>',
         unsafe_allow_html=True,
@@ -18340,12 +18303,13 @@ with st.container(key="sector_page_content"):
             st.session_state.get("zero_edit_session_id") is not None
             or st.session_state.get("zero_insert_open", False)
         )
-        with st.expander(
-            "＋ Nuovo / modifica Zero test",
-            expanded=zero_form_open,
-        ):
-            with st.container(key="sdp72_test_form_zero"):
-                render_form_zero_test()
+        with st.container(key="sdp75_test_shell_zero"):
+            with st.expander(
+                "＋ Nuovo / modifica Zero test",
+                expanded=zero_form_open,
+            ):
+                with st.container(key="sdp72_test_form_zero"):
+                    render_form_zero_test()
 
         df_zero_storico = leggi_df(
             """
@@ -18395,9 +18359,10 @@ with st.container(key="sector_page_content"):
 
         scroll_edit_active = st.session_state.get("scroll_edit_session_id") is not None
         scroll_form_label = "✎ Modifica test prodotti scorrimento" if scroll_edit_active else "＋ Nuovo test prodotti scorrimento"
-        with st.expander(scroll_form_label, expanded=bool(scroll_edit_active or st.session_state.get("scroll_test_form_keep_open", False))):
-            with st.container(key="sdp72_test_form_scroll"):
-                render_form_test_scorrimento()
+        with st.container(key="sdp75_test_shell_scroll"):
+            with st.expander(scroll_form_label, expanded=bool(scroll_edit_active or st.session_state.get("scroll_test_form_keep_open", False))):
+                with st.container(key="sdp72_test_form_scroll"):
+                    render_form_test_scorrimento()
 
         df_scroll_storico = leggi_df(
             """
@@ -18431,9 +18396,10 @@ with st.container(key="sector_page_content"):
         rig_edit_active = st.session_state.get("rig_test_edit_session_id") is not None
         rig_form_keep_open = bool(st.session_state.get("rig_test_form_keep_open", False))
         rig_form_label = "✎ Modifica test rigature manuali" if rig_edit_active else "＋ Nuovo test rigature manuali"
-        with st.expander(rig_form_label, expanded=(rig_edit_active or rig_form_keep_open)):
-            with st.container(key="sdp72_test_form_rig"):
-                render_form_test_rigature()
+        with st.container(key="sdp75_test_shell_rig"):
+            with st.expander(rig_form_label, expanded=(rig_edit_active or rig_form_keep_open)):
+                with st.container(key="sdp72_test_form_rig"):
+                    render_form_test_rigature()
 
         df_rig_storico = leggi_df(
             """
@@ -18467,9 +18433,10 @@ with st.container(key="sector_page_content"):
 
         tenuta_edit_active = st.session_state.get("tenuta_test_edit_session_id") is not None
         tenuta_form_label = "✎ Modifica test scioline di tenuta" if tenuta_edit_active else "＋ Nuovo test scioline di tenuta"
-        with st.expander(tenuta_form_label, expanded=bool(tenuta_edit_active or st.session_state.get("tenuta_test_form_keep_open", False))):
-            with st.container(key="sdp72_test_form_tenuta"):
-                render_form_test_tenuta()
+        with st.container(key="sdp75_test_shell_tenuta"):
+            with st.expander(tenuta_form_label, expanded=bool(tenuta_edit_active or st.session_state.get("tenuta_test_form_keep_open", False))):
+                with st.container(key="sdp72_test_form_tenuta"):
+                    render_form_test_tenuta()
 
         df_tenuta_storico = leggi_df(
             """
