@@ -11682,7 +11682,12 @@ def _test65_render_environment(test, kind, technical):
             items.append(("Zero test di riferimento", f"#{int(ref)}"))
     tech = '<div class="sdp-race-section-heading sdp65-tech-heading"><span>Dati tecnici del test</span></div><div class="sdp65-technical">' + ''.join('<div class="sdp-race-snow-item"><span>'+html_escape(label)+'</span><b>'+html_escape(_testo_pulito(val) or '—')+'</b></div>' for label,val in items) + '</div>'
     st.markdown(_gara_archivio_clima_html(data, foto_test_html=_test65_gallery(int(data['id'])), dati_tecnici_html=tech), unsafe_allow_html=True)
-    st.caption("I micrografici indicano la variazione tra le due rilevazioni, non misure intermedie.")
+    if any(_gara_temperatura_valore(data.get(a)) is not None and _gara_temperatura_valore(data.get(b)) is not None
+           for a,b in (("temperatura_aria","temperatura_aria_finale"),
+                       ("temperatura_neve","temperatura_neve_finale"),
+                       ("umidita","umidita_aria_finale"),
+                       ("umidita_neve_iniziale","umidita_neve_finale"))):
+        st.caption("I micrografici indicano la variazione tra le due rilevazioni, non misure intermedie.")
     _test65_section("Risultati del test")
 
 
@@ -13913,7 +13918,7 @@ def _render_test_tenuta_podium(df_righe, colonne_attive=None, focus_test=None):
         unsafe_allow_html=True,
     )
     st.markdown(
-        ('<div class="tenuta-podium-wrap sdp66-single-category">' if len(colonne_attive) == 1 else '<div class="tenuta-podium-wrap">') + '<div class="tenuta-podium">' + _entry(2) + _entry(1) + _entry(3) + '</div></div>',
+        ('<div class="tenuta-podium-wrap sdp66-single-category">' if len(colonne_attive) == 1 else '<div class="tenuta-podium-wrap">') + f'<div class="tenuta-podium sdp77-podium-count-{len(records_by_pos)}">' + ''.join(_entry(p) for p in (2,1,3) if p in records_by_pos) + '</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -14924,6 +14929,9 @@ def _render_podio_rigature(df_rows, df_comp):
         if pos in (1, 2, 3) and pos not in by_pos:
             by_pos[pos] = r.to_dict()
 
+    if not by_pos:
+        return
+
     def work_html(c):
         label = _rigatura_component_label(c)
         imgs = []
@@ -15018,7 +15026,7 @@ def _render_podio_rigature(df_rows, df_comp):
         )
 
     st.markdown(
-        '<div class="rig-podium-wrap"><div class="rig-podium">' + entry(2) + entry(1) + entry(3) + '</div></div>',
+        f'<div class="rig-podium-wrap"><div class="rig-podium sdp77-podium-count-{len(by_pos)}">' + ''.join(entry(p) for p in (2,1,3) if p in by_pos) + '</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -16292,10 +16300,9 @@ def _render_test_scorrimento_podium(df_righe, tipo_prodotti_testati=None):
 
     podium_html = (
         ('<div class="scroll-podium-wrap sdp66-single-category">' if len(categorie_podio) == 1 else '<div class="scroll-podium-wrap">')
-        + '<div class="scroll-podium">'
-        f'{_entry_html(2)}{_entry_html(1)}{_entry_html(3)}'
-        '</div>'
-        '</div>'
+        + f'<div class="scroll-podium sdp77-podium-count-{len(records_by_pos)}">'
+        + ''.join(_entry_html(p) for p in (2,1,3) if p in records_by_pos)
+        + '</div></div>'
     )
 
     st.markdown(
@@ -17400,22 +17407,75 @@ def _render_archivio_test(df, kind):
             _apri_archivio_test_dialog(scelta[0], kind, matched=scelta[1])
 
 
+def _test77_day_header(group, kind):
+    """Un'unica intestazione per la giornata, indipendente dal test selezionato."""
+    giorno, mese, anno = _gara_archivio_data(group[0].get("data"))
+    luogo = _testo_pulito(group[0].get("luogo")) or "Località non indicata"
+    times = sorted({_test73_time(t) for t in group} - {""})
+    orari = " – ".join((times[0], times[-1])) if len(times) > 1 else (times[0] if times else "Ora N/D")
+    contesti = list(dict.fromkeys(_contesto_test_normalizzato(t.get("contesto_test")) or "Non specificato" for t in group))
+    contesto = contesti[0] if len(contesti) == 1 and contesti[0] != "Non specificato" else ("Contesti misti" if len(contesti) > 1 else "")
+    meta = " · ".join(filter(None, (f"{len(group)} test", orari, contesto if kind != "zero" else "")))
+    return (
+        '<div class="sdp-race-dialog-heading sdp77-day-heading">'
+        '<div class="sdp-race-dialog-identity" role="heading" aria-level="2">'
+        f'<div class="sdp-race-date"><b>{html_escape(giorno)}</b><span>{html_escape(" ".join(filter(None, (mese, anno))))}</span></div>'
+        f'<div class="sdp-race-location"><b>{html_escape(luogo)}</b><span>{html_escape(meta)}</span></div>'
+        '</div></div>'
+    )
+
+
+def _test77_test_parts(test, kind):
+    """Titolo breve della linguetta e metodo, senza inventare categorie storiche."""
+    metodo = _archivio_test_metodo(test, kind)
+    metodo = "" if metodo == "—" else metodo
+    if kind == "zero":
+        return metodo or "Zero test", "Fotocellule"
+    if kind == "scroll":
+        raw = _testo_pulito(test.get("categoria_test_scorrimento"))
+        categoria = raw.removeprefix("Test ").capitalize() if raw else "Scorrimento"
+    elif kind == "tenuta":
+        raw = _testo_pulito(test.get("focus_test"))
+        categoria = raw.removeprefix("Test ").capitalize() if raw else "Scioline di tenuta"
+    else:
+        categoria = "Rigature manuali"
+    return categoria, metodo
+
+
+def _test77_switch_labels(group, kind):
+    # Markdown inline: il titolo è in grassetto, la seconda riga contiene ora e metodo.
+    def md(s):
+        return re.sub(r"([\\`*_{}\[\]<>#!|])", r"\\\1", " ".join(str(s).split()))
+    contexts = {_contesto_test_normalizzato(t.get("contesto_test")) or "Non specificato" for t in group}
+    pairs = []
+    for t in group:
+        title, metodo = _test77_test_parts(t, kind)
+        sub = " · ".join(filter(None, (_test73_time(t) or "Ora N/D", metodo,
+                                        (_contesto_test_normalizzato(t.get("contesto_test")) or "Non specificato")
+                                        if kind != "zero" and len(contexts)>1 else "")))
+        pairs.append((title, sub))
+    return {int(t["id"]): f"**{md(title)}**  \n{md(sub + (f' · Test {i+1}' if pairs.count((title, sub))>1 else ''))}"
+            for i, (t, (title, sub)) in enumerate(zip(group, pairs))}
+
+
 def _apri_archivio_test_dialog(group, kind, *, matched=None):
-    # Only the selected test is rendered, so opening a busy day does not
-    # load all tables, PDFs and photos at the same time.
+    # Carica e mostra solo il test selezionato (non tutti i PDF, foto e risultati).
     if isinstance(group, dict):
         group = [group]
+    if not group:
+        return
     matched = matched or group
     gid = min(int(t["id"]) for t in group)
     ids = [int(t["id"]) for t in group]
     by_id = dict(zip(ids, group))
-    labels = {
-        int(t["id"]): f"{i+1}. " + " · ".join(filter(None, (_test73_time(t) or "Ora N/D", _archivio_test_meta(t, kind))))
-        for i, t in enumerate(group)
-    }
+    labels = _test77_switch_labels(group, kind)
     default_sid = int(matched[0]["id"])
-    key = f"sdp73_day_choice_{kind}_{gid}"
-    st.session_state[key] = default_sid
+    key = f"sdp77_day_choice_{kind}_{gid}"
+    add_open = f"sdp77_add_open_{kind}_{gid}"
+    dest_key = f"sdp77_dest_{kind}_{gid}"
+    st.session_state[key] = default_sid if default_sid in ids else ids[0]
+    st.session_state[add_open] = False
+    st.session_state[dest_key] = kind
     for sid in ids:
         st.session_state.pop(f"confirm_delete_{kind}_{sid}", None)
         st.session_state.pop(f"sdp62_photo_zoom_{sid}", None)
@@ -17426,32 +17486,48 @@ def _apri_archivio_test_dialog(group, kind, *, matched=None):
 
     @st.dialog("\u200b", width="large")
     def _scheda_test():
-        if len(group) > 1:
-            with st.container(key=f"sdp_race_detail_test_{kind}_{gid}_day"):
-                st.markdown(_test73_group_row(group, kind), unsafe_allow_html=True)
-                sid = st.radio("Test della giornata", ids, format_func=lambda x: labels[x], key=key, horizontal=False)
+        # Chiavi stabili per tutte le prove della giornata: lo switch resta nello
+        # stesso punto anche quando il contenuto sottostante viene sostituito.
+        with st.container(key=f"sdp_race_detail_test_{kind}_{gid}_v77"):
+            with st.container(key=f"sdp_race_sticky_header_test_{kind}_{gid}_v77"):
+                st.markdown(_test77_day_header(group, kind), unsafe_allow_html=True)
+                if len(group) > 1:
+                    with st.container(key=f"sdp77_test_switch_{kind}_{gid}"):
+                        sid = st.radio("Test della giornata", ids, format_func=lambda x: labels[x],
+                                       key=key, horizontal=True, label_visibility="collapsed")
+                else:
+                    sid = ids[0]
                 if len(matched) < len(group):
-                    st.caption("La scheda comprende tutti i test della giornata, anche quelli non corrispondenti ai filtri dell'archivio.")
-        else:
-            sid = ids[0]
-        test = dict(by_id[sid], **_test65_extra(sid))
-        with st.container(key=f"sdp_race_detail_test_{kind}_{sid}"):
-            with st.container(key=f"sdp_race_sticky_header_test_{kind}_{sid}"):
-                header = dict(test, tecnica=_archivio_test_meta(test,kind), tipologia_gara="", circuito_gara="")
-                st.markdown(_gara_dialog_intestazione_html(header).replace("Orario inizio gara", "Orario inizio test"), unsafe_allow_html=True)
-
-            st.caption("Nuovo test nella stessa giornata · riprendi le condizioni del test selezionato.")
-            c_kind, c_add, c_dup = st.columns([2, 1.25, 1.25], vertical_alignment="bottom")
-            with c_kind:
-                kinds = [kind] + [k for k in _ARCHIVIO_TEST_TITOLI if k != kind]
-                destination = st.selectbox("Tipologia nuovo test", kinds, format_func=lambda k: _ARCHIVIO_TEST_TITOLI[k], key=f"test73_dest_{kind}_{gid}")
-            with c_add:
-                if st.button("Aggiungi test", icon=":material/add:", key=f"test73_add_{kind}_{gid}", use_container_width=True):
-                    _test73_start(destination, sid, kind)
-            with c_dup:
-                if kind != "zero" and st.button("Duplica preparazioni", key=f"test73_duplicate_{kind}_{gid}", use_container_width=True,
-                                                help="Copia condizioni e preparazioni, ma non classifica, voti o note del risultato."):
-                    _test73_start(kind, sid, kind, duplicate=True)
+                    st.caption("Sono visibili anche i test della giornata che non corrispondono ai filtri.")
+            test = dict(by_id[sid], **_test65_extra(sid))
+            title, metodo = _test77_test_parts(test, kind)
+            context = _contesto_test_normalizzato(test.get("contesto_test"))
+            descrizione = " · ".join(filter(None, (title, metodo, context if kind!="zero" else "")))
+            with st.container(key=f"sdp77_day_actions_{kind}_{gid}"):
+                cols = st.columns([3.2, 1.15, 1.45] if kind != "zero" else [3.2, 1.15], vertical_alignment="center")
+                with cols[0]:
+                    st.markdown(
+                        f'<div class="sdp77-active-test"><b>{html_escape(descrizione)}</b>'
+                        '<div class="sdp47-meta-line">' + _gara_dialog_contesto_html(test).replace("Orario inizio gara", "Orario inizio test")
+                        + '</div></div>', unsafe_allow_html=True)
+                with cols[1]:
+                    if st.button("Aggiungi test", icon=":material/add:", key=f"sdp77_add_{kind}_{gid}", use_container_width=True,
+                                 help="Nuova prova con le condizioni del test selezionato."):
+                        st.session_state[add_open] = not st.session_state[add_open]
+                if kind != "zero":
+                    with cols[2]:
+                        if st.button("Duplica preparazioni", key=f"sdp77_duplicate_{kind}_{gid}", use_container_width=True,
+                                     help="Copia condizioni e preparazioni, ma non classifica, voti o note del risultato."):
+                            _test73_start(kind, sid, kind, duplicate=True)
+                if st.session_state[add_open]:
+                    with st.container(key=f"sdp77_add_panel_{kind}_{gid}"):
+                        a, b = st.columns([3.2, 1.2], vertical_alignment="bottom")
+                        with a:
+                            kinds = [kind] + [k for k in _ARCHIVIO_TEST_TITOLI if k != kind]
+                            destination = st.selectbox("Tipologia nuovo test", kinds, format_func=lambda k: _ARCHIVIO_TEST_TITOLI[k], key=dest_key)
+                        with b:
+                            if st.button("Continua", key=f"sdp77_continue_{kind}_{gid}", use_container_width=True, type="primary"):
+                                _test73_start(destination, sid, kind)
             render(test)
     _scheda_test()
 
@@ -20002,3 +20078,108 @@ st.markdown("""<style>
 :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stTextArea"]) :is(input,textarea) {color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;caret-color:#00D4E8!important;text-shadow:none!important;opacity:1!important;}
 :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body :is([data-testid="stTextInput"],[data-testid="stTextArea"]) :is(input,textarea)::placeholder {color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;opacity:1!important;}
 </style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v77 — intestazione giornaliera, switch e podi delle schede test.
+st.markdown("""<style>
+html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading {
+    padding:.3rem 2.8rem .25rem 0!important;min-height:0!important;
+    margin:0!important;border:0!important;
+}
+html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading::after {display:none!important;}
+html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-dialog-identity {
+    grid-template-columns:74px minmax(0,1fr);gap:1rem;
+}
+html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-location b {font-size:1.35rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-location span {margin-top:.22rem;color:#AAB7C2!important;font-size:.84rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-sdp_race_sticky_header_test_"] {
+    gap:.4rem!important;border-bottom:1px solid #293640!important;
+}
+[class*="st-key-sdp77_test_switch_"] {min-width:0!important;}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] {
+    display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;
+    align-items:stretch!important;gap:.55rem!important;overflow-x:auto!important;
+    padding:.25rem .15rem .4rem!important;scrollbar-width:thin;
+    scrollbar-color:#42535E #10161D;
+}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label {
+    position:relative!important;display:flex!important;align-items:center!important;
+    flex:1 0 165px!important;max-width:290px!important;min-width:0!important;
+    box-sizing:border-box!important;min-height:58px!important;
+    border:1px solid #344650!important;border-radius:8px!important;
+    background:#182129!important;padding:.55rem .85rem!important;margin:0!important;
+    cursor:pointer;white-space:normal!important;
+}
+/* Indicatore radio invisibile ma accessibile alla tastiera; la scheda è l'intero target. */
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label > div:first-child:not(:has([data-testid="stMarkdownContainer"])) {
+    position:absolute!important;opacity:0!important;pointer-events:none!important;
+}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label [data-testid="stMarkdownContainer"] {
+    min-width:0!important;margin:0!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label p {
+    color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;
+    margin:0!important;line-height:1.35!important;font-size:.76rem!important;
+}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label p strong {
+    display:block!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;
+    font-size:.95rem!important;font-weight:650!important;margin-bottom:.17rem;
+}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label p br {display:none!important;}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:hover {border-color:#63838E!important;background:#202D36!important;}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:has(input:checked),
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:has([aria-checked="true"]),
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label[aria-checked="true"] {
+    border-color:#00BED3!important;background:#122C36!important;
+    box-shadow:inset 0 -2px 0 #00BED3!important;
+}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:has(input:checked) strong,
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:has([aria-checked="true"]) strong,
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label[aria-checked="true"] strong {
+    color:#3ADBE8!important;-webkit-text-fill-color:#3ADBE8!important;
+}
+[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:focus-within {outline:2px solid #80E7F1!important;outline-offset:-3px!important;}
+.sdp77-active-test {padding:.1rem 0;min-width:0;line-height:1.3;}
+.sdp77-active-test > b {font-size:.91rem;color:#F2F5F8!important;}
+.sdp77-active-test .sdp47-meta-line {margin-top:.28rem!important;font-size:.79rem;}
+.sdp77-active-test .sdp47-meta-item {display:inline-flex!important;align-items:center;gap:.35rem;color:#AAB7C2!important;padding:0 .6rem;}
+.sdp77-active-test .sdp47-meta-item:first-child {padding-left:0;}
+.sdp77-active-test .sdp47-meta-item + .sdp47-meta-item {border-left:1px solid #344650;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_day_actions_"] button {
+    background:#182129!important;border:1px solid #344650!important;border-radius:7px!important;
+    color:#DDE6ED!important;-webkit-text-fill-color:#DDE6ED!important;box-shadow:none!important;
+    min-height:40px!important;padding:.35rem .65rem!important;height:auto!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_day_actions_"] button :is(p,span,svg) {
+    color:inherit!important;-webkit-text-fill-color:inherit!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_day_actions_"] :is([class*="st-key-sdp77_add_"],[class*="st-key-sdp77_continue_"]) button {
+    border-color:#277782!important;background:#122C36!important;color:#37D6E4!important;-webkit-text-fill-color:#37D6E4!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_day_actions_"] button:hover {
+    border-color:#00BED3!important;background:#20323C!important;
+}
+[class*="st-key-sdp77_add_panel_"] {background:#151E26!important;border:1px solid #344650!important;border-radius:8px!important;padding:.6rem .8rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"] .sdp-race-climate {padding-top:.55rem!important;margin-bottom:.85rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"] .sdp65-section {margin-top:1.2rem!important;padding-top:1rem!important;margin-bottom:.7rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"] .sdp-race-section-heading {margin-bottom:.85rem!important;}
+/* I podi incompleti non hanno posti fantasma; sono centrati sul contenuto disponibile. */
+:is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-1 {
+    grid-template-columns:minmax(0,1fr)!important;min-width:0!important;
+    width:min(100%,420px)!important;margin:0 auto!important;
+}
+:is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-2 {
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;min-width:0!important;
+    width:min(100%,850px)!important;margin:0 auto!important;
+}
+@media(max-width:640px) {
+    html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-dialog-identity {grid-template-columns:54px minmax(0,1fr);gap:.6rem;}
+    html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-location b {font-size:1.03rem!important;}
+    html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-location span {font-size:.72rem!important;}
+    [class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label {flex:0 0 145px!important;padding:.45rem .6rem!important;min-height:52px!important;}
+    [class*="st-key-sdp77_day_actions_"] [data-testid="stHorizontalBlock"] {gap:.4rem!important;}
+    :is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-2 {min-width:360px!important;}
+    .sdp66-single-category :is(.scroll-podium,.tenuta-podium).sdp77-podium-count-2 {min-width:0!important;}
+}
+</style>""", unsafe_allow_html=True)
+
