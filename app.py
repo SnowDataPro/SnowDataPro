@@ -20095,7 +20095,7 @@ html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] {min-width:0!important;max-width:980px;}
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stHorizontalBlock"] {
     gap:.45rem!important;flex-wrap:nowrap!important;overflow-x:auto!important;align-items:stretch!important;
-    padding:.18rem .1rem .25rem!important;scrollbar-width:thin;scrollbar-color:#42535E #10161D;
+    padding:1.5rem .1rem .25rem!important;scrollbar-width:thin;scrollbar-color:#42535E #10161D;
 }
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stColumn"] {
     flex:1 0 145px!important;min-width:145px!important;max-width:240px!important;
