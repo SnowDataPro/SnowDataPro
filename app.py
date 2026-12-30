@@ -20206,3 +20206,91 @@ st.markdown("""
 }
 </style>
 """, unsafe_allow_html=True)
+
+
+# SnowDataPro v83 — anteprime fotografiche e tecniche centrate nella finestra.
+st.markdown("""
+<style>
+/* Le modali restano centrate senza transform: un discendente fixed deve
+   riferirsi alla finestra, non al contenuto scorrevole della scheda. */
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body
+[role="dialog"]:has(:is([class*="st-key-sdp_race_detail_"],[class*="st-key-sdp_test_detail_"],[class*="st-key-product_dialog_"])) {
+    inset:0!important;
+    margin:auto!important;
+    height:max-content!important;
+    transform:none!important;
+    translate:none!important;
+    will-change:auto!important;
+}
+
+/* Le anteprime foto e i pannelli tecnici usano tutti il centro del viewport.
+   Le regole valgono anche fuori dalle modali e a qualsiasi punto dello scroll. */
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body
+:is(.test-product-hover-preview,.rig-hover-preview,.scroll-podium-tooltip,.tenuta-podium-tooltip,.rig-work-tooltip,.gara-rig-work-tooltip,.gara-product-tooltip) {
+    position:fixed!important;
+    inset:50% auto auto 50%!important;
+    margin:0!important;
+    transform:translate(-50%,-50%)!important;
+    box-sizing:border-box!important;
+    max-width:calc(100vw - 32px)!important;
+    max-height:calc(100vh - 32px)!important;
+    max-height:calc(100dvh - 32px)!important;
+    z-index:2147483647!important;
+    pointer-events:none!important;
+    /* L'animazione di traslazione originale non deve alterare il centro. */
+    transition:opacity .12s ease,visibility .12s ease!important;
+}
+
+/* Foto singole: una superficie quadrata, senza ritagli né deformazioni. */
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body .test-product-hover-preview {
+    width:min(440px,calc(100vw - 32px),calc(100dvh - 32px))!important;
+    height:min(440px,calc(100vw - 32px),calc(100dvh - 32px))!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body .rig-hover-preview {
+    width:min(520px,calc(100vw - 32px))!important;
+    height:min(410px,calc(100dvh - 32px))!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body
+:is(.test-product-hover-preview,.rig-hover-preview) > img {
+    width:100%!important;height:100%!important;
+    max-width:100%!important;max-height:100%!important;
+    object-fit:contain!important;object-position:center!important;
+}
+
+/* I contenitori scrollabili delle tabelle possono avere il proprio stacking
+   context. Al passaggio del mouse, solleviamo solo il ramo dell'anteprima
+   sopra l'intestazione sticky, senza disattivare lo scroll della scheda. */
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body
+:is([data-testid="stElementContainer"],[data-testid="stMarkdownContainer"],[data-testid="stLayoutWrapper"],
+    [data-testid="stVerticalBlock"],[data-testid="stVerticalBlockBorderWrapper"],[data-testid="stHorizontalBlock"],[data-testid="stColumn"],
+    .scroll-test-table-wrap,.tenuta-test-table-wrap,.rig-detail-wrap,.scroll-podium-wrap,.tenuta-podium-wrap,.rig-podium-wrap,.gara-rig-wrap,
+    .podium-result-card,.tenuta-podium-card,.rig-podium-card,.sdp65-gallery,.sdp65-photo):has(:is(.test-product-hover-target,.rig-hover-target,.scroll-podium-hover-wrap,.tenuta-podium-hover-wrap,.rig-work-name-wrap,.gara-rig-work-name-wrap,.gara-prep-hover-wrap,.sdp-race-snow-photo:not([open]) summary):hover
+    > :is(.test-product-hover-preview,.rig-hover-preview,.scroll-podium-tooltip,.tenuta-podium-tooltip,.rig-work-tooltip,.gara-rig-work-tooltip,.gara-product-tooltip,.sdp-race-photo-hover)) {
+    position:relative!important;
+    z-index:2147483000!important;
+    transform:none!important;
+    translate:none!important;
+    filter:none!important;
+    backdrop-filter:none!important;
+    -webkit-backdrop-filter:none!important;
+    contain:none!important;
+    will-change:auto!important;
+    isolation:auto!important;
+}
+
+/* Solo il target originale deve intercettare il mouse, anche quando il
+   pannello centrale si sovrappone al cursore: evita lampeggiamenti. */
+:is(html,#sdp-contrast-priority) body
+:is(.test-product-hover-preview,.rig-hover-preview,.scroll-podium-tooltip,.tenuta-podium-tooltip,.rig-work-tooltip,.gara-rig-work-tooltip,.gara-product-tooltip,.sdp-race-photo-hover) * {
+    pointer-events:none!important;
+}
+
+/* Le foto pista/neve conservano la loro anteprima immersiva a finestra intera. */
+@media(hover:hover) and (pointer:fine) {
+    :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body
+    .sdp-race-snow-photo:not([open]) summary:hover > .sdp-race-photo-hover {
+        z-index:2147483647!important;
+    }
+}
+</style>
+""", unsafe_allow_html=True)
