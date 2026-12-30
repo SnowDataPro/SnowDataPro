@@ -11122,7 +11122,7 @@ def _gara_dialog_contesto_html(gara):
             f'<span class="sdp47-meta-item sdp47-meta-weather" role="group" aria-label="Meteo: {e(meteo, quote=True)}" title="Meteo">{meteo_svg}<span>{e(meteo)}</span></span>')
 
 
-def _gara_archivio_clima_html(gara, *, foto_test_html=None, dati_tecnici_html=""):
+def _gara_archivio_clima_html(gara, *, foto_test_html=None, dati_tecnici_html="", section="all"):
     e = html_escape
     paths = {
         "aria": '<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v8"/>',
@@ -11145,6 +11145,11 @@ def _gara_archivio_clima_html(gara, *, foto_test_html=None, dati_tecnici_html=""
         trend = _gara_trend_html(a, b, schematico=True, umidita=humidity) if a is not None and b is not None else ""
         metric_html.append(f'<div class="sdp-race-metric sdp-race-metric-{family}"><span>{svg}{e(label)}</span>'
                            + _gara_dettaglio_misure_html(fmt(a), fmt(b)) + trend + '</div>')
+    climate_html = ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
+                    '<span>Condizioni climatiche</span></div>'
+                    '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>')
+    if section == "climate":
+        return climate_html + '</div>'
     snow_html = []
     for label, field in [("Origine", "snow_origine"), ("Consistenza", "snow_consistenza"),
                          ("Fondo sottostante", "snow_fondo"), ("Umidità neve", "snow_umidita"),
@@ -11160,11 +11165,11 @@ def _gara_archivio_clima_html(gara, *, foto_test_html=None, dati_tecnici_html=""
     note_html = '<div class="sdp-race-snow-notes">' + note_clima + '</div>' if note_clima else ""
     neve_grid = '<div class="sdp-race-snow-grid">' + ''.join(snow_html) + note_html + '</div>' 
     neve_section = ('<div class="sdp-race-snow-with-photo">' + neve_grid + foto_html + '</div>') if foto_html else neve_grid
-    return ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
-            '<span>Condizioni climatiche</span></div>'
-            '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>' + dati_tecnici_html +
-            '<div class="sdp-race-section-heading sdp-race-snow-heading"><span>Classificazione neve</span></div>'
-            + neve_section + '</div>')
+    snow_section = ('<div class="sdp-race-section-heading sdp-race-snow-heading"><span>Classificazione neve</span></div>'
+                    + neve_section)
+    if section == "details":
+        return '<div class="sdp-race-climate sdp78-technical-snow">' + dati_tecnici_html + snow_section + '</div>'
+    return climate_html + dati_tecnici_html + snow_section + '</div>'
 
 
 def _gara_dialog_intestazione(gara):
@@ -11681,7 +11686,11 @@ def _test65_render_environment(test, kind, technical):
         else:
             items.append(("Zero test di riferimento", f"#{int(ref)}"))
     tech = '<div class="sdp-race-section-heading sdp65-tech-heading"><span>Dati tecnici del test</span></div><div class="sdp65-technical">' + ''.join('<div class="sdp-race-snow-item"><span>'+html_escape(label)+'</span><b>'+html_escape(_testo_pulito(val) or '—')+'</b></div>' for label,val in items) + '</div>'
-    st.markdown(_gara_archivio_clima_html(data, foto_test_html=_test65_gallery(int(data['id'])), dati_tecnici_html=tech), unsafe_allow_html=True)
+    st.markdown(_gara_archivio_clima_html(data, foto_test_html=_test65_gallery(int(data['id'])), dati_tecnici_html=tech, section="details"), unsafe_allow_html=True)
+
+
+def _test78_render_climate(data):
+    st.markdown(_gara_archivio_clima_html(data, section="climate"), unsafe_allow_html=True)
     if any(_gara_temperatura_valore(data.get(a)) is not None and _gara_temperatura_valore(data.get(b)) is not None
            for a,b in (("temperatura_aria","temperatura_aria_finale"),
                        ("temperatura_neve","temperatura_neve_finale"),
@@ -13941,7 +13950,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
     focus = _tenuta_focus_normalizza(focus_test, colonne_attive)
     focus_col = TENUTA_FOCUS_STRATI.get(focus)
     # The note column absorbs remaining width, keeping sticky identifiers aligned.
-    larghezza_minima = 64 + 76 + 70 + 92 + 140 + sum(170 + 3*54 + (54 if c == "Base" else 0) for c in colonne_attive)
+    larghezza_minima = 64 + 76 + 70 + 92 + 170 + sum(235 + 3*60 + (60 if c == "Base" else 0) for c in colonne_attive)
 
     st.markdown(
         f"""
@@ -14001,7 +14010,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
             txt = str(int(round(f))) if abs(f - round(f)) < 1e-9 else f"{f:.1f}"
             return html_escape(txt.replace(".", ",") + suffisso)
         except Exception:
-            t = str(v).strip()
+            t = _testo_pulito(v)
             return html_escape(t) if t else "—"
 
     def _multi_product_cell(record, c):
@@ -14041,14 +14050,14 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
         try:
             pos_txt = str(int(float(pos))) if pos is not None and not pd.isna(pos) else "—"
         except Exception:
-            pos_txt = str(pos or "—")
+            pos_txt = _testo_pulito(pos) or "—"
         try:
             winner = int(float(pos)) == 1
         except Exception:
-            winner = str(pos or "").strip() == "1"
+            winner = _testo_pulito(pos) == "1"
         row_cls = (' class="tenuta-winner"' if winner else '') + (f' data-rank="{pos_txt}"' if pos_txt in ('1','2','3') else '')
-        sci = html_escape(str(record.get("Numero sci") or "—"))
-        note = html_escape(str(record.get("Note") or "—"))
+        sci = html_escape(_testo_pulito(record.get("Numero sci")) or "—")
+        note = html_escape(_testo_pulito(record.get("Note")) or "—")
         cells = []
         for c in colonne_attive:
             cells.append(f'<td class="col-prod{" sdp66-focus" if c == focus_col else ""}">{_multi_product_cell(record, c)}</td>')
@@ -14058,14 +14067,14 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
             try:
                 mac_on = int(float(mac or 0)) != 0
             except Exception:
-                mac_on = bool(mac)
+                mac_on = bool(_testo_pulito(mac))
             cells.append(f'<td class="col-small">{"Sì" if mac_on else "—"}</td>')
             if c == "Base":
                 ferro = record.get("Ferro Base")
                 try:
                     ferro_on = int(float(ferro or 0)) != 0
                 except Exception:
-                    ferro_on = bool(ferro)
+                    ferro_on = bool(_testo_pulito(ferro))
                 cells.append(f'<td class="col-small">{"Sì" if ferro_on else "—"}</td>')
         tenuta = _fmt_num(record.get("Tenuta"))
         scorr = _fmt_num(record.get("Scorrevolezza"))
@@ -15083,12 +15092,12 @@ def _render_tabella_rigature(df_rows, df_comp):
         rid = int(r["id"])
         cells = [
             f'<td class="col-pos">{html_escape(str(r.get("posizione") if not pd.isna(r.get("posizione")) else "—"))}</td>',
-            f'<td class="col-sci">{html_escape(str(r.get("numero_sci") or "—"))}</td>',
+            f'<td class="col-sci">{html_escape(_testo_pulito(r.get("numero_sci")) or "—")}</td>',
         ]
         for i in range(1, max_col + 1):
             c = comp_map.get((rid, i))
             if c:
-                direzione = str(c.get("direzione") or "—").strip() or "—"
+                direzione = _testo_pulito(c.get("direzione")) or "—"
                 hand = "Sì" if bool(int(c.get("hand_drive") or 0)) else "—"
                 zona = _zona_rigatura_testo(c.get("zona_da"), c.get("zona_a"))
             else:
@@ -15099,12 +15108,12 @@ def _render_tabella_rigature(df_rows, df_comp):
                 f'<td class="col-hand">{html_escape(hand)}</td>',
                 f'<td class="col-zone">{html_escape(zona)}</td>',
             ]
-        cells.append(f'<td class="col-note">{html_escape(str(r.get("note") or "—"))}</td>')
+        cells.append(f'<td class="col-note">{html_escape(_testo_pulito(r.get("note")) or "—")}</td>')
         rank = _gara_temperatura_valore(r.get('posizione'))
         attr = f' data-rank="{int(rank)}"' if rank in (1,2,3) else ''
         rows_html.append('<tr'+attr+'>' + ''.join(cells) + '</tr>')
 
-    min_width = 64 + 76 + 140 + max_col * (150 + 78 + 82 + 140)
+    min_width = 64 + 76 + 170 + max_col * (215 + 78 + 82 + 165)
     st.markdown(
         f"""
         <style>
@@ -15895,14 +15904,14 @@ pagina = st.session_state["pagina"]
 
 def _product_cell_html(nome, foto_data=None, foto_mime=None):
     """Cella prodotto compatta: solo nome, con preview grande al passaggio del mouse."""
-    nome_pulito = str(nome or "—").strip() or "—"
+    nome_pulito = _testo_pulito(nome) or "—"
     if nome_pulito == "—":
         return '<div class="test-product-empty">—</div>'
 
     preview_html = ""
-    valore_foto = str(foto_data or "").strip()
+    valore_foto = _testo_pulito(foto_data)
     if valore_foto:
-        mime = str(foto_mime or "image/png").strip() or "image/png"
+        mime = _testo_pulito(foto_mime) or "image/png"
         src = f"data:{html_escape(mime)};base64,{valore_foto}"
         preview_html = (
             f'<div class="test-product-hover-preview"><img src="{src}" alt="{html_escape(nome_pulito)}"></div>'
@@ -16393,7 +16402,7 @@ def _render_test_scorrimento_detail_table(df_righe, tipo_prodotti_testati=None):
             numero_colonne_render += 1
 
     focus_col = {"Test basi":"base", "Test paraffine":"paraffina", "Test top coating":"top_coating", "Test liquidi":"liquido"}.get(_normalizza_tipo_prodotti_test_scorrimento(tipo_prodotti_testati))
-    larghezza_minima = 64 + 76 + 140 + sum(170 if c[1] == "prodotto" else 82 for c in schema_colonne)
+    larghezza_minima = 64 + 76 + 170 + sum(235 if c[1] == "prodotto" else 100 for c in schema_colonne)
 
     st.markdown(
         f"""
@@ -16411,7 +16420,7 @@ def _render_test_scorrimento_detail_table(df_righe, tipo_prodotti_testati=None):
         .scroll-test-table th.col-prodotto, .scroll-test-table td.col-prodotto {{ width: 158px; text-align:center; }}
         .scroll-test-table th.col-tecnica, .scroll-test-table td.col-tecnica {{ width: 108px; text-align:center; }}
         .scroll-test-table th.col-note, .scroll-test-table td.col-note {{ width: 170px; text-align:center; }}
-        .test-product-cell {{min-height: 24px; display: flex; align-items: center; justify-content: center; text-align: center; position: relative;}}
+        .test-product-cell {{min-height: 24px; display: flex; align-items: center; justify-content: flex-start; text-align: left; position: relative;}}
         .test-product-hover-target {{position: relative; display: inline-block; max-width: 100%; cursor: zoom-in; z-index: auto;}}
         .scroll-test-table tr:has(.test-product-hover-target:hover), .scroll-test-table td:has(.test-product-hover-target:hover), .test-product-hover-target:hover {{z-index: 2147483646 !important;}}
         .test-product-hover-preview {{position: fixed; top: 138px; right: 32px; left: auto; bottom: auto; transform: translateY(8px) scale(.97); opacity: 0; visibility: hidden; width: min(410px, 30vw); height: min(410px, 52vh); padding: 14px; background: #ffffff; border: 1px solid #c8d0d7; border-radius: 15px; box-shadow: 0 24px 64px rgba(31,41,51,.34); pointer-events: none; isolation: isolate; z-index: 2147483647 !important; transition: opacity .12s ease, transform .12s ease, visibility .12s ease;}}
@@ -16438,15 +16447,15 @@ def _render_test_scorrimento_detail_table(df_righe, tipo_prodotti_testati=None):
         elif isinstance(posizione, (int, float)) and not pd.isna(posizione):
             pos_txt = str(int(posizione))
         else:
-            pos_txt = str(posizione)
-        numero_sci = html_escape(str(record.get("numero_sci") or "—"))
-        note = html_escape(str(record.get("note") or "—"))
+            pos_txt = _testo_pulito(posizione) or "—"
+        numero_sci = html_escape(_testo_pulito(record.get("numero_sci")) or "—")
+        note = html_escape(_testo_pulito(record.get("note")) or "—")
 
         is_winner = False
         try:
             is_winner = int(float(posizione)) == 1
         except (TypeError, ValueError):
-            is_winner = str(posizione or "").strip() == "1"
+            is_winner = _testo_pulito(posizione) == "1"
 
         row_class = (' class="test-winner"' if is_winner else '') + (f' data-rank="{pos_txt}"' if pos_txt in ('1','2','3') else '')
         posizione_html = f'<span class="winner-position">{html_escape(pos_txt)}</span>' if is_winner else html_escape(pos_txt)
@@ -16456,7 +16465,7 @@ def _render_test_scorrimento_detail_table(df_righe, tipo_prodotti_testati=None):
             if tipo_col == "prodotto":
                 celle.append(f'<td class="col-prodotto{" sdp66-focus" if campo == focus_col else ""}">{_product_cell_html(record.get(campo), record.get(campo_foto), record.get(campo_mime))}</td>')
             else:
-                valore = str(record.get(campo) or "—").strip() or "—"
+                valore = _testo_pulito(record.get(campo)) or "—"
                 celle.append(f'<td class="col-tecnica"><div class="scroll-test-tech">{html_escape(valore)}</div></td>')
 
         righe_html.append(
@@ -17458,8 +17467,37 @@ def _test77_switch_labels(group, kind):
             for i, (t, (title, sub)) in enumerate(zip(group, pairs))}
 
 
+def _test78_order_control(key, default="sci"):
+    options = ["sci", "classifica"]
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = default
+    with st.container(key=f"sdp78_order_{key}"):
+        a, b = st.columns([4, 1.35], vertical_alignment="center")
+        with a:
+            st.markdown('<div class="sdp78-table-label">Preparazioni</div>', unsafe_allow_html=True)
+        with b:
+            return st.selectbox("Ordine della tabella", options,
+                                format_func=lambda x: "Numero sci" if x == "sci" else "Classifica",
+                                key=key, label_visibility="collapsed")
+
+
+def _test78_sorted(df, order, position, ski):
+    if df.empty:
+        return df
+    out = df.copy()
+    out["_sdp78_sort"] = (pd.to_numeric(out[position], errors="coerce")
+                         if order == "classifica" else out[ski].apply(_chiave_ordine_numero_sci))
+    return out.sort_values("_sdp78_sort", na_position="last", kind="stable").drop(columns=["_sdp78_sort"]).reset_index(drop=True)
+
+
+def _test78_duplicate_button(kind, sid):
+    if st.button("Duplica preparazioni", icon=":material/content_copy:",
+                 key=f"sdp78_duplicate_{kind}_{sid}", use_container_width=False,
+                 help="Copia condizioni e preparazioni, ma non classifica, voti o note del risultato."):
+        _test73_start(kind, sid, kind, duplicate=True)
+
+
 def _apri_archivio_test_dialog(group, kind, *, matched=None):
-    # Carica e mostra solo il test selezionato (non tutti i PDF, foto e risultati).
     if isinstance(group, dict):
         group = [group]
     if not group:
@@ -17470,9 +17508,9 @@ def _apri_archivio_test_dialog(group, kind, *, matched=None):
     by_id = dict(zip(ids, group))
     labels = _test77_switch_labels(group, kind)
     default_sid = int(matched[0]["id"])
-    key = f"sdp77_day_choice_{kind}_{gid}"
-    add_open = f"sdp77_add_open_{kind}_{gid}"
-    dest_key = f"sdp77_dest_{kind}_{gid}"
+    key = f"sdp78_day_choice_{kind}_{gid}"
+    add_open = f"sdp78_add_open_{kind}_{gid}"
+    dest_key = f"sdp78_dest_{kind}_{gid}"
     st.session_state[key] = default_sid if default_sid in ids else ids[0]
     st.session_state[add_open] = False
     st.session_state[dest_key] = kind
@@ -17484,50 +17522,59 @@ def _apri_archivio_test_dialog(group, kind, *, matched=None):
               "rig": _render_archivio_test_rig_dettaglio,
               "tenuta": _render_archivio_test_tenuta_dettaglio}[kind]
 
-    @st.dialog("\u200b", width="large")
+    def _select_test(sid):
+        st.session_state[key] = sid
+        st.session_state[add_open] = False
+        for other in ids:
+            st.session_state.pop(f"confirm_delete_{kind}_{other}", None)
+
+    def _toggle_add():
+        st.session_state[add_open] = not st.session_state[add_open]
+
+    @st.dialog("​", width="large")
     def _scheda_test():
-        # Chiavi stabili per tutte le prove della giornata: lo switch resta nello
-        # stesso punto anche quando il contenuto sottostante viene sostituito.
-        with st.container(key=f"sdp_race_detail_test_{kind}_{gid}_v77"):
-            with st.container(key=f"sdp_race_sticky_header_test_{kind}_{gid}_v77"):
-                st.markdown(_test77_day_header(group, kind), unsafe_allow_html=True)
-                if len(group) > 1:
-                    with st.container(key=f"sdp77_test_switch_{kind}_{gid}"):
-                        sid = st.radio("Test della giornata", ids, format_func=lambda x: labels[x],
-                                       key=key, horizontal=True, label_visibility="collapsed")
-                else:
-                    sid = ids[0]
-                if len(matched) < len(group):
-                    st.caption("Sono visibili anche i test della giornata che non corrispondono ai filtri.")
+        sid = st.session_state[key]
+        with st.container(key=f"sdp_race_detail_test_{kind}_{gid}_v78"):
+            with st.container(key=f"sdp_race_sticky_header_test_{kind}_{gid}_v78"):
+                with st.container(key=f"sdp78_title_row_{kind}_{gid}"):
+                    header, action = st.columns([5, 1.2], vertical_alignment="center")
+                    with header:
+                        st.markdown(_test77_day_header(group, kind), unsafe_allow_html=True)
+                    with action:
+                        st.button("Aggiungi test", icon=":material/add:", key=f"sdp78_add_{kind}_{gid}",
+                                  use_container_width=True, on_click=_toggle_add,
+                                  help="Nuova prova con le condizioni del test selezionato.")
+                if len(ids) > 1:
+                    with st.container(key=f"sdp78_switch_{kind}_{gid}"):
+                        tabs = st.columns(len(ids), gap="small")
+                        for col, tid in zip(tabs, ids):
+                            with col:
+                                active = tid == sid
+                                with st.container(key=f"sdp78_tab_{'active' if active else 'idle'}_{kind}_{tid}"):
+                                    st.button(labels[tid], key=f"sdp78_tab_choice_{kind}_{gid}_{tid}",
+                                              type="primary" if active else "secondary", use_container_width=True,
+                                              on_click=_select_test, args=(tid,))
+            if len(matched) < len(group):
+                st.caption("Sono visibili anche i test della giornata che non corrispondono ai filtri.")
+            if st.session_state[add_open]:
+                with st.container(key=f"sdp78_add_panel_{kind}_{gid}"):
+                    a, b = st.columns([3.2, 1.2], vertical_alignment="bottom")
+                    with a:
+                        kinds = [kind] + [k for k in _ARCHIVIO_TEST_TITOLI if k != kind]
+                        destination = st.selectbox("Tipologia nuovo test", kinds,
+                                                   format_func=lambda k: _ARCHIVIO_TEST_TITOLI[k], key=dest_key)
+                    with b:
+                        if st.button("Continua", key=f"sdp78_continue_{kind}_{gid}", use_container_width=True, type="primary"):
+                            _test73_start(destination, sid, kind)
             test = dict(by_id[sid], **_test65_extra(sid))
             title, metodo = _test77_test_parts(test, kind)
-            context = _contesto_test_normalizzato(test.get("contesto_test"))
-            descrizione = " · ".join(filter(None, (title, metodo, context if kind!="zero" else "")))
-            with st.container(key=f"sdp77_day_actions_{kind}_{gid}"):
-                cols = st.columns([3.2, 1.15, 1.45] if kind != "zero" else [3.2, 1.15], vertical_alignment="center")
-                with cols[0]:
-                    st.markdown(
-                        f'<div class="sdp77-active-test"><b>{html_escape(descrizione)}</b>'
-                        '<div class="sdp47-meta-line">' + _gara_dialog_contesto_html(test).replace("Orario inizio gara", "Orario inizio test")
-                        + '</div></div>', unsafe_allow_html=True)
-                with cols[1]:
-                    if st.button("Aggiungi test", icon=":material/add:", key=f"sdp77_add_{kind}_{gid}", use_container_width=True,
-                                 help="Nuova prova con le condizioni del test selezionato."):
-                        st.session_state[add_open] = not st.session_state[add_open]
-                if kind != "zero":
-                    with cols[2]:
-                        if st.button("Duplica preparazioni", key=f"sdp77_duplicate_{kind}_{gid}", use_container_width=True,
-                                     help="Copia condizioni e preparazioni, ma non classifica, voti o note del risultato."):
-                            _test73_start(kind, sid, kind, duplicate=True)
-                if st.session_state[add_open]:
-                    with st.container(key=f"sdp77_add_panel_{kind}_{gid}"):
-                        a, b = st.columns([3.2, 1.2], vertical_alignment="bottom")
-                        with a:
-                            kinds = [kind] + [k for k in _ARCHIVIO_TEST_TITOLI if k != kind]
-                            destination = st.selectbox("Tipologia nuovo test", kinds, format_func=lambda k: _ARCHIVIO_TEST_TITOLI[k], key=dest_key)
-                        with b:
-                            if st.button("Continua", key=f"sdp77_continue_{kind}_{gid}", use_container_width=True, type="primary"):
-                                _test73_start(destination, sid, kind)
+            # La linguetta contiene già categoria, ora e metodo; nessuna ripetizione.
+            descrizione = " · ".join(filter(None, (title, metodo))) if len(ids) == 1 else ""
+            st.markdown('<div class="sdp78-current-meta">' +
+                        (f'<b>{html_escape(descrizione)}</b>' if descrizione else '') +
+                        '<div class="sdp47-meta-line">' +
+                        _gara_dialog_contesto_html(test).replace("Orario inizio gara", "Orario inizio test") +
+                        '</div></div>', unsafe_allow_html=True)
             render(test)
     _scheda_test()
 
@@ -17557,9 +17604,8 @@ def _render_archivio_test_zero_dettaglio(sessione_zero):
     else:
         coppia_label = "—"
 
-    _test65_render_environment(sessione_zero,"zero", [("Paia testati", paia_zero_label), ("Passaggi registrati", int(sessione_zero.get("passaggi_registrati") or 0)), ("Coppia più vicina", coppia_label)])
+    _test78_render_climate(sessione_zero)
 
-    st.markdown("##### Dettaglio zero test")
     st.dataframe(
         df_tabella_zero.style.set_properties(**{"background-color":"#121920", "color":"#F2F5F8"}),
         use_container_width=True,
@@ -17578,7 +17624,7 @@ def _render_archivio_test_zero_dettaglio(sessione_zero):
         },
     )
 
-    st.markdown('<div style="height:0.75rem"></div>', unsafe_allow_html=True)
+    _test65_render_environment(sessione_zero,"zero", [("Paia testati", paia_zero_label), ("Passaggi registrati", int(sessione_zero.get("passaggi_registrati") or 0)), ("Coppia più vicina", coppia_label)])
     _test65_render_conclusions(sessione_zero)
     az1, _, az2 = st.columns([1.2, 4.4, 1.2])
     with az1:
@@ -17672,63 +17718,21 @@ def _render_archivio_test_scroll_dettaglio(test):
     )
     confronto_label = tipo_prodotti_testati_storico.replace("Test ", "", 1).capitalize()
 
-    _test65_render_environment(test,"scroll", [("Oggetto del test", confronto_label), ("Prodotti / combinazioni testati", combinazioni_testate)])
+    _test78_render_climate(test)
 
     if not df_righe.empty:
-        st.markdown("##### Podio test")
-        st.caption(f"{tipo_prodotti_testati_storico} · {combinazioni_testate} preparazioni · Classifica delle preparazioni")
         _render_test_scorrimento_podium(
             df_righe,
             tipo_prodotti_testati_storico,
         )
 
-        st.markdown("##### Dettaglio test")
-
-        ordine_key = f"scroll_history_order_{sid}"
-        if ordine_key not in st.session_state:
-            st.session_state[ordine_key] = "sci"
-
-        ord1, ord2, ord_spacer = st.columns([1.35, 1.15, 4.5])
-        with ord1:
-            if st.button(
-                "↕ Riordina per classifica",
-                use_container_width=True,
-                key=f"scroll_history_rank_{sid}",
-            ):
-                st.session_state[ordine_key] = "classifica"
-                st.rerun(scope="fragment")
-        with ord2:
-            if st.button(
-                "↺ Ordine sci",
-                use_container_width=True,
-                key=f"scroll_history_ski_{sid}",
-            ):
-                st.session_state[ordine_key] = "sci"
-                st.rerun(scope="fragment")
-
-        df_righe_visual = df_righe.copy()
-        if st.session_state.get(ordine_key) == "classifica":
-            df_righe_visual["_pos_sort"] = pd.to_numeric(
-                df_righe_visual["posizione"], errors="coerce"
-            )
-            df_righe_visual = df_righe_visual.sort_values(
-                by=["_pos_sort"], na_position="last", kind="stable"
-            ).drop(columns=["_pos_sort"]).reset_index(drop=True)
-        else:
-            df_righe_visual["_ski_sort"] = df_righe_visual["numero_sci"].apply(
-                _chiave_ordine_numero_sci
-            )
-            df_righe_visual = df_righe_visual.sort_values(
-                by=["_ski_sort"], kind="stable"
-            ).drop(columns=["_ski_sort"]).reset_index(drop=True)
-
-        stato_ordine = (
-            "Classifica per posizione"
-            if st.session_state.get(ordine_key) == "classifica"
-            else "Ordine per numero sci"
-        )
-        st.caption(f"Visualizzazione: {stato_ordine}")
+        ordine = _test78_order_control(f"scroll_history_order_{sid}")
+        df_righe_visual = _test78_sorted(df_righe, ordine, "posizione", "numero_sci")
         _render_test_scorrimento_detail_table(df_righe_visual, tipo_prodotti_testati_storico)
+    else:
+        st.info("Nessuna preparazione registrata.")
+
+    _test65_render_environment(test,"scroll", [("Oggetto del test", confronto_label), ("Prodotti / combinazioni testati", combinazioni_testate)])
 
     st.markdown(
         """
@@ -17823,9 +17827,8 @@ def _render_archivio_test_scroll_dettaglio(test):
         pdf_test_scorrimento = b""
         errore_pdf_test = str(exc)
 
-    st.markdown('<div style="height:0.45rem"></div>', unsafe_allow_html=True)
     _test65_render_conclusions(test)
-    download_c, edit_c, _, delete_c = st.columns([1.2, 1.2, 3.2, 1.2])
+    download_c, edit_c, dup_c, _, delete_c = st.columns([1.2, 1.2, 1.7, 2.3, 1.2])
     with download_c:
         st.download_button(
             "Scarica test",
@@ -17849,6 +17852,8 @@ def _render_archivio_test_scroll_dettaglio(test):
             for k in ["scroll_rods_table_data", "scroll_rods_table_n"]:
                 st.session_state.pop(k, None)
             st.rerun()
+    with dup_c:
+        _test78_duplicate_button("scroll", sid)
     with delete_c:
         if st.button(
             "Elimina test",
@@ -17896,29 +17901,17 @@ def _render_archivio_test_rig_dettaglio(test):
     metodo = _archivio_test_metodo(test, "rig")
     df_rows, df_comp = _carica_righe_test_rigature(sid)
     max_cols = int(df_comp["colonna_numero"].max()) if not df_comp.empty else 0
-    _test65_render_environment(test,"rig", [("Combinazioni testate", len(df_rows)), ("Rigature per sci", max_cols or "—")])
+    _test78_render_climate(test)
 
     if not df_rows.empty:
-        st.markdown("##### Podio test")
         _render_podio_rigature(df_rows, df_comp)
-        st.markdown("##### Dettaglio test")
-        order_key=f"rig_test_history_order_{sid}"
-        if order_key not in st.session_state: st.session_state[order_key]="sci"
-        o1,o2,_=st.columns([1.35,1.15,4.5])
-        with o1:
-            if st.button("↕ Riordina per classifica",use_container_width=True,key=f"rig_hist_rank_{sid}"):
-                st.session_state[order_key]="classifica"; st.rerun(scope="fragment")
-        with o2:
-            if st.button("↺ Ordine sci",use_container_width=True,key=f"rig_hist_ski_{sid}"):
-                st.session_state[order_key]="sci"; st.rerun(scope="fragment")
-        df_vis=df_rows.copy()
-        if st.session_state[order_key]=="classifica":
-            df_vis["_sort"]=pd.to_numeric(df_vis["posizione"],errors="coerce")
-            df_vis=df_vis.sort_values("_sort",na_position="last",kind="stable").drop(columns=["_sort"]).reset_index(drop=True)
-        else:
-            df_vis["_sort"]=df_vis["numero_sci"].apply(_chiave_ordine_numero_sci)
-            df_vis=df_vis.sort_values("_sort",kind="stable").drop(columns=["_sort"]).reset_index(drop=True)
+        ordine = _test78_order_control(f"rig_test_history_order_{sid}")
+        df_vis = _test78_sorted(df_rows, ordine, "posizione", "numero_sci")
         _render_tabella_rigature(df_vis, df_comp)
+    else:
+        st.info("Nessuna preparazione registrata.")
+
+    _test65_render_environment(test,"rig", [("Combinazioni testate", len(df_rows)), ("Rigature per sci", max_cols or "—")])
 
     st.markdown(
         """
@@ -17936,15 +17929,16 @@ def _render_archivio_test_rig_dettaglio(test):
         pdf_rig=_crea_pdf_test_rigature(test,df_rows,df_comp.drop(columns=["foto_data", "foto_mime", "foto_data_2", "foto_mime_2"], errors="ignore")); pdf_err=None
     except Exception as exc:
         pdf_rig=b""; pdf_err=str(exc)
-    st.markdown('<div style="height:0.45rem"></div>',unsafe_allow_html=True)
     _test65_render_conclusions(test)
-    d1,d2,_,d3=st.columns([1.2, 1.2, 3.2, 1.2])
+    d1,d2,dup_c,_,d3=st.columns([1.2, 1.2, 1.7, 2.3, 1.2])
     with d1:
         st.download_button("Scarica test",data=pdf_rig,file_name=_nome_file_pdf_test_rigature(test),mime="application/pdf",icon=":material/download:",use_container_width=False,disabled=bool(pdf_err),key=f"download_rig_test_{sid}")
     with d2:
         if st.button("Modifica test",icon=":material/edit:",use_container_width=False,key=f"edit_rig_history_{sid}"):
             _avvia_modifica_test_rigature(sid)
             st.rerun()
+    with dup_c:
+        _test78_duplicate_button("rig", sid)
     with d3:
         if st.button("Elimina test",icon=":material/delete:",use_container_width=False,key=f"delete_rig_history_{sid}"):
             st.session_state[f"confirm_delete_rig_{sid}"]=True; st.rerun(scope="fragment")
@@ -18044,7 +18038,7 @@ def _render_archivio_test_tenuta_dettaglio(test):
     focus_salvato = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
     focus_storico = _tenuta_focus_normalizza(focus_salvato, cols_attive)
     test["focus_test"] = focus_storico
-    _test65_render_environment(test,"tenuta", [("Preparazioni testate", len(df_det)), ("Oggetto del test", focus_storico)])
+    _test78_render_climate(test)
     visible=["Posizione","Numero sci"]
     for _strato in ["Base","Sciolina","Copertura"]:
         if _strato in cols_attive:
@@ -18054,12 +18048,15 @@ def _render_archivio_test_tenuta_dettaglio(test):
     visible.extend(["Tenuta","Scorrevolezza","Note"])
     visible=[c for c in visible if c in df_det.columns]
     if not df_det.empty:
-        st.markdown("##### Podio test")
-        st.caption(f"{focus_storico} · {len(df_det)} preparazioni · Classifica delle preparazioni")
         _render_test_tenuta_podium(df_det, cols_attive, focus_storico)
 
-    st.markdown("##### Dettaglio test")
-    _render_test_tenuta_detail_table(df_det, cols_attive, focus_storico)
+        ordine = _test78_order_control(f"tenuta_history_order_{sid}", default="classifica")
+        df_vis = _test78_sorted(df_det, ordine, "Posizione", "Numero sci")
+        _render_test_tenuta_detail_table(df_vis, cols_attive, focus_storico)
+    else:
+        st.info("Nessuna preparazione registrata.")
+
+    _test65_render_environment(test,"tenuta", [("Preparazioni testate", len(df_det)), ("Oggetto del test", focus_storico)])
 
     try:
         pdf_tenuta=_crea_pdf_test_tenuta(test, df_det[visible])
@@ -18069,7 +18066,7 @@ def _render_archivio_test_tenuta_dettaglio(test):
         pdf_err=str(exc)
 
     _test65_render_conclusions(test)
-    az1,az2,_,az3=st.columns([1.2, 1.2, 3.2, 1.2])
+    az1,az2,dup_c,_,az3=st.columns([1.2, 1.2, 1.7, 2.3, 1.2])
     with az1:
         st.download_button(
             "Scarica test", data=pdf_tenuta, file_name=_nome_file_pdf_test_tenuta(test),
@@ -18080,6 +18077,8 @@ def _render_archivio_test_tenuta_dettaglio(test):
         if st.button("Modifica test", icon=":material/edit:", use_container_width=False, key=f"edit_tenuta_history_{sid}"):
             _avvia_modifica_test_tenuta(sid)
             st.rerun()
+    with dup_c:
+        _test78_duplicate_button("tenuta", sid)
     with az3:
         if st.button("Elimina test", icon=":material/delete:", use_container_width=False, key=f"delete_tenuta_history_{sid}"):
             st.session_state[f"confirm_delete_tenuta_{sid}"]=True
@@ -20080,106 +20079,116 @@ st.markdown("""<style>
 </style>""", unsafe_allow_html=True)
 
 
-# SnowDataPro v77 — intestazione giornaliera, switch e podi delle schede test.
+# SnowDataPro v78 — schede test: navigazione nativa, risultati prioritari, dettagli compatti.
 st.markdown("""<style>
-html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading {
-    padding:.3rem 2.8rem .25rem 0!important;min-height:0!important;
-    margin:0!important;border:0!important;
+/* Only the detail windows of the four test archives; the race UI is unchanged. */
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_title_row_"] {padding-right:2.4rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading {
+    padding:.15rem 0!important;min-height:0!important;margin:0!important;border:0!important;
 }
-html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading::after {display:none!important;}
-html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-dialog-identity {
-    grid-template-columns:74px minmax(0,1fr);gap:1rem;
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading::after {display:none!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-dialog-identity {grid-template-columns:66px minmax(0,1fr);gap:.8rem;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-date b {font-size:1.75rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location b {font-size:1.3rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location span {margin-top:.18rem;color:#AAB7C2!important;font-size:.81rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp_race_sticky_header_test_"] {gap:.4rem!important;border-bottom:1px solid #293640!important;padding-bottom:.45rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] {min-width:0!important;max-width:980px;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stHorizontalBlock"] {
+    gap:.45rem!important;flex-wrap:nowrap!important;overflow-x:auto!important;align-items:stretch!important;
+    padding:.18rem .1rem .25rem!important;scrollbar-width:thin;scrollbar-color:#42535E #10161D;
 }
-html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-location b {font-size:1.35rem!important;}
-html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-location span {margin-top:.22rem;color:#AAB7C2!important;font-size:.84rem!important;}
-html body [class*="st-key-sdp_race_detail_test_"] [class*="st-key-sdp_race_sticky_header_test_"] {
-    gap:.4rem!important;border-bottom:1px solid #293640!important;
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stColumn"] {
+    flex:1 0 145px!important;min-width:145px!important;max-width:240px!important;
 }
-[class*="st-key-sdp77_test_switch_"] {min-width:0!important;}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] {
-    display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;
-    align-items:stretch!important;gap:.55rem!important;overflow-x:auto!important;
-    padding:.25rem .15rem .4rem!important;scrollbar-width:thin;
-    scrollbar-color:#42535E #10161D;
-}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label {
-    position:relative!important;display:flex!important;align-items:center!important;
-    flex:1 0 165px!important;max-width:290px!important;min-width:0!important;
-    box-sizing:border-box!important;min-height:58px!important;
-    border:1px solid #344650!important;border-radius:8px!important;
-    background:#182129!important;padding:.55rem .85rem!important;margin:0!important;
-    cursor:pointer;white-space:normal!important;
-}
-/* Indicatore radio invisibile ma accessibile alla tastiera; la scheda è l'intero target. */
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label > div:first-child:not(:has([data-testid="stMarkdownContainer"])) {
-    position:absolute!important;opacity:0!important;pointer-events:none!important;
-}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label [data-testid="stMarkdownContainer"] {
-    min-width:0!important;margin:0!important;
-}
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label p {
-    color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;
-    margin:0!important;line-height:1.35!important;font-size:.76rem!important;
-}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label p strong {
-    display:block!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;
-    font-size:.95rem!important;font-weight:650!important;margin-bottom:.17rem;
-}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label p br {display:none!important;}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:hover {border-color:#63838E!important;background:#202D36!important;}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:has(input:checked),
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:has([aria-checked="true"]),
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label[aria-checked="true"] {
-    border-color:#00BED3!important;background:#122C36!important;
-    box-shadow:inset 0 -2px 0 #00BED3!important;
-}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:has(input:checked) strong,
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:has([aria-checked="true"]) strong,
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label[aria-checked="true"] strong {
-    color:#3ADBE8!important;-webkit-text-fill-color:#3ADBE8!important;
-}
-[class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label:focus-within {outline:2px solid #80E7F1!important;outline-offset:-3px!important;}
-.sdp77-active-test {padding:.1rem 0;min-width:0;line-height:1.3;}
-.sdp77-active-test > b {font-size:.91rem;color:#F2F5F8!important;}
-.sdp77-active-test .sdp47-meta-line {margin-top:.28rem!important;font-size:.79rem;}
-.sdp77-active-test .sdp47-meta-item {display:inline-flex!important;align-items:center;gap:.35rem;color:#AAB7C2!important;padding:0 .6rem;}
-.sdp77-active-test .sdp47-meta-item:first-child {padding-left:0;}
-.sdp77-active-test .sdp47-meta-item + .sdp47-meta-item {border-left:1px solid #344650;}
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_day_actions_"] button {
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] {height:100%;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button {
     background:#182129!important;border:1px solid #344650!important;border-radius:7px!important;
-    color:#DDE6ED!important;-webkit-text-fill-color:#DDE6ED!important;box-shadow:none!important;
-    min-height:40px!important;padding:.35rem .65rem!important;height:auto!important;
+    color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;box-shadow:none!important;
+    min-height:49px!important;height:auto!important;padding:.35rem .7rem!important;
+    justify-content:flex-start!important;text-align:left!important;white-space:normal!important;
 }
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_day_actions_"] button :is(p,span,svg) {
-    color:inherit!important;-webkit-text-fill-color:inherit!important;
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button p {margin:0!important;line-height:1.28!important;font-size:.74rem!important;color:inherit!important;-webkit-text-fill-color:inherit!important;text-align:left!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button strong {display:block!important;font-size:.91rem!important;font-weight:650!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;margin-bottom:.1rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button br {display:none!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_active_"] button {background:#122C36!important;border-color:#00BED3!important;box-shadow:inset 0 -2px 0 #00BED3!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_active_"] button strong {color:#3ADBE8!important;-webkit-text-fill-color:#3ADBE8!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button:hover {border-color:#00BED3!important;background:#20323C!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button:focus-visible {outline:2px solid #80E7F1!important;outline-offset:-3px!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is([class*="st-key-sdp78_add_"],[class*="st-key-sdp78_continue_"]) button {
+    border:1px solid #277782!important;background:#122C36!important;color:#37D6E4!important;-webkit-text-fill-color:#37D6E4!important;
+    border-radius:7px!important;min-height:36px!important;height:auto!important;padding:.35rem .55rem!important;box-shadow:none!important;
 }
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_day_actions_"] :is([class*="st-key-sdp77_add_"],[class*="st-key-sdp77_continue_"]) button {
-    border-color:#277782!important;background:#122C36!important;color:#37D6E4!important;-webkit-text-fill-color:#37D6E4!important;
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is([class*="st-key-sdp78_add_"],[class*="st-key-sdp78_continue_"]) button :is(p,svg,span) {color:inherit!important;-webkit-text-fill-color:inherit!important;font-size:.81rem!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is([class*="st-key-sdp78_add_"],[class*="st-key-sdp78_continue_"]) button:hover {border-color:#00BED3!important;background:#20323C!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_add_panel_"] {background:#151E26!important;border:1px solid #344650!important;border-radius:8px!important;padding:.5rem .7rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-current-meta {display:flex;align-items:center;gap:.8rem;margin:.1rem 0;padding:0;line-height:1.2;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-current-meta > b {font-size:.9rem;color:#F2F5F8!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-current-meta .sdp47-meta-line {display:flex;align-items:center;margin:0!important;font-size:.79rem;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-current-meta .sdp47-meta-item:not(.sdp47-meta-weather) {display:none!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-current-meta .sdp47-meta-weather {display:inline-flex!important;align-items:center;gap:.35rem;color:#AAB7C2!important;border:0!important;padding:0!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-current-meta svg {height:15px;width:15px;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [data-testid="stVerticalBlock"] {gap:.65rem;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp-race-climate {padding-top:.25rem!important;margin-bottom:.35rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp65-section {margin-top:.5rem!important;padding-top:.7rem!important;margin-bottom:.35rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp-race-section-heading {margin-bottom:.55rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow {border-top:1px solid #293640;padding-top:.85rem!important;margin-top:.7rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow .sdp65-tech-heading {margin:0 0 .55rem!important;padding:0!important;border:0!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow .sdp-race-snow-heading {margin-top:.9rem!important;padding-top:.85rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow .sdp-race-snow-grid {gap:.8rem 1rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow .sdp-race-snow-notes {margin-top:.45rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-table-label {font-size:.88rem;font-weight:600;color:#F2F5F8;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_order_"] {margin-top:.25rem;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_order_"] [data-testid="stSelectbox"] {min-width:0;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-test-table-wrap,.scroll-test-table-wrap,.rig-detail-table-wrap) {margin-top:0!important;margin-bottom:.4rem!important;}
+/* More space for the actual products, rather than stretching an empty notes column. */
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) :is(.col-prod,.col-prodotto) {width:235px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .rig-detail-table .col-rig {width:215px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .rig-detail-table .col-zone {width:165px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .scroll-test-table .col-tecnica {width:100px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .tenuta-test-table .col-small {width:60px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) .col-note {width:170px!important;min-width:140px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) td:is(.col-prod,.col-prodotto,.col-rig) {text-align:left!important;padding-left:.55rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-test-table,.scroll-test-table,.rig-detail-table) td:is(.col-prod,.col-prodotto,.col-rig) :is(.test-product-cell,.test-product-name,.rig-table-name) {text-align:left!important;}
+/* Compact and centred. Keep the existing hover previews and combinations. */
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-1 {
+    grid-template-columns:minmax(0,1fr)!important;min-width:0!important;width:min(100%,300px)!important;margin:0 auto!important;
 }
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp77_day_actions_"] button:hover {
-    border-color:#00BED3!important;background:#20323C!important;
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-2 {
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;min-width:0!important;width:min(100%,640px)!important;margin:0 auto!important;
 }
-[class*="st-key-sdp77_add_panel_"] {background:#151E26!important;border:1px solid #344650!important;border-radius:8px!important;padding:.6rem .8rem!important;}
-html body [class*="st-key-sdp_race_detail_test_"] .sdp-race-climate {padding-top:.55rem!important;margin-bottom:.85rem!important;}
-html body [class*="st-key-sdp_race_detail_test_"] .sdp65-section {margin-top:1.2rem!important;padding-top:1rem!important;margin-bottom:.7rem!important;}
-html body [class*="st-key-sdp_race_detail_test_"] .sdp-race-section-heading {margin-bottom:.85rem!important;}
-/* I podi incompleti non hanno posti fantasma; sono centrati sul contenuto disponibile. */
-:is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-1 {
-    grid-template-columns:minmax(0,1fr)!important;min-width:0!important;
-    width:min(100%,420px)!important;margin:0 auto!important;
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-3 {
+    width:min(100%,900px)!important;margin:0 auto!important;
 }
-:is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-2 {
-    grid-template-columns:repeat(2,minmax(0,1fr))!important;min-width:0!important;
-    width:min(100%,850px)!important;margin:0 auto!important;
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.scroll-podium,.tenuta-podium,.rig-podium) {gap:.6rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp66-single-category :is(.scroll-podium,.tenuta-podium).sdp77-podium-count-3 {width:min(100%,750px)!important;min-width:0!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-podium-wrap,.scroll-podium-wrap,.rig-podium-wrap) {margin:.1rem 0 .5rem!important;padding:.1rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-podium-grid,.podium-product-grid) :is(img.tenuta-podium-img,img.podium-product-image,.tenuta-podium-placeholder,.podium-product-placeholder) {height:95px!important;max-height:95px!important;margin-bottom:.25rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-podium-grid,.podium-product-grid) :is(.tenuta-podium-single,.podium-single-image) {width:120px!important;height:120px!important;max-height:120px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .rig-pair-images img {height:95px!important;max-height:95px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .rig-pair-images.single img {width:120px!important;height:120px!important;max-height:120px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .tenuta-podium-product.tenuta-podium-plus-before::before {top:48px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-podium-step-first,.podium-step-first,.rig-podium-step-first) {height:52px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-podium-step-second,.podium-step-second,.rig-podium-step-second) {height:38px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-podium-step-third,.podium-step-third,.rig-podium-step-third) {height:26px!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.tenuta-podium-step,.podium-step,.rig-podium-step) {margin:.2rem .1rem 0!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp65-conclusions {margin:.9rem 0 .25rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp66-footer-separator {margin:.65rem 0 .35rem!important;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > style:only-child) {display:none!important;}
+@media(max-width:850px) {
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_title_row_"] [data-testid="stHorizontalBlock"] {gap:.35rem!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_title_row_"] [data-testid="stColumn"]:last-child {min-width:135px!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-2 {min-width:360px!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp66-single-category :is(.scroll-podium,.tenuta-podium).sdp77-podium-count-2 {min-width:0!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [data-testid="stHorizontalBlock"]:has([class*="st-key-sdp78_duplicate_"]) {flex-wrap:wrap!important;gap:.35rem!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [data-testid="stHorizontalBlock"]:has([class*="st-key-sdp78_duplicate_"]) > [data-testid="stColumn"] {flex:0 1 auto!important;min-width:max-content!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [data-testid="stHorizontalBlock"]:has([class*="st-key-sdp78_duplicate_"]) > [data-testid="stColumn"]:nth-child(4) {display:none!important;}
 }
 @media(max-width:640px) {
-    html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-dialog-identity {grid-template-columns:54px minmax(0,1fr);gap:.6rem;}
-    html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-location b {font-size:1.03rem!important;}
-    html body [class*="st-key-sdp_race_detail_test_"] .sdp77-day-heading .sdp-race-location span {font-size:.72rem!important;}
-    [class*="st-key-sdp77_test_switch_"] [role="radiogroup"] > label {flex:0 0 145px!important;padding:.45rem .6rem!important;min-height:52px!important;}
-    [class*="st-key-sdp77_day_actions_"] [data-testid="stHorizontalBlock"] {gap:.4rem!important;}
-    :is(.scroll-podium,.tenuta-podium,.rig-podium).sdp77-podium-count-2 {min-width:360px!important;}
-    .sdp66-single-category :is(.scroll-podium,.tenuta-podium).sdp77-podium-count-2 {min-width:0!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-dialog-identity {grid-template-columns:49px minmax(0,1fr);gap:.5rem;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location b {font-size:1rem!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location span {font-size:.72rem!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stColumn"] {flex:0 0 140px!important;min-width:140px!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_order_"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {min-width:125px!important;}
 }
-</style>""", unsafe_allow_html=True)
 
+</style>""", unsafe_allow_html=True)
