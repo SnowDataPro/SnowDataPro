@@ -4801,22 +4801,6 @@ def _sdp67_normalize_temperature(key, decimals=1):
         pass
 
 
-def _sdp67_step_temperature(key, step, minimum, maximum, decimals):
-    from decimal import Decimal
-    try:
-        n = _sdp67_decimal_value(st.session_state.get(key))
-    except (ValueError, TypeError, OverflowError):
-        return
-    if n is None:
-        n = 0.0
-    n = float(Decimal(str(n)) + Decimal(str(step)))
-    if minimum is not None:
-        n = max(minimum, n)
-    if maximum is not None:
-        n = min(maximum, n)
-    st.session_state[key] = _sdp67_decimal_text(n, decimals)
-
-
 def _sdp67_temperature_text(label, value="", *, key, decimals=1, **kwargs):
     # Per i campi testo già usati nei test: normalizza al commit, accetta entrambi i separatori.
     if key in st.session_state and not isinstance(st.session_state[key], str):
@@ -4827,33 +4811,23 @@ def _sdp67_temperature_text(label, value="", *, key, decimals=1, **kwargs):
 
 def _sdp67_temperature_number(label, *, key, value=None, step=0.1, min_value=None,
                               max_value=None, format="%.1f", placeholder="N/D"):
-    # Il number_input nativo non garantisce il separatore durante la digitazione.
-    # Campo testo con pulsanti +/- e restituzione float, range e N/D invariati.
+    # Campo testo a larghezza piena: separatore italiano, range e N/D invariati.
+    # Il parametro step resta compatibile con le chiamate delle versioni precedenti.
     decimals = 0 if format in {"%.0f", "%d"} else 1
     if key not in st.session_state:
         st.session_state[key] = _sdp67_decimal_text(value, decimals)
     elif not isinstance(st.session_state[key], str):
         st.session_state[key] = _sdp67_decimal_text(st.session_state[key], decimals)
-    with st.container(key="sdp67_decimal_" + key):
-        st.markdown('<div class="sdp67-decimal-label">'+html_escape(label)+'</div>', unsafe_allow_html=True)
-        a, b, c = st.columns([5, 1, 1], gap="small", vertical_alignment="center")
-        with a:
-            raw = st.text_input(label, key=key, placeholder=placeholder, label_visibility="collapsed",
-                                on_change=_sdp67_normalize_temperature, args=(key, decimals))
-        with b:
-            st.button("−", key=key+"_sdp67_minus", help="Diminuisci: "+label, use_container_width=True,
-                      on_click=_sdp67_step_temperature, args=(key, -step, min_value, max_value, decimals))
-        with c:
-            st.button("+", key=key+"_sdp67_plus", help="Aumenta: "+label, use_container_width=True,
-                      on_click=_sdp67_step_temperature, args=(key, step, min_value, max_value, decimals))
-        try:
-            n = _sdp67_decimal_value(raw)
-            if n is not None and ((min_value is not None and n < min_value) or (max_value is not None and n > max_value)):
-                raise ValueError("Valore fuori intervallo.")
-        except (ValueError, TypeError, OverflowError) as exc:
-            st.error(str(exc))
-            return _SDP67_INVALID  # Il salvataggio viene bloccato senza nascondere gli altri campi.
-        return n
+    raw = st.text_input(label, key=key, placeholder=placeholder,
+                        on_change=_sdp67_normalize_temperature, args=(key, decimals))
+    try:
+        n = _sdp67_decimal_value(raw)
+        if n is not None and ((min_value is not None and n < min_value) or (max_value is not None and n > max_value)):
+            raise ValueError("Valore fuori intervallo.")
+    except (ValueError, TypeError, OverflowError) as exc:
+        st.error(str(exc))
+        return _SDP67_INVALID  # Il salvataggio viene bloccato senza nascondere gli altri campi.
+    return n
 
 
 def _numero_opzionale(valore):
@@ -10750,7 +10724,7 @@ def _render_gara_editor(gara_edit_id):
             ("Prodotto", "multi", 2.7, scroll_labels),
             ("Applicazione", "select", 1.1, ["—", "Ferro", "Lana", "Tampone", "Spray"]),
             ("Lavorazione", "select", 1.1, ["—", "Cork", "Fleece"]),
-            ("Lucidatura", "select", 1.1, ["—", "Acciaio", "Crine", "Nylon", "Lana"]),
+            ("Lucidatura", "select", 1.1, ["—", "Acciaio", "Crine", "Nylon", "Lana", "Completa"]),
             ("Note", "text", 1.4, None)], "Aggiungi prodotto", "Nessun prodotto inserito.")
         if tecnica == "Classico":
             st.markdown("#### Scioline di tenuta")
@@ -12051,7 +12025,7 @@ def render_form_test_scorrimento():
 
         opzioni_metodo_app_scorrimento = ["—", "Ferro", "Lana", "Tampone", "Spray"]
         opzioni_lavorazione_scorrimento = ["—", "Cork", "Fleece"]
-        opzioni_lucidatura_scorrimento = ["—", "Acciaio", "Crine", "Nylon", "Lana"]
+        opzioni_lucidatura_scorrimento = ["—", "Acciaio", "Crine", "Nylon", "Lana", "Completa"]
         campi_tecnici_scorrimento = {
             "Base": ["App. Base", "Lav. Base", "Lucid. Base"],
             "Paraffina": ["App. Paraffina", "Lav. Paraffina", "Lucid. Paraffina"],
@@ -12334,7 +12308,7 @@ def render_form_test_scorrimento():
                 default="—",
                 width="small",
                 required=False,
-                help="Lucidatura: Acciaio, Crine, Nylon o Lana.",
+                help="Lucidatura: Acciaio, Crine, Nylon, Lana oppure Completa (Acciaio + Crine + Nylon).",
             )
 
         firma_colonne = "_".join(
@@ -18150,7 +18124,7 @@ with st.container(key="sector_page_content"):
                 )
                 umidita = st.number_input(
                     "Umidità relativa (%)", min_value=0.0, max_value=100.0,
-                    value=70.0, step=1.0
+                    value=70.0, step=1.0, key="sdp82_legacy_humidity"
                 )
             with c3:
                 tipo_neve = st.selectbox(
@@ -20215,3 +20189,20 @@ html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [data-testid="s
 }
 
 </style>""", unsafe_allow_html=True)
+
+
+# SnowDataPro v82 — campi climatici a larghezza piena, senza pulsanti di incremento.
+st.markdown("""
+<style>
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body
+:is(.st-key-gara51_climate,[class*="st-key-sdp75_climate_"],.st-key-sdp82_legacy_humidity)
+[data-testid="stNumberInput"] :is(button,[data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]) {
+    display:none!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body
+:is(.st-key-gara51_climate,[class*="st-key-sdp75_climate_"],.st-key-sdp82_legacy_humidity)
+[data-testid="stNumberInput"] [data-baseweb="input"] {
+    flex:1 1 auto!important;min-width:0!important;width:100%!important;
+}
+</style>
+""", unsafe_allow_html=True)
