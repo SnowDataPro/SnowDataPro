@@ -17552,7 +17552,7 @@ def _apri_archivio_test_dialog(group, kind, *, matched=None):
                                 active = tid == sid
                                 with st.container(key=f"sdp78_tab_{'active' if active else 'idle'}_{kind}_{tid}"):
                                     st.button(labels[tid], key=f"sdp78_tab_choice_{kind}_{gid}_{tid}",
-                                              type="primary" if active else "secondary", use_container_width=True,
+                                              type="primary" if active else "secondary", use_container_width=False,
                                               on_click=_select_test, args=(tid,))
             if len(matched) < len(group):
                 st.caption("Sono visibili anche i test della giornata che non corrispondono ai filtri.")
@@ -20079,7 +20079,7 @@ st.markdown("""<style>
 </style>""", unsafe_allow_html=True)
 
 
-# SnowDataPro v78 — schede test: navigazione nativa, risultati prioritari, dettagli compatti.
+# SnowDataPro v80 — linguette leggere in stile Gara; risultati e azioni invariati.
 st.markdown("""<style>
 /* Only the detail windows of the four test archives; the race UI is unchanged. */
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_title_row_"] {padding-right:2.4rem!important;}
@@ -20092,28 +20092,51 @@ html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-head
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location b {font-size:1.3rem!important;}
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location span {margin-top:.18rem;color:#AAB7C2!important;font-size:.81rem!important;}
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp_race_sticky_header_test_"] {gap:.4rem!important;border-bottom:1px solid #293640!important;padding-bottom:.45rem!important;}
-html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] {min-width:0!important;max-width:980px;}
+/* Linguette della giornata: lo stile leggero delle schede Gara.
+   I pulsanti nativi mantengono lo switch lazy, il focus e la navigazione da tastiera. */
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] {min-width:0!important;max-width:100%!important;}
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stHorizontalBlock"] {
-    gap:.45rem!important;flex-wrap:nowrap!important;overflow-x:auto!important;align-items:stretch!important;
-    padding:1.5rem .1rem .25rem!important;scrollbar-width:thin;scrollbar-color:#42535E #10161D;
+    gap:1.55rem!important;flex-wrap:nowrap!important;overflow-x:auto!important;align-items:stretch!important;
+    padding:1.5rem .15rem .25rem!important;scrollbar-width:thin;scrollbar-color:#42535E #10161D;
 }
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stColumn"] {
-    flex:1 0 145px!important;min-width:145px!important;max-width:240px!important;
+    flex:0 0 auto!important;width:max-content!important;min-width:max-content!important;max-width:none!important;
 }
-html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] {height:100%;}
+html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [class*="st-key-sdp78_tab_"] {height:100%;width:max-content!important;min-width:0!important;}
 :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button {
-    background:#182129!important;border:1px solid #344650!important;border-radius:7px!important;
-    color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;box-shadow:none!important;
-    min-height:49px!important;height:auto!important;padding:.35rem .7rem!important;
-    justify-content:flex-start!important;text-align:left!important;white-space:normal!important;
+    background:transparent!important;border:0!important;border-bottom:2px solid transparent!important;
+    border-radius:0!important;box-shadow:none!important;min-height:43px!important;height:auto!important;
+    width:max-content!important;max-width:none!important;min-width:0!important;
+    color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;
+    padding:.15rem .25rem .52rem!important;justify-content:flex-start!important;
+    text-align:left!important;white-space:nowrap!important;
 }
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button p {margin:0!important;line-height:1.28!important;font-size:.74rem!important;color:inherit!important;-webkit-text-fill-color:inherit!important;text-align:left!important;}
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button strong {display:block!important;font-size:.91rem!important;font-weight:650!important;color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;margin-bottom:.1rem!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button [data-testid="stMarkdownContainer"] {
+    width:100%!important;text-align:left!important;white-space:nowrap!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button p {
+    margin:0!important;line-height:1.35!important;font-size:.73rem!important;font-weight:400!important;
+    color:#899BA8!important;-webkit-text-fill-color:#899BA8!important;text-align:left!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button strong {
+    display:block!important;font-size:.94rem!important;font-weight:500!important;
+    color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;margin-bottom:.12rem!important;
+}
 html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button br {display:none!important;}
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_active_"] button {background:#122C36!important;border-color:#00BED3!important;box-shadow:inset 0 -2px 0 #00BED3!important;}
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_active_"] button strong {color:#3ADBE8!important;-webkit-text-fill-color:#3ADBE8!important;}
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button:hover {border-color:#00BED3!important;background:#20323C!important;}
-:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button:focus-visible {outline:2px solid #80E7F1!important;outline-offset:-3px!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_active_"] button {
+    background:transparent!important;border:0!important;border-bottom:2px solid #00BED3!important;
+    border-radius:0!important;box-shadow:none!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_active_"] button strong {
+    color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;font-weight:600!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_active_"] button p {color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button:hover {
+    background:transparent!important;box-shadow:none!important;border-bottom-color:#536873!important;
+}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_active_"] button:hover {border-bottom-color:#00BED3!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button:hover strong {color:#F2F5F8!important;-webkit-text-fill-color:#F2F5F8!important;}
+:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_tab_"] button:focus-visible {outline:2px solid #80E7F1!important;outline-offset:-2px!important;}
 :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is([class*="st-key-sdp78_add_"],[class*="st-key-sdp78_continue_"]) button {
     border:1px solid #277782!important;background:#122C36!important;color:#37D6E4!important;-webkit-text-fill-color:#37D6E4!important;
     border-radius:7px!important;min-height:36px!important;height:auto!important;padding:.35rem .55rem!important;box-shadow:none!important;
@@ -20187,7 +20210,7 @@ html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [data-testid="s
     html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-dialog-identity {grid-template-columns:49px minmax(0,1fr);gap:.5rem;}
     html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location b {font-size:1rem!important;}
     html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location span {font-size:.72rem!important;}
-    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stColumn"] {flex:0 0 140px!important;min-width:140px!important;}
+    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stHorizontalBlock"] {gap:1rem!important;}
     html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_order_"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {min-width:125px!important;}
 }
 
