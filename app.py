@@ -6128,12 +6128,6 @@ def pagina_trova_prodotto_migliore():
             ) cnt ON cnt.sessione_id = a.sessione_id
             WHERE a.posizione IN (1, 2)
         """)
-        focus_map = {
-            "Test basi": "base_prodotto_id",
-            "Test paraffine": "paraffina_prodotto_id",
-            "Test top coating": "top_coating_prodotto_id",
-            "Test liquidi": "liquido_prodotto_id",
-        }
         campi_prodotti_test = [
             "base_prodotto_id", "paraffina_prodotto_id",
             "top_coating_prodotto_id", "liquido_prodotto_id",
@@ -6154,8 +6148,9 @@ def pagina_trova_prodotto_migliore():
                 continue
             fattore_piazzamento = 1.00 if posizione_evento == 1 else 0.40
 
-            categoria_test = str(rec.get("categoria_test_scorrimento") or "").strip()
-            campo_focus = focus_map.get(categoria_test)
+            categoria_test = _scroll85_tipo_riconosciuto(rec.get("categoria_test_scorrimento"))
+            ruolo_focus = _scroll85_focus_field(categoria_test)
+            campo_focus = ruolo_focus + "_prodotto_id" if ruolo_focus else None
             # Deduplica per sessione/prodotto: se lo stesso prodotto compare in
             # più strati della medesima preparazione classificata, conta una sola volta
             # usando il ruolo più significativo.
@@ -6168,7 +6163,7 @@ def pagina_trova_prodotto_migliore():
                     pid = int(pid)
                 except Exception:
                     continue
-                if categoria_test == "Test combinazioni":
+                if categoria_test == "Combinazioni di prodotti":
                     fattore_ruolo = 0.85
                 elif campo_focus:
                     fattore_ruolo = 1.00 if campo_pid == campo_focus else 0.35
@@ -7280,15 +7275,14 @@ def _catalog_performance_index(categoria):
     sessions = defaultdict(list)
     if categoria == "scorrimento":
         fields = ("base_prodotto_id", "paraffina_prodotto_id", "top_coating_prodotto_id", "liquido_prodotto_id")
-        focus = {"Test basi": fields[0], "Test paraffine": fields[1],
-                 "Test top coating": fields[2], "Test liquidi": fields[3]}
         technical = tuple(f"{role}_{suffix}" for role in ("base", "paraffina", "top_coating", "liquido")
                           for suffix in ("metodo_app", "lavorazione", "lucidatura"))
         rows = leggi_df("""SELECT a.*, s.categoria_test_scorrimento FROM test_scorrimento_aste a
             JOIN sessioni s ON s.id=a.sessione_id""").to_dict("records")
         for r in rows:
             all_ids = pid_set(*(r.get(f) for f in fields))
-            field = focus.get(r.get("categoria_test_scorrimento"))
+            focus_field = _scroll85_focus_field(r.get("categoria_test_scorrimento"))
+            field = focus_field + "_prodotto_id" if focus_field else None
             relevant = pid_set(r.get(field)) if field else all_ids
             signature = signature_fields(r, fields + technical)
             sessions[int(r["sessione_id"])].append((rank_of(r.get("posizione")), all_ids, relevant, signature))
@@ -11753,12 +11747,8 @@ def render_form_test_scorrimento():
         st.session_state["scroll_test_context"] = _contesto_test_normalizzato(edit_scroll_row.get("contesto_test")) or CONTESTI_TEST[0]
         metodo_edit = str(edit_scroll_row.get("tipo_test") or "Asta").replace("Test prodotti scorrimento · ", "").strip()
         st.session_state["scroll_test_method"] = metodo_edit if metodo_edit in ["Asta", "Parallel", "Fotocellula"] else "Asta"
-        tipo_prodotti_edit = str(edit_scroll_row.get("categoria_test_scorrimento") or "").strip()
-        tipologie_prodotti_valide = [
-            "Test liquidi", "Test top coating", "Test paraffine", "Test basi", "Test combinazioni"
-        ]
-        st.session_state["scroll_product_test_type"] = (
-            tipo_prodotti_edit if tipo_prodotti_edit in tipologie_prodotti_valide else "Test combinazioni"
+        st.session_state["scroll_product_test_type"] = _normalizza_tipo_prodotti_test_scorrimento(
+            edit_scroll_row.get("categoria_test_scorrimento")
         )
         try:
             st.session_state["scroll_date"] = pd.to_datetime(edit_scroll_row.get("data")).date()
@@ -11973,41 +11963,47 @@ def render_form_test_scorrimento():
             "I prodotti sono selezionati direttamente dal catalogo SnowDataPro."
         )
 
-        tipologie_prodotti_test = [
-            "Test liquidi",
-            "Test top coating",
-            "Test paraffine",
-            "Test basi",
-            "Test combinazioni",
-        ]
-        if "scroll_product_test_type" not in st.session_state:
-            st.session_state["scroll_product_test_type"] = "Test combinazioni"
+        tipologie_prodotti_test = list(SCROLL85_TIPOLOGIE)
+        # La vecchia voce "Paraffine" comprendeva anche dadi e polveri:
+        # non la trasformiamo automaticamente in "Solide".
+        if edit_scroll_row is not None and _scroll85_tipo_riconosciuto(
+            edit_scroll_row.get("categoria_test_scorrimento")
+        ) == SCROLL85_LEGACY_PARAFFINE:
+            tipologie_prodotti_test.append(SCROLL85_LEGACY_PARAFFINE)
+        tipo_corrente = _normalizza_tipo_prodotti_test_scorrimento(
+            st.session_state.get("scroll_product_test_type")
+        )
+        if tipo_corrente not in tipologie_prodotti_test:
+            tipo_corrente = "Combinazioni di prodotti"
+        if st.session_state.get("scroll_product_test_type") != tipo_corrente:
+            st.session_state["scroll_product_test_type"] = tipo_corrente
         tipologia_prodotti_testati = st.selectbox(
             "Tipologia prodotti testati",
             tipologie_prodotti_test,
             key="scroll_product_test_type",
+            format_func=_scroll85_tipo_label,
             help=(
-                "Indica quali prodotti stai realmente confrontando. La preparazione completa dello sci "
-                "può comunque contenere altre colonne uguali per tutti. Sul podio verranno mostrati "
-                "solo i prodotti della tipologia scelta."
+                "Scegli i prodotti realmente a confronto. Diverse tipologie di prodotti: "
+                "un singolo prodotto testato per sci, anche di categorie differenti. "
+                "Combinazioni di prodotti: confronto fra preparazioni complete, con più strati."
             ),
         )
-        focus_to_column = {
-            "Test liquidi": "Liquido",
-            "Test top coating": "Top coating",
-            "Test paraffine": "Paraffina",
-            "Test basi": "Base",
-            "Test combinazioni": None,
-        }
-        colonna_focus_test = focus_to_column.get(tipologia_prodotti_testati)
-        if colonna_focus_test:
+        colonna_focus_test = _scroll85_focus_role(tipologia_prodotti_testati)
+        def label_colonna_scroll(ruolo):
+            return _scroll85_colonna_label(ruolo, tipologia_prodotti_testati)
+        if tipologia_prodotti_testati == "Diverse tipologie di prodotti":
             st.caption(
-                f"Confronto principale: **{colonna_focus_test}**. Le altre colonne servono a descrivere "
-                "la preparazione completa dello sci e non verranno mostrate sul podio."
+                "Inserisci nella colonna **Prodotto testato** il prodotto a confronto su ciascuno sci "
+                "(ad esempio dado, polvere o solida). Le altre colonne descrivono gli strati di supporto."
+            )
+        elif colonna_focus_test:
+            st.caption(
+                f"Confronto principale: **{label_colonna_scroll(colonna_focus_test)}**. "
+                "Le altre colonne descrivono la preparazione e non verranno mostrate sul podio."
             )
         else:
             st.caption(
-                "Confronto combinazioni: sul podio verrà mostrata l'intera preparazione prodotto dello sci."
+                "Sul podio verranno mostrati tutti i prodotti di ogni preparazione classificata."
             )
 
         numero_aste = st.number_input(
@@ -12072,10 +12068,11 @@ def render_form_test_scorrimento():
             "Colonne della preparazione da inserire",
             colonne_prodotto_disponibili,
             key="scroll_product_columns",
+            format_func=label_colonna_scroll,
             help=(
-                "Scegli quante e quali colonne compongono lo sci durante il test. "
-                "Esempio: per un Test liquidi puoi usare due colonne, 'Top coating' uguale per tutti "
-                "e 'Liquido' diverso per ogni sci."
+                "Scegli quali strati compongono la preparazione. "
+                "Per un confronto fra liquidi puoi includere il Top coating comune "
+                "e il Liquido diverso per ciascuno sci."
             ),
         )
         # Mantiene sempre l'ordine logico delle colonne, indipendentemente
@@ -12087,7 +12084,7 @@ def render_form_test_scorrimento():
         st.caption(
             f"Colonne prodotto visualizzate: {len(colonne_prodotto_attive)}"
             + (
-                " · " + " · ".join(colonne_prodotto_attive)
+                " · " + " · ".join(label_colonna_scroll(c) for c in colonne_prodotto_attive)
                 if colonne_prodotto_attive else " · nessuna selezionata"
             )
         )
@@ -12277,8 +12274,9 @@ def render_form_test_scorrimento():
             "Note": st.column_config.TextColumn("Note", width="large"),
         }
         for colonna_prodotto in colonne_prodotto_attive:
+            label_prodotto_editor = label_colonna_scroll(colonna_prodotto)
             config_editor[colonna_prodotto] = st.column_config.SelectboxColumn(
-                colonna_prodotto,
+                label_prodotto_editor,
                 options=opzioni_tutti_prodotti,
                 width="medium",
                 required=False,
@@ -12287,7 +12285,7 @@ def render_form_test_scorrimento():
             # I tre campi tecnici sono veri menu a tendina editabili riga per riga.
             campo_app, campo_lav, campo_luc = campi_tecnici_scorrimento[colonna_prodotto]
             config_editor[campo_app] = st.column_config.SelectboxColumn(
-                campo_app,
+                f"App. {label_prodotto_editor}",
                 options=opzioni_metodo_app_scorrimento,
                 default="—",
                 width="small",
@@ -12295,7 +12293,7 @@ def render_form_test_scorrimento():
                 help="Metodo di applicazione: Ferro, Lana, Tampone o Spray.",
             )
             config_editor[campo_lav] = st.column_config.SelectboxColumn(
-                campo_lav,
+                f"Lav. {label_prodotto_editor}",
                 options=opzioni_lavorazione_scorrimento,
                 default="—",
                 width="small",
@@ -12303,7 +12301,7 @@ def render_form_test_scorrimento():
                 help="Lavorazione: Cork o Fleece.",
             )
             config_editor[campo_luc] = st.column_config.SelectboxColumn(
-                campo_luc,
+                f"Lucid. {label_prodotto_editor}",
                 options=opzioni_lucidatura_scorrimento,
                 default="—",
                 width="small",
@@ -12376,8 +12374,8 @@ def render_form_test_scorrimento():
                 st.error("Seleziona almeno una colonna prodotto da usare nel test.")
             elif colonna_focus_test and colonna_focus_test not in colonne_prodotto_attive:
                 st.error(
-                    f"Hai selezionato '{tipologia_prodotti_testati}': aggiungi la colonna "
-                    f"'{colonna_focus_test}' alla preparazione del test."
+                    f"Hai selezionato '{_scroll85_tipo_label(tipologia_prodotti_testati)}': aggiungi la colonna "
+                    f"'{label_colonna_scroll(colonna_focus_test)}' alla preparazione del test."
                 )
             elif not str(scroll_luogo or "").strip():
                 st.error("Inserisci il luogo del test.")
@@ -16001,6 +15999,7 @@ def _crea_pdf_test_scorrimento(test, df_righe):
     ]
 
     story.extend(para(v) for v in _test65_pdf_climate(test))
+    story += [para("Tipologia prodotti testati: " + _scroll85_tipo_label(test.get("categoria_test_scorrimento"))), Spacer(1,2*mm)]
     if _contesto_test_normalizzato(test.get("contesto_test")):
         story += [para("Contesto del test: " + _contesto_test_normalizzato(test.get("contesto_test"))), Spacer(1,2*mm)]
 
@@ -16055,7 +16054,8 @@ def _crea_pdf_test_scorrimento(test, df_righe):
         df_pdf["_pos"] = pd.to_numeric(df_pdf["posizione"], errors="coerce")
         df_pdf = df_pdf.sort_values(["_pos"], na_position="last", kind="stable").drop(columns=["_pos"])
 
-    table_data = [[Paragraph(x, header_style) for x in ["Pos.", "Sci", "Base", "Paraffina", "Top coating", "Liquido", "Note"]]]
+    etichetta_principale = _scroll85_colonna_label("Paraffina", test.get("categoria_test_scorrimento"))
+    table_data = [[Paragraph(x, header_style) for x in ["Pos.", "Sci", "Base", etichetta_principale, "Top coating", "Liquido", "Note"]]]
     for _, r in df_pdf.iterrows():
         pos = r.get("posizione")
         pos_txt = "-" if pos is None or (isinstance(pos, float) and pd.isna(pos)) else str(int(float(pos)))
@@ -16096,13 +16096,66 @@ def _crea_pdf_test_scorrimento(test, df_righe):
 
 
 
+# v85 — tipologia del confronto distinta dagli strati della preparazione.
+# Manteniamo i quattro campi DB esistenti: il campo paraffina è lo strato
+# principale anche per solide, polveri e confronti fra singoli prodotti diversi.
+SCROLL85_TIPOLOGIE = (
+    "Basi", "Solide", "Top coating", "Liquidi", "Polveri",
+    "Combinazioni di prodotti", "Diverse tipologie di prodotti",
+)
+SCROLL85_LEGACY_PARAFFINE = "Test paraffine"
+_SCROLL85_ALIASES = {v.casefold(): v for v in SCROLL85_TIPOLOGIE}
+_SCROLL85_ALIASES.update({
+    "test basi": "Basi", "test solide": "Solide",
+    "test top coating": "Top coating", "test liquidi": "Liquidi",
+    "test polveri": "Polveri", "test combinazioni": "Combinazioni di prodotti",
+    "test combinazioni di prodotti": "Combinazioni di prodotti",
+    "test diverse tipologie di prodotti": "Diverse tipologie di prodotti",
+    "test paraffine": SCROLL85_LEGACY_PARAFFINE,
+    "paraffine": SCROLL85_LEGACY_PARAFFINE,
+    "paraffine (storico)": SCROLL85_LEGACY_PARAFFINE,
+})
+_SCROLL85_ROLE = {
+    "Basi": "Base", "Solide": "Paraffina", "Top coating": "Top coating",
+    "Liquidi": "Liquido", "Polveri": "Paraffina",
+    "Diverse tipologie di prodotti": "Paraffina",
+    SCROLL85_LEGACY_PARAFFINE: "Paraffina",
+}
+_SCROLL85_ROLE_FIELD = {
+    "Base": "base", "Paraffina": "paraffina",
+    "Top coating": "top_coating", "Liquido": "liquido",
+}
+
+
+def _scroll85_tipo_riconosciuto(valore):
+    return _SCROLL85_ALIASES.get(_testo_pulito(valore).casefold())
+
+
 def _normalizza_tipo_prodotti_test_scorrimento(valore):
-    valore = str(valore or "").strip()
-    validi = {
-        "Test liquidi", "Test top coating", "Test paraffine",
-        "Test basi", "Test combinazioni"
-    }
-    return valore if valore in validi else "Test combinazioni"
+    return _scroll85_tipo_riconosciuto(valore) or "Combinazioni di prodotti"
+
+
+def _scroll85_tipo_label(valore):
+    tipo = _normalizza_tipo_prodotti_test_scorrimento(valore)
+    return "Paraffine (storico)" if tipo == SCROLL85_LEGACY_PARAFFINE else tipo
+
+
+def _scroll85_focus_role(valore):
+    return _SCROLL85_ROLE.get(_normalizza_tipo_prodotti_test_scorrimento(valore))
+
+
+def _scroll85_focus_field(valore):
+    return _SCROLL85_ROLE_FIELD.get(_scroll85_focus_role(valore))
+
+
+def _scroll85_colonna_label(ruolo, tipo):
+    # Solo l'etichetta cambia: chiavi della tabella, ID prodotto e SQL invariati.
+    if ruolo == "Paraffina":
+        return {
+            "Solide": "Solida", "Polveri": "Polvere",
+            "Diverse tipologie di prodotti": "Prodotto testato",
+        }.get(_normalizza_tipo_prodotti_test_scorrimento(tipo), ruolo)
+    return ruolo
 
 
 # Icone incorporate per hover tecnico test prodotti scorrimento.
@@ -16154,15 +16207,8 @@ def _render_test_scorrimento_podium(df_righe, tipo_prodotti_testati=None):
             pass
         return str(v).strip().lower() not in {"", "none", "nan", "<na>", "—"}
 
-    tipo_focus = _normalizza_tipo_prodotti_test_scorrimento(tipo_prodotti_testati)
-    campi_focus = {
-        "Test basi": {"Base"},
-        "Test paraffine": {"Paraffina"},
-        "Test top coating": {"Top coating"},
-        "Test liquidi": {"Liquido"},
-        "Test combinazioni": {"Base", "Paraffina", "Top coating", "Liquido"},
-    }
-    categorie_podio = campi_focus.get(tipo_focus, campi_focus["Test combinazioni"])
+    ruolo_focus = _scroll85_focus_role(tipo_prodotti_testati)
+    categorie_podio = {ruolo_focus} if ruolo_focus else set(_SCROLL85_ROLE_FIELD)
 
     mappe_attrezzi = {
         "Ferro": SCROLL_FERRO_DATA_URI,
@@ -16187,11 +16233,11 @@ def _render_test_scorrimento_podium(df_righe, tipo_prodotti_testati=None):
         for categoria, nome_key, foto_key, mime_key, app_key, lav_key, luc_key in campi:
             if categoria not in categorie_podio:
                 continue
-            nome = str(record.get(nome_key) or "").strip()
-            if not nome or nome == "—":
+            nome = _testo_pulito(record.get(nome_key))
+            if not _valido(nome):
                 continue
             prodotti.append({
-                "categoria": categoria,
+                "categoria": _scroll85_colonna_label(categoria, tipo_prodotti_testati),
                 "nome": nome,
                 "src": _foto_src(record.get(foto_key), record.get(mime_key)),
                 "applicazione": record.get(app_key),
@@ -16363,6 +16409,7 @@ def _render_test_scorrimento_detail_table(df_righe, tipo_prodotti_testati=None):
     numero_colonne_render = 0
     schema_colonne = []
     for etichetta, campo, campo_foto, campo_mime, _, campo_app, campo_lav, campo_luc in colonne_attive:
+        etichetta = _scroll85_colonna_label(etichetta, tipo_prodotti_testati)
         schema_colonne.append((etichetta, "prodotto", campo, campo_foto, campo_mime))
         numero_colonne_render += 1
         if _colonna_tecnica_usata(campo_app):
@@ -16375,7 +16422,7 @@ def _render_test_scorrimento_detail_table(df_righe, tipo_prodotti_testati=None):
             schema_colonne.append((f"Lucid. {etichetta}", "testo", campo_luc, None, None))
             numero_colonne_render += 1
 
-    focus_col = {"Test basi":"base", "Test paraffine":"paraffina", "Test top coating":"top_coating", "Test liquidi":"liquido"}.get(_normalizza_tipo_prodotti_test_scorrimento(tipo_prodotti_testati))
+    focus_col = _scroll85_focus_field(tipo_prodotti_testati)
     larghezza_minima = 64 + 76 + 170 + sum(235 if c[1] == "prodotto" else 100 for c in schema_colonne)
 
     st.markdown(
@@ -17201,20 +17248,18 @@ def _archivio_test_meta(test, kind):
     metodo = _archivio_test_metodo(test, kind)
     categoria = ""
     if kind == "scroll" and _testo_pulito(test.get("categoria_test_scorrimento")):
-        categoria = _normalizza_tipo_prodotti_test_scorrimento(test.get("categoria_test_scorrimento")).replace("Test ", "", 1).capitalize()
+        categoria = _scroll85_tipo_label(test.get("categoria_test_scorrimento"))
     if kind == "tenuta":
         categoria = _testo_pulito(test.get("focus_test"))
     contesto = _contesto_test_normalizzato(test.get("contesto_test"))
     return " · ".join(filter(None, (metodo if metodo != "—" else _ARCHIVIO_TEST_TITOLI[kind], categoria, contesto)))
 
 
-def _archivio_test_record_match(test, kind, ricerca, stagione, metodo, contesto="Tutti"):
-    if kind != "zero" and contesto != "Tutti":
-        if (_contesto_test_normalizzato(test.get("contesto_test")) or CONTESTI_TEST[0]) != contesto:
-            return False
+def _archivio_test_record_match(test, kind, ricerca, stagione, batteria="Tutti"):
     if stagione != "Tutte le stagioni" and _gara_archivio_stagione(test.get("data")) != stagione:
         return False
-    if metodo != "Tutti" and _archivio_test_metodo(test, kind) != metodo:
+    # Lo Zero test conserva il filtro batteria, distinto dal metodo di prova.
+    if kind == "zero" and batteria != "Tutti" and _archivio_test_metodo(test, kind) != batteria:
         return False
     testo = " ".join((_testo_pulito(test.get("data")), _testo_pulito(test.get("luogo")),
                       _archivio_test_meta(test, kind), _testo_pulito(test.get("zero_modello_sci")),
@@ -17305,23 +17350,18 @@ def _render_archivio_test(df, kind):
             stagione = _archivio_test_select("Stagione", opzioni, prefix+"_season", label_visibility="collapsed", help="Dal 1 luglio al 30 giugno successivo.")
         with c_order:
             ordine = _archivio_test_select("Ordine test", ["Più recenti", "Meno recenti"], prefix+"_order", label_visibility="collapsed")
+        # v84: archivio semplificato, senza filtri metodo o contesto.
+        # Manteniamo il filtro batteria soltanto negli Zero test.
+        batteria = "Tutti"
         if kind == "zero":
             # Le due batterie principali sono sempre selezionabili; eventuali
             # categorie storiche o non specificate restano accessibili.
             principali = ["Batteria prodotti scorrimento", "Batteria rigature manuali"]
             presenti = {_archivio_test_metodo(r, kind) for r in records}
-            metodi = ["Tutti"] + principali + sorted(presenti - set(principali) - {"Tutti"})
-            label_metodo = "Batteria Zero test"
-        else:
-            metodi = ["Tutti"] + sorted({_archivio_test_metodo(r, kind) for r in records})
-            label_metodo = "Metodo test"
-        if st.session_state.get(prefix+"_method") not in metodi:
-            st.session_state[prefix+"_method"] = "Tutti"
-        metodo = st.radio(label_metodo, metodi, horizontal=True, key=prefix+"_method", label_visibility="collapsed")
-        contesto = "Tutti"
-        if kind != "zero":
-            contesto = st.radio("Contesto del test", ["Tutti", "Race Day", "Field Test", "Non specificato"],
-                               horizontal=True, key=prefix+"_context")
+            batterie = ["Tutti"] + principali + sorted(presenti - set(principali) - {"Tutti"})
+            if st.session_state.get(prefix+"_method") not in batterie:
+                st.session_state[prefix+"_method"] = "Tutti"
+            batteria = st.radio("Batteria Zero test", batterie, horizontal=True, key=prefix+"_method", label_visibility="collapsed")
         # I filtri preesistenti restano disponibili, ma non appesantiscono la lista.
         with st.expander("Altri filtri", expanded=False, icon=":material/tune:"):
             luoghi = ["Tutti"] + sorted({_testo_pulito(r.get("luogo")) for r in records} - {"", "Tutti"})
@@ -17345,7 +17385,7 @@ def _render_archivio_test(df, kind):
                 minimo = date_valide.min().date() if not date_valide.empty else date.today()
                 massimo = date_valide.max().date() if not date_valide.empty else date.today()
                 personalizzato = st.date_input("Periodo personalizzato", value=(minimo, massimo), min_value=minimo, max_value=massimo, key=prefix+"_custom", format="DD/MM/YYYY")
-        visibili = [r for r in records if _archivio_test_record_match(r, kind, ricerca, stagione, metodo, contesto)]
+        visibili = [r for r in records if _archivio_test_record_match(r, kind, ricerca, stagione, batteria)]
         if luogo != "Tutti":
             visibili = [r for r in visibili if _testo_pulito(r.get("luogo")) == luogo]
         for campo, valore, tutti in (("snow_consistenza", consistenza, "Tutte"), ("snow_fondo", fondo, "Tutti")):
@@ -17416,7 +17456,7 @@ def _test77_test_parts(test, kind):
         return metodo or "Zero test", "Fotocellule"
     if kind == "scroll":
         raw = _testo_pulito(test.get("categoria_test_scorrimento"))
-        categoria = raw.removeprefix("Test ").capitalize() if raw else "Scorrimento"
+        categoria = _scroll85_tipo_label(raw) if raw else "Scorrimento"
     elif kind == "tenuta":
         raw = _testo_pulito(test.get("focus_test"))
         categoria = raw.removeprefix("Test ").capitalize() if raw else "Scioline di tenuta"
@@ -17690,7 +17730,7 @@ def _render_archivio_test_scroll_dettaglio(test):
     tipo_prodotti_testati_storico = _normalizza_tipo_prodotti_test_scorrimento(
         test.get("categoria_test_scorrimento")
     )
-    confronto_label = tipo_prodotti_testati_storico.replace("Test ", "", 1).capitalize()
+    confronto_label = _scroll85_tipo_label(tipo_prodotti_testati_storico)
 
     _test78_render_climate(test)
 
