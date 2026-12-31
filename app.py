@@ -17255,6 +17255,99 @@ def _archivio_test_meta(test, kind):
     return " · ".join(filter(None, (metodo if metodo != "—" else _ARCHIVIO_TEST_TITOLI[kind], categoria, contesto)))
 
 
+# v87 — riepilogo della neve nell'archivio test, senza modifiche ai dati salvati.
+_TEST87_SNOW_FIELDS = (
+    ("snow_origine", "Origine"),
+    ("snow_forma_grano", "Forma grano"),
+    ("snow_granulometria", "Granulometria"),
+    ("snow_umidita", "Umidità neve"),
+    ("snow_consistenza", "Consistenza"),
+    ("snow_fondo", "Fondo sottostante"),
+    ("snow_caratteristiche", "Caratteristiche"),
+)
+_TEST87_EMPTY_SNOW = {"", "n/d", "n.d.", "n.d", "nd", "n/a", "—", "-", "non disponibile",
+                     "non specificato", "non specificata", "nan", "none", "<na>"}
+
+
+def _test87_snow_values(test, field, group_name):
+    """Legge tutte le selezioni, incluse le vecchie codifiche e la voce Tutte."""
+    raw = _testo_pulito(test.get(field))
+    options = SNOW_OPTION_GROUPS_STANDARD[group_name]
+    standard = {v.casefold(): v for v in options}
+    values = []
+    for value in raw.split(","):
+        value = " ".join(value.split())
+        folded = value.casefold()
+        if folded in _TEST87_EMPTY_SNOW:
+            continue
+        if folded in {"tutte", "tutti"}:
+            values.extend(options)
+        else:
+            values.append(standard.get(folded, value))
+    if group_name == "Forma grano":
+        values = _normalizza_forma_grano_valori(values)
+    elif group_name == "Umidità neve":
+        values = _normalizza_umidita_neve_valori(values)
+    elif group_name == "Consistenza":
+        values = [
+            item
+            for value in values
+            for item in (["Soffice", "Sfarinata"]
+                         if value.casefold() in {"soffice / sfarinata", "sfarinata / soffice"}
+                         else [value])
+        ]
+    # Conserva i valori storici non riconosciuti invece di cancellarli.
+    return tuple(dict.fromkeys(value.casefold() for value in values
+                               if value.casefold() not in _TEST87_EMPTY_SNOW))
+
+
+def _test87_snow_label(field, value):
+    if field == "snow_fondo":
+        return value if value.startswith("fondo ") else "fondo " + value
+    if value == "mista":
+        if field == "snow_forma_grano":
+            return "grano misto"
+        if field == "snow_granulometria":
+            return "granulometria mista"
+    return value
+
+
+def _test87_snow_meta(group):
+    """Mostra soltanto le caratteristiche comuni ai test della scheda.
+    Un dato mancante non equivale a una variazione osservata della neve.
+    """
+    if not group:
+        return "Neve non classificata"
+    profiles = [
+        {field: _test87_snow_values(test, field, group_name)
+         for field, group_name in _TEST87_SNOW_FIELDS}
+        for test in group
+    ]
+    if not any(values for profile in profiles for values in profile.values()):
+        return "Neve non classificata"
+    parts = []
+    variabile = False
+    parziale = False
+    for field, _ in _TEST87_SNOW_FIELDS:
+        sets = [set(profile[field]) for profile in profiles]
+        observed = {frozenset(values) for values in sets if values}
+        if len(observed) > 1:
+            variabile = True
+        if observed and any(not values for values in sets):
+            parziale = True
+        common = set.intersection(*sets)
+        labels = [_test87_snow_label(field, value)
+                  for value in profiles[0][field] if value in common]
+        if labels:
+            parts.append(", ".join(labels))
+    meta = "Neve " + " · ".join(parts) if parts else "Neve"
+    if variabile:
+        meta += " · condizioni variabili"
+    if parziale:
+        meta += " · classificazione parziale"
+    return meta if parts or variabile or parziale else "Neve non classificata"
+
+
 def _archivio_test_record_match(test, kind, ricerca, stagione, batteria="Tutti"):
     if stagione != "Tutte le stagioni" and _gara_archivio_stagione(test.get("data")) != stagione:
         return False
@@ -17263,14 +17356,17 @@ def _archivio_test_record_match(test, kind, ricerca, stagione, batteria="Tutti")
         return False
     testo = " ".join((_testo_pulito(test.get("data")), _testo_pulito(test.get("luogo")),
                       _archivio_test_meta(test, kind), _testo_pulito(test.get("zero_modello_sci")),
+                      _test87_snow_meta([test]),
+                      " ".join(", ".join(_test87_snow_values(test, field, group_name))
+                               for field, group_name in _TEST87_SNOW_FIELDS),
                       _ARCHIVIO_TEST_TITOLI[kind]))
     return not ricerca or ricerca.strip().casefold() in testo.casefold()
 
 
 def _archivio_test_riga_html(test, kind):
-    # Riutilizza esattamente il renderer delle gare, senza temperature.
+    # Riutilizza l'impaginazione delle gare ma con il riepilogo neve.
     return _gara_archivio_riga_html({"data": test.get("data"), "luogo": test.get("luogo"),
-                                    "tecnica": _archivio_test_meta(test, kind)})
+                                    "tecnica": _test87_snow_meta([test])})
 
 
 def _archivio_test_select(label, options, key, **kwargs):
@@ -17314,13 +17410,7 @@ def _test73_group_archive(records):
 
 
 def _test73_group_meta(group, kind):
-    if len(group) == 1:
-        return " · ".join(filter(None, (_archivio_test_meta(group[0], kind), _test73_time(group[0]))))
-    times = sorted({_test73_time(t) for t in group} - {""})
-    orari = (times[0] + " – " + times[-1]) if len(times) > 1 else (times[0] if times else "")
-    contesti = list(dict.fromkeys(_contesto_test_normalizzato(t.get("contesto_test")) for t in group))
-    contesti = " / ".join(c for c in contesti if c) if kind != "zero" else ""
-    return " · ".join(filter(None, (f"{len(group)} test", orari, contesti)))
+    return _test87_snow_meta(group)
 
 
 def _test73_group_row(group, kind):
@@ -17345,7 +17435,7 @@ def _render_archivio_test(df, kind):
             opzioni.append(nd)
         c_search, c_season, c_order = st.columns([2.5, 1.35, 1.3])
         with c_search:
-            ricerca = st.text_input("Cerca test o località", placeholder="Cerca test o località…", key=prefix+"_search", label_visibility="collapsed")
+            ricerca = st.text_input("Cerca test, località o neve", placeholder="Cerca test, località o neve…", key=prefix+"_search", label_visibility="collapsed")
         with c_season:
             stagione = _archivio_test_select("Stagione", opzioni, prefix+"_season", label_visibility="collapsed", help="Dal 1 luglio al 30 giugno successivo.")
         with c_order:
@@ -17362,46 +17452,9 @@ def _render_archivio_test(df, kind):
             if st.session_state.get(prefix+"_method") not in batterie:
                 st.session_state[prefix+"_method"] = "Tutti"
             batteria = st.radio("Batteria Zero test", batterie, horizontal=True, key=prefix+"_method", label_visibility="collapsed")
-        # I filtri preesistenti restano disponibili, ma non appesantiscono la lista.
-        with st.expander("Altri filtri", expanded=False, icon=":material/tune:"):
-            luoghi = ["Tutti"] + sorted({_testo_pulito(r.get("luogo")) for r in records} - {"", "Tutti"})
-            cols = st.columns(4 if kind == "zero" else 2)
-            with cols[0]:
-                luogo = _archivio_test_select("Luogo", luoghi, prefix+"_place")
-            with cols[1]:
-                periodi = ["Tutti", "Ultimi 15 giorni", "Ultimi 30 giorni", "Ultimi 90 giorni"]
-                if kind == "zero":
-                    periodi.append("Periodo personalizzato")
-                periodo = _archivio_test_select("Intervallo", periodi, prefix+"_period")
-            consistenza, fondo = "Tutte", "Tutti"
-            if kind == "zero":
-                with cols[2]:
-                    consistenza = _archivio_test_select("Consistenza superficiale", ["Tutte"] + _snow_option_groups_standard()["Consistenza"], prefix+"_consistenza")
-                with cols[3]:
-                    fondo = _archivio_test_select("Fondo sottostante", ["Tutti"] + _snow_option_groups_standard()["Fondo sottostante"], prefix+"_fondo")
-            personalizzato = None
-            if periodo == "Periodo personalizzato":
-                date_valide = pd.to_datetime(df["data"], errors="coerce").dropna()
-                minimo = date_valide.min().date() if not date_valide.empty else date.today()
-                massimo = date_valide.max().date() if not date_valide.empty else date.today()
-                personalizzato = st.date_input("Periodo personalizzato", value=(minimo, massimo), min_value=minimo, max_value=massimo, key=prefix+"_custom", format="DD/MM/YYYY")
+        # v86: solo ricerca, stagione, ordine e (per Zero test) batteria.
+        # Nessun filtro avanzato, neppure se selezionato in una versione precedente.
         visibili = [r for r in records if _archivio_test_record_match(r, kind, ricerca, stagione, batteria)]
-        if luogo != "Tutti":
-            visibili = [r for r in visibili if _testo_pulito(r.get("luogo")) == luogo]
-        for campo, valore, tutti in (("snow_consistenza", consistenza, "Tutte"), ("snow_fondo", fondo, "Tutti")):
-            if valore != tutti:
-                visibili = [r for r in visibili if {valore, "Tutte"} & {v.strip() for v in _testo_pulito(r.get(campo)).split(",")}]
-        limiti = None
-        if periodo in ("Ultimi 15 giorni", "Ultimi 30 giorni", "Ultimi 90 giorni"):
-            giorni = int(periodo.split()[1]); oggi = pd.Timestamp.today().normalize()
-            limiti = (oggi-pd.Timedelta(days=giorni-1), oggi)
-        elif isinstance(personalizzato, (tuple,list)) and len(personalizzato) == 2:
-            limiti = tuple(sorted(pd.Timestamp(d).normalize() for d in personalizzato))
-        if limiti is not None:
-            def _nel_periodo(r):
-                d = pd.to_datetime(r.get("data"), errors="coerce")
-                return pd.notna(d) and limiti[0] <= d.normalize() <= limiti[1]
-            visibili = [r for r in visibili if _nel_periodo(r)]
         groups = _test73_group_archive(records)
         matches = _test73_group_archive(visibili)
         keys = list(matches)
@@ -17424,7 +17477,7 @@ def _render_archivio_test(df, kind):
                     if len(matches[group_key]) != len(group):
                         st.caption(f"{len(matches[group_key])} di {len(group)} test corrispondono ai filtri")
                 with c_open:
-                    if st.button("Apri scheda" if len(group) > 1 else "Apri test", key=f"sdp_race_open_test_{kind}_{sid}", icon=":material/chevron_right:", use_container_width=True):
+                    if st.button(f"Apri {len(group)} test" if len(group) > 1 else "Apri test", key=f"sdp_race_open_test_{kind}_{sid}", icon=":material/chevron_right:", use_container_width=True):
                         scelta = (group, matches[group_key])
         if scelta is not None:
             _apri_archivio_test_dialog(scelta[0], kind, matched=scelta[1])
