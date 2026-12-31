@@ -11028,7 +11028,7 @@ def _gara_archivio_note_html(label, value, *, preparazione=False):
             f'<div>{html_escape(value)}</div></div>')
 
 
-def _gara_dettaglio_misure_html(a, b):
+def _gara_dettaglio_misure_html(a, b, *, compact_partial=False):
     """Valori iniziale/finale etichettati separatamente, senza misure inventate."""
     e = html_escape
     if a == b == "N/D":
@@ -11039,12 +11039,15 @@ def _gara_dettaglio_misure_html(a, b):
         cls = " sdp-race-missing" if value == "N/D" else ""
         return (f'<div class="sdp-race-detail-value{cls}"><b>{e(value)}</b>'
                 f'<span class="sdp-race-detail-endpoint">{label}</span></div>')
+    if compact_partial and (a == "N/D" or b == "N/D"):
+        value, label = (b, "Fine · Inizio N/D") if a == "N/D" else (a, "Inizio · Fine N/D")
+        return '<div class="sdp-race-detail-pair sdp89-partial-pair">' + endpoint(value, label) + '</div>'
     arrow = ('<svg class="sdp-race-pair-arrow" aria-hidden="true" viewBox="0 0 32 18" fill="none">'
              '<path d="M2 9H28M21 2L28 9L21 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
     return '<div class="sdp-race-detail-pair">' + endpoint(a, "Inizio") + arrow + endpoint(b, "Fine") + '</div>'
 
 
-def _gara_dialog_contesto_html(gara):
+def _gara_dialog_contesto_html(gara, *, include_time=True, time_label="Orario inizio gara", weather_label="Meteo"):
     e = html_escape
     ora = _testo_pulito(gara.get("ora"))[:5] or "N/D"
     meteo = _testo_pulito(gara.get("meteo")) or "N/D"
@@ -11079,11 +11082,11 @@ def _gara_dialog_contesto_html(gara):
     if not meteo_svg:
         meteo_svg = ('<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
                      'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + paths["meteo"] + '</svg>')
-    return (f'<span class="sdp47-meta-item" role="group" aria-label="Orario inizio gara: {e(ora, quote=True)}" title="Orario inizio gara">{clock_svg}<span>{e(ora)}</span></span>'
-            f'<span class="sdp47-meta-item sdp47-meta-weather" role="group" aria-label="Meteo: {e(meteo, quote=True)}" title="Meteo">{meteo_svg}<span>{e(meteo)}</span></span>')
+    time_html = (f'<span class="sdp47-meta-item" role="group" aria-label="{e(time_label, quote=True)}: {e(ora, quote=True)}" title="{e(time_label, quote=True)}">{clock_svg}<span>{e(ora)}</span></span>' if include_time else "")
+    return (time_html + f'<span class="sdp47-meta-item sdp47-meta-weather" role="group" aria-label="{e(weather_label, quote=True)}: {e(meteo, quote=True)}" title="{e(weather_label, quote=True)}">{meteo_svg}<span>{e(meteo)}</span></span>')
 
 
-def _gara_archivio_clima_html(gara, *, foto_test_html=None, dati_tecnici_html="", section="all"):
+def _gara_archivio_clima_html(gara, *, foto_test_html=None, dati_tecnici_html="", section="all", compact_partial=False):
     e = html_escape
     paths = {
         "aria": '<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v8"/>',
@@ -11105,7 +11108,7 @@ def _gara_archivio_clima_html(gara, *, foto_test_html=None, dati_tecnici_html=""
         family = "humidity" if humidity else "temperature"
         trend = _gara_trend_html(a, b, schematico=True, umidita=humidity) if a is not None and b is not None else ""
         metric_html.append(f'<div class="sdp-race-metric sdp-race-metric-{family}"><span>{svg}{e(label)}</span>'
-                           + _gara_dettaglio_misure_html(fmt(a), fmt(b)) + trend + '</div>')
+                           + _gara_dettaglio_misure_html(fmt(a), fmt(b), compact_partial=compact_partial) + trend + '</div>')
     climate_html = ('<div class="sdp-race-climate"><div class="sdp-race-section-heading">'
                     '<span>Condizioni climatiche</span></div>'
                     '<div class="sdp-race-metrics">' + ''.join(metric_html) + '</div>')
@@ -11651,7 +11654,7 @@ def _test65_render_environment(test, kind, technical):
 
 
 def _test78_render_climate(data):
-    st.markdown(_gara_archivio_clima_html(data, section="climate"), unsafe_allow_html=True)
+    st.markdown(_gara_archivio_clima_html(data, section="climate", compact_partial=True), unsafe_allow_html=True)
     if any(_gara_temperatura_valore(data.get(a)) is not None and _gara_temperatura_valore(data.get(b)) is not None
            for a,b in (("temperatura_aria","temperatura_aria_finale"),
                        ("temperatura_neve","temperatura_neve_finale"),
@@ -17530,21 +17533,30 @@ def _render_archivio_test(df, kind):
             _apri_archivio_test_dialog(scelta[0], kind, matched=scelta[1])
 
 
-def _test77_day_header(group, kind):
-    """Un'unica intestazione per la giornata, indipendente dal test selezionato."""
+def _test77_day_header(group, kind, selected=None):
+    """Intestazione test con lo stesso blocco data/località e metadati delle Gare."""
+    e = html_escape
+    selected = group[0] if selected is None else selected
     giorno, mese, anno = _gara_archivio_data(group[0].get("data"))
     luogo = _testo_pulito(group[0].get("luogo")) or "Località non indicata"
-    times = sorted({_test73_time(t) for t in group} - {""})
-    orari = " – ".join((times[0], times[-1])) if len(times) > 1 else (times[0] if times else "Ora N/D")
-    contesti = list(dict.fromkeys(_contesto_test_normalizzato(t.get("contesto_test")) or "Non specificato" for t in group))
-    contesto = contesti[0] if len(contesti) == 1 and contesti[0] != "Non specificato" else ("Contesti misti" if len(contesti) > 1 else "")
-    meta = " · ".join(filter(None, (f"{len(group)} test", orari, contesto if kind != "zero" else "")))
+    periodo = " ".join(filter(None, (mese, anno)))
+    single = len(group) == 1
+    title, metodo = _test77_test_parts(selected, kind)
+    # Per un solo test l'oggetto e il metodo sono nella stessa riga del meteo.
+    # Per più prove i dettagli individuali sono nelle linguette: niente duplicati.
+    meta = " · ".join(filter(None, (title, metodo))) if single else f"{len(group)} test"
+    contesto = _contesto_test_normalizzato(selected.get("contesto_test"))
+    context_html = (f'<span class="sdp47-meta-item" title="Contesto del test"><span>{e(contesto)}</span></span>'
+                    if single and kind != "zero" and contesto else "")
     return (
         '<div class="sdp-race-dialog-heading sdp77-day-heading">'
-        '<div class="sdp-race-dialog-identity" role="heading" aria-level="2">'
-        f'<div class="sdp-race-date"><b>{html_escape(giorno)}</b><span>{html_escape(" ".join(filter(None, (mese, anno))))}</span></div>'
-        f'<div class="sdp-race-location"><b>{html_escape(luogo)}</b><span>{html_escape(meta)}</span></div>'
-        '</div></div>'
+        f'<div class="sdp-race-dialog-identity" role="heading" aria-level="2" aria-label="{e(" · ".join(filter(None,(giorno + " " + periodo, luogo, meta))), quote=True)}">'
+        f'<div class="sdp-race-date"><b>{e(giorno)}</b><span>{e(periodo)}</span></div>'
+        f'<div class="sdp-race-location"><b>{e(luogo)}</b><div class="sdp47-meta-line">'
+        f'<span class="sdp47-meta-item sdp47-meta-technique">{e(meta)}</span>' + context_html
+        + _gara_dialog_contesto_html(selected, include_time=single, time_label="Orario inizio test",
+                                      weather_label="Meteo" if single else "Meteo del test selezionato")
+        + '</div></div></div></div>'
     )
 
 
@@ -17653,7 +17665,7 @@ def _apri_archivio_test_dialog(group, kind, *, matched=None):
                 with st.container(key=f"sdp78_title_row_{kind}_{gid}"):
                     header, action = st.columns([5, 1.2], vertical_alignment="center")
                     with header:
-                        st.markdown(_test77_day_header(group, kind), unsafe_allow_html=True)
+                        st.markdown(_test77_day_header(group, kind, by_id[sid]), unsafe_allow_html=True)
                     with action:
                         st.button("Aggiungi test", icon=":material/add:", key=f"sdp78_add_{kind}_{gid}",
                                   use_container_width=True, on_click=_toggle_add,
@@ -17681,14 +17693,6 @@ def _apri_archivio_test_dialog(group, kind, *, matched=None):
                         if st.button("Continua", key=f"sdp78_continue_{kind}_{gid}", use_container_width=True, type="primary"):
                             _test73_start(destination, sid, kind)
             test = dict(by_id[sid], **_test65_extra(sid))
-            title, metodo = _test77_test_parts(test, kind)
-            # La linguetta contiene già categoria, ora e metodo; nessuna ripetizione.
-            descrizione = " · ".join(filter(None, (title, metodo))) if len(ids) == 1 else ""
-            st.markdown('<div class="sdp78-current-meta">' +
-                        (f'<b>{html_escape(descrizione)}</b>' if descrizione else '') +
-                        '<div class="sdp47-meta-line">' +
-                        _gara_dialog_contesto_html(test).replace("Orario inizio gara", "Orario inizio test") +
-                        '</div></div>', unsafe_allow_html=True)
             render(test)
     _scheda_test()
 
@@ -20432,3 +20436,7 @@ st.markdown("""<style>
 }
 .scroll88-mix-preview .scroll88-preview-grid {max-height:calc(100dvh - 64px);}
 </style>""",unsafe_allow_html=True)
+
+
+# SnowDataPro v89 — coerenza grafica fra schede Gara e Test (solo modali Test).
+st.markdown('<style>\n/* Coerenza con la scheda Gare: stesse proporzioni, stesse icone e metadati. */\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading {\n    min-height:64px!important; padding:.45rem 0 .45rem!important; margin:0!important;\n    border:0!important; grid-template-columns:minmax(0,1fr)!important; gap:0!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-dialog-identity {\n    grid-template-columns:86px minmax(0,1fr)!important;gap:1.15rem!important;align-items:center;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-date b {font-size:1.9rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location > b {font-size:1.42rem!important;line-height:1.3!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-line {\n    display:flex!important;align-items:center!important;flex-wrap:wrap!important;gap:.38rem 0!important;margin-top:.32rem!important;min-width:0!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-item {\n    display:inline-flex!important;align-items:center!important;gap:.38rem!important;min-width:0!important;max-width:100%;\n    margin:0!important;padding:0 .72rem!important;line-height:1.35!important;font-size:.88rem!important;font-weight:400!important;\n    color:#AAB7C2!important;-webkit-text-fill-color:#AAB7C2!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-item:first-child {padding-left:0!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-item + .sdp47-meta-item {border-left:1px solid #344650!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-item > span {\n    display:inline!important;margin:0!important;padding:0!important;font:inherit!important;color:inherit!important;-webkit-text-fill-color:inherit!important;overflow-wrap:anywhere;min-width:0;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-item svg {width:17px!important;height:17px!important;flex:0 0 17px!important;color:#AAB7C2!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp_race_sticky_header_test_"] {\n    gap:.4rem!important;border-bottom:0!important;padding-bottom:.75rem!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stHorizontalBlock"] {\n    padding:1.05rem .15rem .3rem!important;gap:1.55rem!important;\n}\n/* Ripristina la spaziatura ariosa delle Gare; i risultati restano il primo contenuto dopo il clima. */\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp-race-climate:not(.sdp78-technical-snow) {padding-top:1.25rem!important;margin-bottom:.6rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp-race-section-heading {margin-bottom:1.35rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp65-section {\n    margin-top:.85rem!important;padding-top:1.35rem!important;margin-bottom:.8rem!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow {\n    padding-top:1.35rem!important;margin-top:1.1rem!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow .sdp65-tech-heading {margin-bottom:1.1rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow .sdp-race-snow-heading {margin-top:1.6rem!important;padding-top:1.35rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp78-technical-snow .sdp-race-snow-grid {gap:1.1rem 1.15rem!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp89-partial-pair .sdp-race-detail-endpoint {white-space:normal!important;}\n/* Finitura delle immagini e basi del podio, senza modificare anteprime o classifiche. */\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.podium-product-image,.tenuta-podium-img,.rig-pair-images img,.scroll88-podium-mix img) {\n    border-radius:6px!important;object-fit:contain!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.podium-step,.tenuta-podium-step,.rig-podium-step) {border-radius:5px!important;}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is(.scroll-podium-wrap,.tenuta-podium-wrap,.rig-podium-wrap) {margin:.3rem 0 .8rem!important;}\n/* La freccia BaseWeb non deve riprendere il tema chiaro predefinito dentro una modale. */\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is([class*="st-key-sdp78_order_"],[class*="st-key-sdp78_add_panel_"]) [data-testid="stSelectbox"] [data-baseweb="select"] > div {\n    background:#182129!important;color:#F2F5F8!important;border:1px solid #344650!important;border-radius:8px!important;box-shadow:none!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is([class*="st-key-sdp78_order_"],[class*="st-key-sdp78_add_panel_"]) [data-testid="stSelectbox"] [data-baseweb="select"] > div > * {\n    background:transparent!important;color:#F2F5F8!important;border-color:transparent!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is([class*="st-key-sdp78_order_"],[class*="st-key-sdp78_add_panel_"]) [data-testid="stSelectbox"] svg {\n    background:transparent!important;color:#AAB7C2!important;fill:currentColor!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] :is([class*="st-key-sdp78_order_"],[class*="st-key-sdp78_add_panel_"]) [data-testid="stSelectbox"] [data-baseweb="select"] > div:focus-within {border-color:#00BED3!important;}\n@media(max-width:850px) {\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_title_row_"] [data-testid="stHorizontalBlock"] {flex-wrap:wrap!important;gap:.55rem!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_title_row_"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {flex:1 1 100%!important;width:100%!important;min-width:0!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_title_row_"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {flex:0 1 170px!important;width:170px!important;min-width:0!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp-race-climate:not(.sdp78-technical-snow) {padding-top:.95rem!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp-race-section-heading {margin-bottom:1rem!important;}\n}\n@media(max-width:640px) {\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-dialog-identity {grid-template-columns:60px minmax(0,1fr)!important;gap:.7rem!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-date b {font-size:1.65rem!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp-race-location > b {font-size:1.18rem!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-item {font-size:.77rem!important;padding:0 .5rem!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-item:first-child {padding-left:0!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp77-day-heading .sdp47-meta-item svg {width:15px!important;height:15px!important;flex-basis:15px!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stHorizontalBlock"] {gap:1rem!important;padding-top:.7rem!important;}\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] .sdp65-section {margin-top:.55rem!important;padding-top:1rem!important;}\n}\n\n</style>', unsafe_allow_html=True)
