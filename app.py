@@ -9667,21 +9667,27 @@ def _gara_rigature_options():
     return labels, by_label
 
 
-def _sincronizza_modifiche_data_editor(stato_tabella_key, editor_key, keep_open_key=None):
-    """Persist immediately the cells changed in a Streamlit data_editor.
+def _sdp94_copia_editor(df):
+    """Copia indipendente anche per le celle che contengono liste/array."""
+    from copy import deepcopy
+    copia = df.copy(deep=True)
+    for col in copia.select_dtypes(include=["object"]).columns:
+        copia[col] = copia[col].map(deepcopy)
+    return copia
 
-    Streamlit stores the current edit as a delta in session_state[editor_key].
-    Applying that delta to our canonical DataFrame in the callback prevents the
-    last edited cell from being lost when the fragment reruns or another widget
-    changes at the same time.
 
-    Added/deleted dynamic rows are still reconciled from the full DataFrame
-    returned by st.data_editor immediately after rendering; this callback focuses
-    on the cell edits that are most vulnerable to rerun timing.
+def _sincronizza_modifiche_data_editor(stato_tabella_key, editor_key, keep_open_key=None, snapshot_key=None):
+    """Salva subito i delta; quando disponibile riparti dalla base fissa.
+
+    Streamlit invia i delta cumulativi rispetto ai dati iniziali del widget.
+    Se una cella torna al valore iniziale, il suo delta può sparire: ricostruire
+    le colonne visibili dalla base evita che rimanga un valore precedente.
     """
+    snapshot = st.session_state.get(snapshot_key) if snapshot_key else None
+    if snapshot_key and (not isinstance(snapshot, dict) or snapshot.get("widget_key") != editor_key):
+        return  # Evento di una tabella già sostituita da un nuovo schema.
     if keep_open_key:
         st.session_state[keep_open_key] = True
-
     tabella = st.session_state.get(stato_tabella_key)
     stato_editor = st.session_state.get(editor_key)
     if not isinstance(tabella, pd.DataFrame) or not isinstance(stato_editor, dict):
@@ -9691,7 +9697,16 @@ def _sincronizza_modifiche_data_editor(stato_tabella_key, editor_key, keep_open_
     if not isinstance(modifiche, dict):
         return
 
-    tabella = tabella.copy()
+    tabella = _sdp94_copia_editor(tabella)
+    base = snapshot.get("data") if isinstance(snapshot, dict) else None
+    if isinstance(base, pd.DataFrame):
+        if len(base) != len(tabella):
+            return
+        base_lavoro = _sdp94_copia_editor(base)
+        for col in base_lavoro.columns:
+            if col in tabella.columns:
+                tabella[col] = base_lavoro[col].values
+
     for indice_raw, valori in modifiche.items():
         try:
             indice = int(indice_raw)
@@ -9700,10 +9715,54 @@ def _sincronizza_modifiche_data_editor(stato_tabella_key, editor_key, keep_open_
         if indice < 0 or indice >= len(tabella) or not isinstance(valori, dict):
             continue
         for colonna, valore in valori.items():
-            if colonna in tabella.columns:
-                tabella.at[indice, colonna] = valore
+            if colonna in tabella.columns and (base is None or colonna in base.columns):
+                tabella.iat[indice, tabella.columns.get_loc(colonna)] = valore
 
     st.session_state[stato_tabella_key] = tabella
+
+
+def _sdp94_editor_stabile(data, *, key, stato_tabella_key, keep_open_key=None,
+                          schema_token=None, column_config=None, **kwargs):
+    """Mantiene immutabili dati iniziali e configurazione del widget.
+    
+    Il risultato editato continua ad aggiornare la bozza canonica, ma non
+    viene reinviato come nuova base a ogni rerun: si preservano selezione,
+    navigazione da tastiera e posizione di scorrimento native di Streamlit.
+    Si rigenera l'editor solo quando cambia realmente lo schema, l'ordine,
+    il test oppure quando il widget non è più presente (rientro nella pagina).
+    """
+    from copy import deepcopy
+    snapshot_key = stato_tabella_key + "_nav94_snapshot"
+    snapshot = st.session_state.get(snapshot_key)
+    struttura = (key, tuple(data.columns), len(data), schema_token)
+    if (not isinstance(snapshot, dict)
+            or snapshot.get("struttura") != struttura
+            or snapshot.get("widget_key") not in st.session_state):
+        seriale = (snapshot.get("seriale", 0) + 1) if isinstance(snapshot, dict) else 1
+        snapshot = {
+            "struttura": struttura,
+            "seriale": seriale,
+            "widget_key": f"{key}_nav94_{seriale}",
+            "data": _sdp94_copia_editor(data),
+            "config": deepcopy(column_config),
+        }
+        st.session_state[snapshot_key] = snapshot
+
+    widget_key = snapshot["widget_key"]
+    return st.data_editor(
+        _sdp94_copia_editor(snapshot["data"]),
+        key=widget_key,
+        column_config=deepcopy(snapshot["config"]),
+        on_change=_sincronizza_modifiche_data_editor,
+        args=(stato_tabella_key, widget_key, keep_open_key, snapshot_key),
+        **kwargs,
+    )
+
+
+def _sdp94_dimentica_editor(stato_tabella_key):
+    snapshot = st.session_state.pop(stato_tabella_key + "_nav94_snapshot", None)
+    if isinstance(snapshot, dict) and snapshot.get("widget_key"):
+        st.session_state.pop(snapshot["widget_key"], None)
 
 
 def _editor_key_reset(key):
@@ -12559,15 +12618,16 @@ def render_form_test_scorrimento():
             col.lower().replace(" ", "_") for col in colonne_prodotto_attive
         ) or "nessuna"
         scroll_editor_key = f"scroll_rods_editor_{n_aste}_{firma_colonne}_{st.session_state[versione_key]}_{st.session_state.get('sdp65_generation_scroll', 0)}_v92"
-        tabella_editata_visibile = st.data_editor(
+        tabella_editata_visibile = _sdp94_editor_stabile(
             df_aste_visibile,
             key=scroll_editor_key,
+            stato_tabella_key=stato_tabella_key,
+            keep_open_key="scroll_test_form_keep_open",
+            schema_token=tipologia_prodotti_testati,
             hide_index=True,
             use_container_width=True,
             height=min(650, 38 + n_aste * 36),
             column_config=config_editor,
-            on_change=_sincronizza_modifiche_data_editor,
-            args=(stato_tabella_key, scroll_editor_key, "scroll_test_form_keep_open"),
         )
 
         # Ricompone lo stato completo richiesto dal database mantenendo invisibili
@@ -12925,6 +12985,7 @@ def _zona_rigatura_testo(zona_da, zona_a):
 
 def _reset_tenuta_test_form_state():
     """Pulisce solo lo stato del form Test scioline di tenuta."""
+    _sdp94_dimentica_editor("tenuta_test_table_data")
     chiavi_form = {
         "tenuta_test_method", "tenuta_test_zero_reference", "tenuta_test_date",
         "tenuta_test_time", "tenuta_test_place", "tenuta_test_air", "tenuta_test_snow",
@@ -12958,6 +13019,8 @@ def _mantieni_aperto_form_tenuta():
 
 def _tenuta_lista_cella(valore):
     """Normalizza una cella multiselezione in lista di etichette prodotto."""
+    if hasattr(valore, "tolist") and not isinstance(valore, (str, bytes)):
+        valore = valore.tolist()
     if valore is None:
         return []
     try:
@@ -13041,6 +13104,22 @@ TENUTA_FOCUS_STRATI = {
     "Test coperture": "Copertura",
 }
 TENUTA_FOCUS_COMPLETO = "Test combinazioni"
+
+# La tipologia del test è indipendente dagli strati visualizzati nella tabella.
+_TENUTA93_TIPO_LABELS = {
+    "Test basi": "Basi",
+    "Test scioline": "Scioline",
+    "Test coperture": "Coperture",
+    TENUTA_FOCUS_COMPLETO: "Combinazioni di prodotti",
+}
+
+
+def _tenuta93_tipo_normalizza(valore):
+    return valore if isinstance(valore, str) and valore in _TENUTA93_TIPO_LABELS else TENUTA_FOCUS_COMPLETO
+
+
+def _tenuta93_tipo_label(valore):
+    return _TENUTA93_TIPO_LABELS[_tenuta93_tipo_normalizza(valore)]
 
 
 def _tenuta_focus_opzioni(colonne):
@@ -13159,7 +13238,7 @@ def render_form_test_tenuta():
                 if edit_prep["copertura_prodotto_id"].notna().any() or edit_prep["copertura_prodotti_ids"].fillna("").astype(str).str.strip().ne("").any(): cols_edit.append("Copertura")
             st.session_state["tenuta_test_product_columns"] = cols_edit or ["Sciolina"]
             focus_edit = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
-            st.session_state["tenuta_test_focus"] = _tenuta_focus_normalizza(focus_edit, cols_edit or ["Sciolina"])
+            st.session_state["tenuta_test_focus"] = _tenuta93_tipo_normalizza(focus_edit)
         else:
             st.session_state["tenuta_test_edit_loaded_id"] = int(load_id)
             st.session_state.pop("tenuta_test_edit_load_requested", None)
@@ -13287,63 +13366,72 @@ def render_form_test_tenuta():
 
     test_a_coppie = metodo_test in ["Parallel", "Fotocellula"]
     st.caption(
-        "Scegli quante preparazioni sono state testate e quali strati compongono ciascuna preparazione. "
-        "Le colonne prodotto vengono mostrate solo quando selezionate."
+        "Imposta il numero di preparazioni e compila una riga per ogni posizione. "
+        "I prodotti sono selezionati direttamente dal catalogo SnowDataPro."
     )
-
-    c_righe, c_colonne = st.columns([1, 1.6])
-    with c_righe:
-        numero_righe = st.number_input(
-            "Numero di preparazioni testate",
-            min_value=1,
-            max_value=30,
-            value=6,
-            step=1,
-            format="%d",
-            key="tenuta_test_num_rows",
-            help=(
-                "Ogni riga rappresenta una coppia completa di sci nel test Parallel/Fotocellula."
-                if test_a_coppie
-                else "Ogni riga rappresenta uno sci/preparazione nel test ad Aste."
-            ),
-        )
 
     colonne_disponibili = ["Base", "Sciolina", "Copertura"]
     if "tenuta_test_product_columns" not in st.session_state:
         st.session_state["tenuta_test_product_columns"] = ["Sciolina"]
-    with c_colonne:
-        colonne_selezionate = st.multiselect(
-            "Colonne della preparazione da inserire",
-            colonne_disponibili,
-            key="tenuta_test_product_columns",
-            help=(
-                "Seleziona gli strati realmente usati nel test. Esempio: Base + Sciolina + Copertura, "
-                "oppure soltanto Sciolina."
-            ),
-        )
-
-    colonne_attive = [c for c in colonne_disponibili if c in colonne_selezionate]
-    focus_opzioni = _tenuta_focus_opzioni(colonne_attive)
     if "tenuta_test_focus" not in st.session_state:
-        st.session_state["tenuta_test_focus"] = focus_opzioni[0] if len(colonne_attive) == 1 else TENUTA_FOCUS_COMPLETO
-    elif st.session_state["tenuta_test_focus"] not in focus_opzioni:
-        st.session_state["tenuta_test_focus"] = TENUTA_FOCUS_COMPLETO
+        iniziali = _tenuta_focus_opzioni(st.session_state["tenuta_test_product_columns"])
+        st.session_state["tenuta_test_focus"] = iniziali[0] if len(iniziali) == 2 else TENUTA_FOCUS_COMPLETO
+    else:
+        tipo_corrente = _tenuta93_tipo_normalizza(st.session_state["tenuta_test_focus"])
+        if tipo_corrente != st.session_state["tenuta_test_focus"]:
+            st.session_state["tenuta_test_focus"] = tipo_corrente
     focus_test = st.selectbox(
-        "Oggetto del confronto (prodotti da evidenziare sul podio)",
-        focus_opzioni,
+        "Tipologia prodotti testati",
+        list(_TENUTA93_TIPO_LABELS),
         key="tenuta_test_focus",
-        help="Seleziona lo strato che vuoi confrontare. Le altre colonne restano nella preparazione completa. Test combinazioni mostra tutti gli strati.",
+        format_func=_tenuta93_tipo_label,
+        help=(
+            "Scegli i prodotti realmente a confronto, indipendentemente dalle colonne della preparazione. "
+            "Combinazioni di prodotti: confronta preparazioni complete, con più strati."
+        ),
     )
-    st.caption("Sul podio: " + (" · ".join(_tenuta_focus_colonne(focus_test, colonne_attive)) or "nessuno strato selezionato"))
-    st.caption(
-        "Colonne visualizzate: "
-        + (" · ".join(colonne_attive) if colonne_attive else "nessuna colonna prodotto selezionata")
-    )
-    if colonne_attive:
+    colonna_focus_test = TENUTA_FOCUS_STRATI.get(focus_test)
+    if colonna_focus_test:
         st.caption(
-            "In Base, Sciolina e Copertura puoi selezionare più prodotti nella stessa casella, "
-            "senza vincoli di categoria: ogni strato può contenere qualsiasi prodotto del catalogo tenuta."
+            f"Confronto principale: **{colonna_focus_test}**. "
+            "Le altre colonne descrivono la preparazione e non verranno mostrate sul podio "
+            "se la colonna del confronto è selezionata."
         )
+    else:
+        st.caption("Sul podio verranno mostrati tutti i prodotti di ogni preparazione classificata.")
+
+    numero_righe = st.number_input(
+        "Numero di preparazioni testate",
+        min_value=1,
+        max_value=30,
+        value=6,
+        step=1,
+        format="%d",
+        key="tenuta_test_num_rows",
+        help=(
+            "Ogni riga rappresenta una coppia completa di sci nel test Parallel/Fotocellula."
+            if test_a_coppie
+            else "Ogni riga rappresenta uno sci/preparazione."
+        ),
+    )
+
+    colonne_selezionate = st.multiselect(
+        "Colonne della preparazione da inserire",
+        colonne_disponibili,
+        key="tenuta_test_product_columns",
+        help=(
+            "Scegli gli strati della preparazione, indipendentemente dalla tipologia del test. "
+            "Ad esempio, per un test di scioline puoi inserire una base comune. "
+            "In ogni cella puoi selezionare più prodotti del catalogo tenuta, senza vincoli di categoria."
+        ),
+    )
+    colonne_attive = [c for c in colonne_disponibili if c in colonne_selezionate]
+    if colonna_focus_test and colonna_focus_test not in colonne_attive and colonne_attive:
+        st.caption("Podio: tutti i prodotti della preparazione (colonna del confronto principale non selezionata).")
+    st.caption(
+        f"Colonne prodotto visualizzate: {len(colonne_attive)}"
+        + (" · " + " · ".join(colonne_attive) if colonne_attive else " · nessuna selezionata")
+    )
 
     # Catalogo tenuta: Base, Sciolina e Copertura descrivono il ruolo dello strato,
     # non la categoria commerciale del prodotto. In ciascuna casella è quindi
@@ -13467,18 +13555,18 @@ def render_form_test_tenuta():
 
     df_tenuta = st.session_state[stato_tabella_key].copy()
 
-    # Le colonne non selezionate vengono realmente svuotate, così non rimangono
-    # prodotti o parametri di applicazione nascosti.
+    # Come per lo scorrimento, conserva gli strati nascosti durante la compilazione.
+    # Verranno esclusi soltanto dalla copia destinata al salvataggio.
     campi_applicazione = {
         "Base": ["Mani Base", "T app Base (°C)", "Macch. Base", "Ferro Base"],
         "Sciolina": ["Mani Sciolina", "T app Sciolina (°C)", "Macch. Sciolina"],
         "Copertura": ["Mani Copertura", "T app Copertura (°C)", "Macch. Copertura"],
     }
-    for col in colonne_disponibili:
-        if col not in colonne_attive:
-            df_tenuta[col] = [[] for _ in range(len(df_tenuta))]
-            for campo in campi_applicazione[col]:
-                df_tenuta[campo] = False if (campo.startswith("Macch.") or campo.startswith("Ferro")) else None
+    if any(
+        any(_scroll88_list(v) for v in df_tenuta[col])
+        for col in colonne_disponibili if col not in colonne_attive
+    ):
+        st.caption("Le colonne deselezionate non saranno salvate; puoi riattivarle prima del salvataggio.")
 
     # Le tre colonne prodotto sono vere celle multiselezione: ogni valore resta una lista ordinata.
     for col in colonne_attive:
@@ -13563,25 +13651,21 @@ def render_form_test_tenuta():
 
     firma_colonne = "_".join(c.lower() for c in colonne_attive) or "nessuna"
     tenuta_editor_key = f"tenuta_test_editor_{n_righe}_{firma_colonne}_{st.session_state[versione_key]}_{st.session_state.get('sdp65_generation_tenuta', 0)}"
-    edited = st.data_editor(
+    edited = _sdp94_editor_stabile(
         df_visibile,
         key=tenuta_editor_key,
+        stato_tabella_key=stato_tabella_key,
+        keep_open_key="tenuta_test_form_keep_open",
+        schema_token=test_a_coppie,
         hide_index=True,
         use_container_width=True,
         height=min(650, 38 + n_righe * 36),
         column_config=config_editor,
-        on_change=_sincronizza_modifiche_data_editor,
-        args=(stato_tabella_key, tenuta_editor_key, "tenuta_test_form_keep_open"),
     )
 
     completo = df_tenuta.copy()
     for col in edited.columns:
         completo[col] = edited[col].values
-    for col in colonne_disponibili:
-        if col not in colonne_attive:
-            completo[col] = [[] for _ in range(len(completo))]
-            for campo in campi_applicazione[col]:
-                completo[campo] = False if (campo.startswith("Macch.") or campo.startswith("Ferro")) else None
     st.session_state[stato_tabella_key] = completo.copy()
 
     c_ordina, c_reset, _ = st.columns([1.4, 1.4, 4])
@@ -13636,6 +13720,11 @@ def render_form_test_tenuta():
             return
 
         tab_da_salvare = st.session_state[stato_tabella_key].copy()
+        for col in colonne_disponibili:
+            if col not in colonne_attive:
+                tab_da_salvare[col] = [[] for _ in range(len(tab_da_salvare))]
+                for campo in campi_applicazione[col]:
+                    tab_da_salvare[campo] = False if (campo.startswith("Macch.") or campo.startswith("Ferro")) else None
 
         def _num_opzionale(valore, intero=False):
             if valore is None:
@@ -14231,6 +14320,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
 
 def _reset_rig_test_form_state():
     """Pulisce solo lo stato del form Test rigature, preservando filtri/storico."""
+    _sdp94_dimentica_editor("rig_test_table_data")
     chiavi_form = {
         "rig_test_edit_session_id", "rig_test_edit_loaded_id",
         "rig_test_method", "rig_test_zero_reference", "rig_test_date", "rig_test_time",
@@ -14803,12 +14893,13 @@ def render_form_test_rigature():
     # Non riutilizzare i delta di un editor testuale in una NumberColumn (o viceversa).
     tipo_numero_sci = "coppie" if test_a_coppie else "aste"
     rig_editor_key = f"rig_test_editor_{n_aste}_{n_cols}_{st.session_state['rig_test_table_version']}_{tipo_numero_sci}_{st.session_state.get('sdp65_generation_rig', 0)}"
-    edited = st.data_editor(
+    edited = _sdp94_editor_stabile(
         df_tab[visible_cols], hide_index=True, use_container_width=True,
         height=min(650, 38 + n_aste * 36), column_config=config,
         key=rig_editor_key,
-        on_change=_sincronizza_modifiche_data_editor,
-        args=(state_key, rig_editor_key, "rig_test_form_keep_open"),
+        stato_tabella_key=state_key,
+        keep_open_key="rig_test_form_keep_open",
+        schema_token=tuple(zone_tecnica),
     )
     # Anche dopo l'editing rendiamo Posizione un intero nullable e scartiamo
     # eventuali valori fuori range senza forzare un cambio pagina/chiusura form.
@@ -15833,15 +15924,15 @@ def render_form_zero_test():
         unsafe_allow_html=True,
     )
 
-    editor_zero = st.data_editor(
+    editor_zero = _sdp94_editor_stabile(
         df_zero_input,
         key=editor_key,
+        stato_tabella_key=zero_matrix_state_key,
+        keep_open_key="zero_insert_open",
         use_container_width=True,
         hide_index=True,
         num_rows="fixed",
         height=455,
-        on_change=_sincronizza_modifiche_data_editor,
-        args=(zero_matrix_state_key, editor_key, "zero_insert_open"),
         column_order=["Paio", "P1 (s)", "P2 (s)", "P3 (s)", "P4 (s)", "Note"],
         column_config={
             "Paio": st.column_config.NumberColumn("Paio", width="small", format="%d"),
@@ -15911,6 +16002,7 @@ def render_form_zero_test():
     if annulla_zero:
         st.session_state.pop("zero_edit_session_id", None)
         st.session_state.pop("zero_insert_open", None)
+        _sdp94_dimentica_editor(zero_matrix_state_key)
         st.session_state.pop(zero_matrix_state_key, None)
         st.session_state.pop(editor_key, None)
         cambia_pagina("Zero test")
@@ -16020,6 +16112,7 @@ def render_form_zero_test():
                 _test65_reset("zero")
                 st.session_state.pop("zero_edit_session_id", None)
                 st.session_state.pop("zero_insert_open", None)
+                _sdp94_dimentica_editor(zero_matrix_state_key)
                 st.session_state.pop(zero_matrix_state_key, None)
                 st.session_state.pop(editor_key, None)
                 st.session_state["zero_history_notice"] = (
@@ -18246,7 +18339,7 @@ def _render_archivio_test_tenuta_dettaglio(test):
             if any(_tenuta_ids_da_json(r.get(f"{_pref}_prodotti_ids"), r.get(f"{_pref}_prodotto_id")) for r in df_det.to_dict("records")):
                 cols_attive.append(_strato)
     focus_salvato = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
-    focus_storico = _tenuta_focus_normalizza(focus_salvato, cols_attive)
+    focus_storico = _tenuta93_tipo_normalizza(focus_salvato)
     test["focus_test"] = focus_storico
     _test78_render_climate(test)
     visible=["Posizione","Numero sci"]
