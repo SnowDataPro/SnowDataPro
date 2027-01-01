@@ -13220,7 +13220,7 @@ def _reset_tenuta_test_form_state():
         "tenuta_test_weather", "tenuta_test_climate_notes", "tenuta_test_origin",
         "tenuta_test_consistency", "tenuta_test_base", "tenuta_test_humidity",
         "tenuta_test_grain", "tenuta_test_size", "tenuta_test_features",
-        "tenuta_test_num_rows", "tenuta_test_product_columns", "tenuta_test_focus",
+        "tenuta_test_num_rows", "tenuta_test_product_columns", "tenuta_test_focus", "tenuta_test_legacy_focus",
         "tenuta_test_table_data", "tenuta_test_table_n", "tenuta_test_table_version",
         "tenuta_test_form_keep_open", "tenuta_test_context",
         "tenuta_test_edit_session_id", "tenuta_test_edit_loaded_id",
@@ -13325,43 +13325,80 @@ def _tenuta_info_prodotti_da_ids(ids_prodotti, catalogo_map):
     return risultati
 
 
-TENUTA_FOCUS_STRATI = {
+# v99 — La tipologia del test determina il podio, non la preparazione salvata.
+_TENUTA99_STRATI = ("Base", "Sciolina", "Copertura")
+_TENUTA99_TIPO_LABELS = {
     "Test basi": "Base",
-    "Test scioline": "Sciolina",
-    "Test coperture": "Copertura",
+    "Test kick wax": "Kick wax",
+    "Test klister ricoperta": "Klister ricoperta",
+    "Test klister": "Klister",
+}
+_TENUTA99_FOCUS = {
+    "Test basi": ("Base",),
+    "Test kick wax": ("Sciolina",),
+    "Test klister ricoperta": ("Sciolina", "Copertura"),
+    "Test klister": ("Sciolina",),
 }
 TENUTA_FOCUS_COMPLETO = "Test combinazioni"
-
-# La tipologia del test è indipendente dagli strati visualizzati nella tabella.
-_TENUTA93_TIPO_LABELS = {
-    "Test basi": "Basi",
-    "Test scioline": "Scioline",
-    "Test coperture": "Coperture",
-    TENUTA_FOCUS_COMPLETO: "Combinazioni di prodotti",
+_TENUTA99_LEGACY_LABELS = {
+    "Test scioline": "Scioline (storico)",
+    "Test coperture": "Coperture (storico)",
+    TENUTA_FOCUS_COMPLETO: "Combinazioni (storico)",
+}
+_TENUTA99_LEGACY_FOCUS = {
+    "Test scioline": ("Sciolina",),
+    "Test coperture": ("Copertura",),
 }
 
 
 def _tenuta93_tipo_normalizza(valore):
-    return valore if isinstance(valore, str) and valore in _TENUTA93_TIPO_LABELS else TENUTA_FOCUS_COMPLETO
+    v = _testo_pulito(valore)
+    return v if v in _TENUTA99_TIPO_LABELS or v in _TENUTA99_LEGACY_LABELS else TENUTA_FOCUS_COMPLETO
 
 
 def _tenuta93_tipo_label(valore):
-    return _TENUTA93_TIPO_LABELS[_tenuta93_tipo_normalizza(valore)]
+    v = _tenuta93_tipo_normalizza(valore)
+    return _TENUTA99_TIPO_LABELS.get(v) or _TENUTA99_LEGACY_LABELS[v]
 
 
-def _tenuta_focus_opzioni(colonne):
-    return [label for label, strato in TENUTA_FOCUS_STRATI.items() if strato in colonne] + [TENUTA_FOCUS_COMPLETO]
+def _tenuta99_base_comune(df):
+    """Solo i test storici: omette una base identica in tutte le preparazioni.
+    Confronta gli ID e anche i parametri di applicazione, senza cambiare i dati.
+    """
+    base_params = ("Mani Base", "T app Base (°C)", "Macch. Base", "Ferro Base")
+    if df is None or len(df) < 2 or not all(c in df.columns for c in base_params):
+        return False
+    firme = []
+    altri_prodotti = False
+    for r in df.to_dict("records"):
+        ids = _tenuta_ids_da_json(r.get("base_prodotti_ids"), r.get("base_prodotto_id"))
+        nome = _testo_pulito(r.get("Base"))
+        identita = tuple(ids) if ids else nome
+        if not identita or identita == "—":
+            return False
+        firme.append((identita,) + tuple(_testo_pulito(r.get(c)) for c in base_params))
+        altri_prodotti = altri_prodotti or any(
+            _tenuta_ids_da_json(r.get(c + "_prodotti_ids"), r.get(c + "_prodotto_id"))
+            or _testo_pulito(r.get(c.capitalize())) not in {"", "—"}
+            for c in ("sciolina", "copertura")
+        )
+    return altri_prodotti and all(f == firme[0] for f in firme)
 
 
-def _tenuta_focus_normalizza(valore, colonne):
-    # Non dedurre l'intento sperimentale dei test storici.
-    return valore if isinstance(valore, str) and valore in _tenuta_focus_opzioni(colonne) else TENUTA_FOCUS_COMPLETO
-
-
-def _tenuta_focus_colonne(valore, colonne):
-    attive = [c for c in (colonne or []) if c in TENUTA_FOCUS_STRATI.values()]
-    focus = _tenuta_focus_normalizza(valore, attive)
-    return [TENUTA_FOCUS_STRATI[focus]] if focus in TENUTA_FOCUS_STRATI else attive
+def _tenuta_focus_colonne(valore, colonne, df_righe=None):
+    """Colonne visibili sul podio, mai quelle da salvare o esportare."""
+    attive = [c for c in _TENUTA99_STRATI if c in (colonne or [])]
+    focus = _tenuta93_tipo_normalizza(valore)
+    if focus in _TENUTA99_FOCUS:
+        # Nessuna sostituzione con strati estranei all'oggetto del test.
+        return [c for c in _TENUTA99_FOCUS[focus] if c in attive]
+    if focus in _TENUTA99_LEGACY_FOCUS:
+        return [c for c in _TENUTA99_LEGACY_FOCUS[focus] if c in attive] or attive
+    # Conserva il significato dei test storici di combinazioni, riducendo solo
+    # la ripetizione della base se prodotto e applicazione sono identici.
+    if "Base" in attive and any(c != "Base" for c in attive) and _tenuta99_base_comune(df_righe):
+        return [c for c in attive if c != "Base"]
+    return attive
 
 
 @st.fragment
@@ -13466,6 +13503,12 @@ def render_form_test_tenuta():
             st.session_state["tenuta_test_product_columns"] = cols_edit or ["Sciolina"]
             focus_edit = df_cfg.iloc[0].get("focus_test") if not df_cfg.empty else None
             st.session_state["tenuta_test_focus"] = _tenuta93_tipo_normalizza(focus_edit)
+            # La vecchia dicitura resta selezionabile solo per un test storico,
+            # finché l'utente non sceglie esplicitamente la nuova tipologia.
+            st.session_state["tenuta_test_legacy_focus"] = (
+                st.session_state["tenuta_test_focus"]
+                if st.session_state["tenuta_test_focus"] in _TENUTA99_LEGACY_LABELS else None
+            )
         else:
             st.session_state["tenuta_test_edit_loaded_id"] = int(load_id)
             st.session_state.pop("tenuta_test_edit_load_requested", None)
@@ -13601,31 +13644,30 @@ def render_form_test_tenuta():
     if "tenuta_test_product_columns" not in st.session_state:
         st.session_state["tenuta_test_product_columns"] = ["Sciolina"]
     if "tenuta_test_focus" not in st.session_state:
-        iniziali = _tenuta_focus_opzioni(st.session_state["tenuta_test_product_columns"])
-        st.session_state["tenuta_test_focus"] = iniziali[0] if len(iniziali) == 2 else TENUTA_FOCUS_COMPLETO
+        st.session_state["tenuta_test_focus"] = "Test kick wax"
     else:
         tipo_corrente = _tenuta93_tipo_normalizza(st.session_state["tenuta_test_focus"])
+        if tipo_corrente in _TENUTA99_LEGACY_LABELS and not st.session_state.get("tenuta_test_legacy_focus"):
+            # Eventuali bozze ancora aperte in una versione precedente.
+            tipo_corrente = "Test kick wax"
         if tipo_corrente != st.session_state["tenuta_test_focus"]:
             st.session_state["tenuta_test_focus"] = tipo_corrente
+    opzioni_tipo_tenuta = list(_TENUTA99_TIPO_LABELS)
+    legacy_focus = st.session_state.get("tenuta_test_legacy_focus")
+    if legacy_focus in _TENUTA99_LEGACY_LABELS:
+        opzioni_tipo_tenuta.append(legacy_focus)
     focus_test = st.selectbox(
         "Tipologia prodotti testati",
-        list(_TENUTA93_TIPO_LABELS),
+        opzioni_tipo_tenuta,
         key="tenuta_test_focus",
         format_func=_tenuta93_tipo_label,
-        help=(
-            "Scegli i prodotti realmente a confronto, indipendentemente dalle colonne della preparazione. "
-            "Combinazioni di prodotti: confronta preparazioni complete, con più strati."
-        ),
+        help="Determina quali strati mostrare sul podio. Le colonne della preparazione restano indipendenti.",
     )
-    colonna_focus_test = TENUTA_FOCUS_STRATI.get(focus_test)
-    if colonna_focus_test:
-        st.caption(
-            f"Confronto principale: **{colonna_focus_test}**. "
-            "Le altre colonne descrivono la preparazione e non verranno mostrate sul podio "
-            "se la colonna del confronto è selezionata."
-        )
+    strati_focus = _TENUTA99_FOCUS.get(focus_test) or _TENUTA99_LEGACY_FOCUS.get(focus_test)
+    if strati_focus:
+        st.caption("Sul podio: **" + " · ".join(strati_focus) + "**. Tutti gli strati inseriti restano nella tabella.")
     else:
-        st.caption("Sul podio verranno mostrati tutti i prodotti di ogni preparazione classificata.")
+        st.caption("Tipologia storica: sul podio la base comune viene omessa se identica in tutte le preparazioni. Puoi scegliere una delle nuove tipologie.")
 
     numero_righe = st.number_input(
         "Numero di preparazioni testate",
@@ -13653,8 +13695,9 @@ def render_form_test_tenuta():
         ),
     )
     colonne_attive = [c for c in colonne_disponibili if c in colonne_selezionate]
-    if colonna_focus_test and colonna_focus_test not in colonne_attive and colonne_attive:
-        st.caption("Podio: tutti i prodotti della preparazione (colonna del confronto principale non selezionata).")
+    mancanti_focus = [c for c in (_TENUTA99_FOCUS.get(focus_test) or ()) if c not in colonne_attive]
+    if mancanti_focus:
+        st.warning("Per visualizzare il podio della tipologia scelta, inserisci anche: " + " · ".join(mancanti_focus) + ".")
     st.caption(
         f"Colonne prodotto visualizzate: {len(colonne_attive)}"
         + (" · " + " · ".join(colonne_attive) if colonne_attive else " · nessuna selezionata")
@@ -14146,7 +14189,10 @@ def _render_test_tenuta_podium(df_righe, colonne_attive=None, focus_test=None):
             if c in df_righe.columns and df_righe[c].fillna("—").astype(str).str.strip().ne("—").any():
                 colonne_attive.append(c)
 
-    colonne_attive = _tenuta_focus_colonne(focus_test, colonne_attive)
+    colonne_attive = _tenuta_focus_colonne(focus_test, colonne_attive, df_righe)
+    if not colonne_attive:
+        st.caption("Nessuna colonna della tipologia selezionata presente nelle preparazioni.")
+        return
     df_podio = df_righe.copy()
     df_podio["_pos_num"] = pd.to_numeric(df_podio.get("Posizione"), errors="coerce")
     df_podio = df_podio[df_podio["_pos_num"].isin([1, 2, 3])]
@@ -14399,8 +14445,11 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
         "Sciolina": ("Sciolina", "sciolina_foto", "sciolina_mime", "sciolina_prodotti_info"),
         "Copertura": ("Copertura", "copertura_foto", "copertura_mime", "copertura_prodotti_info"),
     }
-    focus = _tenuta_focus_normalizza(focus_test, colonne_attive)
-    focus_col = TENUTA_FOCUS_STRATI.get(focus)
+    focus = _tenuta93_tipo_normalizza(focus_test)
+    focus_cols = _tenuta_focus_colonne(focus, colonne_attive, df_righe)
+    # Nei test storici completi non evidenziare tutte le colonne indistintamente.
+    if focus == TENUTA_FOCUS_COMPLETO and focus_cols == colonne_attive:
+        focus_cols = []
     # The note column absorbs remaining width, keeping sticky identifiers aligned.
     larghezza_minima = 64 + 76 + 70 + 92 + 170 + sum(235 + 3*60 + (60 if c == "Base" else 0) for c in colonne_attive)
 
@@ -14440,7 +14489,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
 
     headers = '<th class="col-pos">Posizione</th><th class="col-sci">Numero sci</th>'
     for c in colonne_attive:
-        headers += f'<th class="col-prod{" sdp66-focus" if c == focus_col else ""}">{html_escape(c)}</th>'
+        headers += f'<th class="col-prod{" sdp66-focus" if c in focus_cols else ""}">{html_escape(c)}</th>'
         headers += '<th class="col-small">Mani</th><th class="col-small">T app.</th><th class="col-small">Macch.</th>'
         if c == "Base":
             headers += '<th class="col-small">Ferro</th>'
@@ -14522,7 +14571,7 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
         note = html_escape(_testo_pulito(record.get("Note")) or "—")
         cells = []
         for c in colonne_attive:
-            cells.append(f'<td class="col-prod{" sdp66-focus" if c == focus_col else ""}">{_multi_product_cell(record, c)}</td>')
+            cells.append(f'<td class="col-prod{" sdp66-focus" if c in focus_cols else ""}">{_multi_product_cell(record, c)}</td>')
             cells.append(f'<td class="col-small">{_fmt_num(record.get(f"Mani {c}"))}</td>')
             cells.append(f'<td class="col-small">{_fmt_num(record.get(f"T app {c} (°C)"), " °C")}</td>')
             mac = record.get(f"Macch. {c}")
@@ -15660,7 +15709,7 @@ def _crea_pdf_test_tenuta(test, df_righe):
     story.extend(para(v) for v in _test65_pdf_climate(test))
     if _contesto_test_normalizzato(test.get("contesto_test")):
         story += [para("Contesto del test: " + _contesto_test_normalizzato(test.get("contesto_test"))), Spacer(1,2*mm)]
-    story += [para("Oggetto del confronto: " + str(test.get("focus_test") or TENUTA_FOCUS_COMPLETO)), Spacer(1,2*mm)]
+    story += [para("Oggetto del confronto: " + _tenuta93_tipo_label(test.get("focus_test"))), Spacer(1,2*mm)]
     summary=[[Paragraph("METODO TEST",label),Paragraph("PREPARAZIONI TESTATE",label),Paragraph("T ARIA",label),Paragraph("T NEVE",label)],
              [para(metodo),para(len(df_righe)),para(_gara_archivio_temperatura(test.get("temperatura_aria"))),para(_gara_archivio_temperatura(test.get("temperatura_neve")))]]
     t=Table(summary,colWidths=[55*mm,65*mm,45*mm,45*mm],hAlign="LEFT")
@@ -17743,7 +17792,8 @@ def _archivio_test_meta(test, kind):
     if kind == "scroll" and _testo_pulito(test.get("categoria_test_scorrimento")):
         categoria = _scroll85_tipo_label(test.get("categoria_test_scorrimento"))
     if kind == "tenuta":
-        categoria = _testo_pulito(test.get("focus_test"))
+        raw_focus = _testo_pulito(test.get("focus_test"))
+        categoria = _tenuta93_tipo_label(raw_focus) if raw_focus else ""
     contesto = _contesto_test_normalizzato(test.get("contesto_test"))
     return " · ".join(filter(None, (metodo if metodo != "—" else _ARCHIVIO_TEST_TITOLI[kind], categoria, contesto)))
 
@@ -18014,7 +18064,7 @@ def _test77_test_parts(test, kind):
         categoria = _scroll85_tipo_label(raw) if raw else "Scorrimento"
     elif kind == "tenuta":
         raw = _testo_pulito(test.get("focus_test"))
-        categoria = raw.removeprefix("Test ").capitalize() if raw else "Scioline di tenuta"
+        categoria = _tenuta93_tipo_label(raw) if raw else "Scioline di tenuta"
     else:
         categoria = "Rigature manuali"
     return categoria, metodo
@@ -18567,11 +18617,11 @@ def _render_archivio_test_tenuta_dettaglio(test):
     cols_attive=[]
     if not df_cfg.empty:
         try:
-            cols_attive=[c for c in json.loads(str(df_cfg.iloc[0].get("colonne_attive") or "[]")) if c in TENUTA_FOCUS_STRATI.values()]
+            cols_attive=[c for c in json.loads(str(df_cfg.iloc[0].get("colonne_attive") or "[]")) if c in _TENUTA99_STRATI]
         except Exception:
             cols_attive=[]
     if not cols_attive:
-        for _strato in TENUTA_FOCUS_STRATI.values():
+        for _strato in _TENUTA99_STRATI:
             _pref = _strato.lower()
             if any(_tenuta_ids_da_json(r.get(f"{_pref}_prodotti_ids"), r.get(f"{_pref}_prodotto_id")) for r in df_det.to_dict("records")):
                 cols_attive.append(_strato)
@@ -18596,7 +18646,7 @@ def _render_archivio_test_tenuta_dettaglio(test):
     else:
         st.info("Nessuna preparazione registrata.")
 
-    _test65_render_environment(test,"tenuta", [("Preparazioni testate", len(df_det)), ("Oggetto del test", focus_storico)])
+    _test65_render_environment(test,"tenuta", [("Preparazioni testate", len(df_det)), ("Oggetto del test", _tenuta93_tipo_label(focus_storico))])
 
     try:
         pdf_tenuta=_crea_pdf_test_tenuta(test, df_det[visible])
