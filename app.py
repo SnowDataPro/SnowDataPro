@@ -9711,6 +9711,52 @@ def _editor_key_reset(key):
     st.session_state.pop(key, None)
 
 
+_SDP92_LAVORAZIONI = ("Cork", "Fleece")
+_SDP92_LUCIDATURE = ("Acciaio", "Crine", "Nylon", "Lana", "Completa")
+_SDP92_TECH_SUFFIXES = {"lavorazione", "lucidatura"}
+
+
+def _sdp92_tech_list(value):
+    """Cella tecnica ordinata; compatibile con testo singolo, combinazioni e liste Arrow."""
+    if hasattr(value, "tolist") and not isinstance(value, (str, bytes)):
+        value = value.tolist()
+    if isinstance(value, (list, tuple, set)):
+        items = list(value)
+    else:
+        text = _testo_pulito(value)
+        if not text or text in ("—", "-"):
+            return []
+        if text.startswith("[") and text.endswith("]"):
+            try:
+                parsed = json.loads(text)
+                items = parsed if isinstance(parsed, list) else [text]
+            except (TypeError, ValueError):
+                items = [text]
+        else:
+            items = [text]
+    labels = {item.casefold(): item for item in (*_SDP92_LAVORAZIONI, *_SDP92_LUCIDATURE)}
+    result = []
+    for item in items:
+        for part in _testo_pulito(item).split("+"):
+            name = part.strip()
+            if not name or name.casefold() in {"—", "-", "none", "<na>", "nan", "[]"}:
+                continue
+            name = labels.get(name.casefold(), name)
+            if name not in result:
+                result.append(name)
+    return result
+
+
+def _sdp92_tech_text(value):
+    """Una sola stringa SQL/PDF/tabella, in ordine di selezione."""
+    return " + ".join(_sdp92_tech_list(value))
+
+
+def _sdp92_tech_options(options, cells):
+    # Le voci storiche non presenti nel menu restano visibili e modificabili.
+    return list(dict.fromkeys([*options, *(name for cell in cells for name in _sdp92_tech_list(cell))]))
+
+
 def _gara_empty_products(rows=5, famiglia="scorrimento"):
     base = {
         "Strato / ruolo": ["—"] * rows,
@@ -9719,8 +9765,8 @@ def _gara_empty_products(rows=5, famiglia="scorrimento"):
     if famiglia == "scorrimento":
         base.update({
             "Applicazione": ["—"] * rows,
-            "Lavorazione": ["—"] * rows,
-            "Lucidatura": ["—"] * rows,
+            "Lavorazione": [[] for _ in range(rows)],
+            "Lucidatura": [[] for _ in range(rows)],
         })
     elif famiglia == "tenuta":
         base.update({
@@ -9761,6 +9807,9 @@ def _gara_normalizza_tabella_prodotti(tabella, famiglia):
             df[col] = modello[col]
     df = df[list(modello.columns)].copy()
     df["Prodotto"] = df["Prodotto"].apply(_gara_lista_prodotti)
+    if famiglia == "scorrimento":
+        for col in ("Lavorazione", "Lucidatura"):
+            df[col] = df[col].map(_sdp92_tech_list).astype(object)
     return df
 
 
@@ -10026,8 +10075,8 @@ def _carica_gara_in_modifica(gara_id):
             if famiglia == "scorrimento":
                 row.update({
                     "Applicazione": _testo_pulito(primo.get("metodo_app")) or "—",
-                    "Lavorazione": _testo_pulito(primo.get("lavorazione")) or "—",
-                    "Lucidatura": _testo_pulito(primo.get("lucidatura")) or "—",
+                    "Lavorazione": _sdp92_tech_list(primo.get("lavorazione")),
+                    "Lucidatura": _sdp92_tech_list(primo.get("lucidatura")),
                 })
             else:
                 mani = primo.get("mani")
@@ -10258,14 +10307,36 @@ def _sdp91_complete_lucidatura_html():
             + '</div>')
 
 
+def _sdp92_tech_images(label, values):
+    """Mantiene il simbolo Completa come un solo gruppo visivo; altre operazioni a seguire."""
+    values = _sdp92_tech_list(values)
+    sources = {"Cork": SCROLL_CORK_DATA_URI, "Fleece": SCROLL_FLEECE_DATA_URI,
+               "Acciaio": SCROLL_ACCIAIO_DATA_URI, "Crine": SCROLL_CRINE_DATA_URI,
+               "Nylon": SCROLL_NYLON_DATA_URI, "Lana": SCROLL_LANA_DATA_URI}
+    images = []
+    for value in values:
+        if label == "Lucidatura" and value == "Completa":
+            images.append(_sdp91_complete_lucidatura_html())
+        elif value in sources:
+            images.append(f'<img src="{html_escape(sources[value], quote=True)}" '
+                          f'alt="{html_escape(value, quote=True)}" title="{html_escape(value, quote=True)}">')
+    if not images:
+        return ""
+    if len(images) == 1:
+        return images[0]
+    return '<div class="sdp92-tech-sequence">' + ''.join(images) + '</div>'
+
+
 def _gara_detail_field(label, value, src=None):
-    value = _testo_pulito(value)
+    tecnica = label in {"Lavorazione", "Lucidatura"}
+    values = _sdp92_tech_list(value) if tecnica else []
+    value = _sdp92_tech_text(values) if tecnica else _testo_pulito(value)
     if not value or value in {"—", "-"}:
         return ""
-    completa = label == "Lucidatura" and value.casefold() == "completa"
-    image = (_sdp91_complete_lucidatura_html() if completa else
+    multipla = tecnica and (len(values) > 1 or (label == "Lucidatura" and "Completa" in values))
+    image = (_sdp92_tech_images(label, values) if tecnica else
              (f'<img src="{html_escape(src, quote=True)}" alt="">' if src else ""))
-    field_class = "sdp46-field sdp91-complete-field" if completa else "sdp46-field"
+    field_class = "sdp46-field sdp92-multi-field" if multipla else "sdp46-field"
     return (f'<div class="{field_class}">{image}<div><span>{html_escape(label)}</span>'
             f'<b>{html_escape(value)}</b></div></div>')
 
@@ -10340,8 +10411,8 @@ def _gara_prodotti_tabella_visuale(df_prodotti, famiglia):
         if famiglia == "scorrimento":
             row.update({
                 "Applicazione": _testo_pulito(primo.get("metodo_app")) or "—",
-                "Lavorazione": _testo_pulito(primo.get("lavorazione")) or "—",
-                "Lucidatura": _testo_pulito(primo.get("lucidatura")) or "—",
+                "Lavorazione": _sdp92_tech_text(primo.get("lavorazione")) or "—",
+                "Lucidatura": _sdp92_tech_text(primo.get("lucidatura")) or "—",
             })
         else:
             mani = primo.get("mani")
@@ -10558,6 +10629,15 @@ def _gara51_editor(table_key, template, fields, add_label, empty_label):
                         if k not in state:
                             state[k] = val
                         values[name] = st.multiselect(name, opts, key=k, placeholder="Seleziona")
+                    elif kind == "tech_multi":
+                        k += "_v92"
+                        val = _sdp92_tech_list(val)
+                        opts = _sdp92_tech_options(options, [val, state.get(k)])
+                        if k not in state:
+                            state[k] = val
+                        values[name] = st.multiselect(
+                            name, opts, key=k, placeholder="—",
+                            help="Seleziona una o più operazioni nell'ordine in cui vengono eseguite.")
                     elif kind == "bool":
                         if k not in state:
                             state[k] = _gara_bool_db(val)
@@ -10725,8 +10805,8 @@ def _render_gara_editor(gara_edit_id):
             ("Strato / ruolo", "select", 1.1, ["—", "Base", "Paraffina", "Top coating", "Liquido", "Altro"]),
             ("Prodotto", "multi", 2.7, scroll_labels),
             ("Applicazione", "select", 1.1, ["—", "Ferro", "Lana", "Tampone", "Spray"]),
-            ("Lavorazione", "select", 1.1, ["—", "Cork", "Fleece"]),
-            ("Lucidatura", "select", 1.1, ["—", "Acciaio", "Crine", "Nylon", "Lana", "Completa"]),
+            ("Lavorazione", "tech_multi", 1.35, _SDP92_LAVORAZIONI),
+            ("Lucidatura", "tech_multi", 1.55, _SDP92_LUCIDATURE),
             ("Note", "text", 1.4, None)], "Aggiungi prodotto", "Nessun prodotto inserito.")
         if tecnica == "Classico":
             st.markdown("#### Scioline di tenuta")
@@ -10846,8 +10926,8 @@ def _render_gara_editor(gara_edit_id):
                             ordine += 1
                             if famiglia == "scorrimento":
                                 metodo_app = _testo_pulito(rec.get("Applicazione")) or None
-                                lavorazione = _testo_pulito(rec.get("Lavorazione")) or None
-                                lucidatura = _testo_pulito(rec.get("Lucidatura")) or None
+                                lavorazione = _sdp92_tech_text(rec.get("Lavorazione")) or None
+                                lucidatura = _sdp92_tech_text(rec.get("Lucidatura")) or None
                                 if metodo_app == "—": metodo_app = None
                                 if lavorazione == "—": lavorazione = None
                                 if lucidatura == "—": lucidatura = None
@@ -11718,7 +11798,9 @@ def _scroll88_role_data(row, tipo):
     for label, role in _SCROLL88_ROLES.items():
         result[role] = {
             "ids": _tenuta_ids_da_json(row.get(role + "_prodotti_ids"), row.get(role + "_prodotto_id")),
-            **{suffix: _testo_pulito(row.get(role + "_" + suffix)) for _, suffix in _SCROLL88_TECH},
+            **{suffix: (_sdp92_tech_text(row.get(role + "_" + suffix))
+                        if suffix in _SDP92_TECH_SUFFIXES else _testo_pulito(row.get(role + "_" + suffix)))
+               for _, suffix in _SCROLL88_TECH},
         }
     # v85-87 salvava i confronti eterogenei nel campo paraffina.
     # Convertiamo SOLO nella vista/bozza, senza riscrivere il DB storico.
@@ -11769,7 +11851,9 @@ def _scroll88_edit_rows(rows, tipo, labels):
         for label, role in _SCROLL88_ROLES.items():
             dst[label] = [labels.get(pid, f"Prodotto #{pid} (non disponibile)") for pid in data[role]["ids"]]
             for prefix, suffix in _SCROLL88_TECH:
-                dst[f"{prefix} {label}"] = data[role][suffix] or "—"
+                dst[f"{prefix} {label}"] = (_sdp92_tech_list(data[role][suffix])
+                                            if suffix in _SDP92_TECH_SUFFIXES
+                                            else data[role][suffix] or "—")
         result.append(dst)
     return result
 
@@ -11779,8 +11863,9 @@ def _scroll88_empty_table(n):
             "Numero sci": [""]*n, "Note": [""]*n}
     for label in _SCROLL88_ROLES:
         data[label] = [[] for _ in range(n)]
-        for prefix, _ in _SCROLL88_TECH:
-            data[f"{prefix} {label}"] = ["—"]*n
+        for prefix, suffix in _SCROLL88_TECH:
+            data[f"{prefix} {label}"] = ([[] for _ in range(n)]
+                                         if suffix in _SDP92_TECH_SUFFIXES else ["—"]*n)
     return pd.DataFrame(data)
 
 
@@ -11801,7 +11886,9 @@ def _scroll88_prepare_rows(df, active, ids_by_label):
             dst[role + "_prodotti_ids"] = json.dumps(ids)
             dst[role + "_prodotto_id"] = ids[0] if ids else None
             for prefix, suffix in _SCROLL88_TECH:
-                value = _testo_pulito(row.get(f"{prefix} {label}"))
+                raw_value = row.get(f"{prefix} {label}")
+                value = (_sdp92_tech_text(raw_value) if suffix in _SDP92_TECH_SUFFIXES
+                         else _testo_pulito(raw_value))
                 dst[role + "_" + suffix] = value if ids and value not in ("", "—") else None
         if any_products or dst["numero_sci"] or dst["note"]:
             result.append(dst)
@@ -11942,6 +12029,8 @@ def _scroll72_normalize_table(df):
             df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
         elif col in _SCROLL88_ROLES:
             df[col] = df[col].map(_scroll88_list).astype(object)
+        elif col.startswith(("Lav. ", "Lucid. ")):
+            df[col] = df[col].map(_sdp92_tech_list).astype(object)
         elif col != "_ordine_inserimento":
             default = "" if col in {"Numero sci", "Note"} else "—"
             df[col] = df[col].map(lambda v: _scroll72_cell_text(v, default)).astype(object)
@@ -12262,8 +12351,8 @@ def render_form_test_scorrimento():
         colonne_prodotto_disponibili = list(_SCROLL88_ROLES)
 
         opzioni_metodo_app_scorrimento = ["—", "Ferro", "Lana", "Tampone", "Spray"]
-        opzioni_lavorazione_scorrimento = ["—", "Cork", "Fleece"]
-        opzioni_lucidatura_scorrimento = ["—", "Acciaio", "Crine", "Nylon", "Lana", "Completa"]
+        opzioni_lavorazione_scorrimento = _SDP92_LAVORAZIONI
+        opzioni_lucidatura_scorrimento = _SDP92_LUCIDATURE
         campi_tecnici_scorrimento = {
             label: [f"{prefix} {label}" for prefix, _ in _SCROLL88_TECH]
             for label in colonne_prodotto_disponibili
@@ -12449,27 +12538,27 @@ def render_form_test_scorrimento():
                 required=False,
                 help="Metodo di applicazione: Ferro, Lana, Tampone o Spray.",
             )
-            config_editor[campo_lav] = st.column_config.SelectboxColumn(
+            config_editor[campo_lav] = st.column_config.MultiselectColumn(
                 f"Lav. {label_prodotto_editor}",
-                options=opzioni_lavorazione_scorrimento,
-                default="—",
-                width="small",
+                options=_sdp92_tech_options(opzioni_lavorazione_scorrimento, df_aste_visibile[campo_lav]),
+                default=[],
+                width="medium",
                 required=False,
-                help="Lavorazione: Cork o Fleece.",
+                help="Seleziona una o più lavorazioni nell'ordine di esecuzione (es. Cork + Fleece).",
             )
-            config_editor[campo_luc] = st.column_config.SelectboxColumn(
+            config_editor[campo_luc] = st.column_config.MultiselectColumn(
                 f"Lucid. {label_prodotto_editor}",
-                options=opzioni_lucidatura_scorrimento,
-                default="—",
-                width="small",
+                options=_sdp92_tech_options(opzioni_lucidatura_scorrimento, df_aste_visibile[campo_luc]),
+                default=[],
+                width="medium",
                 required=False,
-                help="Lucidatura: Acciaio, Crine, Nylon, Lana oppure Completa (Acciaio + Crine + Nylon).",
+                help="Seleziona una o più lucidature nell'ordine di esecuzione. Completa = Acciaio + Crine + Nylon; puoi aggiungere Lana.",
             )
 
         firma_colonne = "_".join(
             col.lower().replace(" ", "_") for col in colonne_prodotto_attive
         ) or "nessuna"
-        scroll_editor_key = f"scroll_rods_editor_{n_aste}_{firma_colonne}_{st.session_state[versione_key]}_{st.session_state.get('sdp65_generation_scroll', 0)}"
+        scroll_editor_key = f"scroll_rods_editor_{n_aste}_{firma_colonne}_{st.session_state[versione_key]}_{st.session_state.get('sdp65_generation_scroll', 0)}_v92"
         tabella_editata_visibile = st.data_editor(
             df_aste_visibile,
             key=scroll_editor_key,
@@ -16313,12 +16402,16 @@ def _render_test_scorrimento_podium(df_righe, tipo_prodotti_testati=None, colonn
         ]:
             if not _valido(valore):
                 continue
-            valore_txt = str(valore).strip()
+            tecnica = etichetta in {"Lavorazione", "Lucidatura"}
+            values = _sdp92_tech_list(valore) if tecnica else []
+            valore_txt = _sdp92_tech_text(values) if tecnica else str(valore).strip()
+            if not valore_txt:
+                continue
             src = mappe_attrezzi.get(valore_txt)
-            completa = etichetta == "Lucidatura" and valore_txt.casefold() == "completa"
-            foto_attrezzo = (_sdp91_complete_lucidatura_html() if completa else
+            multipla = tecnica and (len(values) > 1 or (etichetta == "Lucidatura" and "Completa" in values))
+            foto_attrezzo = (_sdp92_tech_images(etichetta, values) if tecnica else
                              (f'<img src="{src}" alt="{html_escape(valore_txt)}">' if src else ''))
-            block_class = "scroll-tech-block sdp91-complete-tech" if completa else "scroll-tech-block"
+            block_class = "scroll-tech-block sdp92-multi-tech" if multipla else "scroll-tech-block"
             blocchi.append(
                 f'<div class="{block_class}">'
                 f'<div class="scroll-tech-label">{html_escape(etichetta)}</div>'
@@ -20466,5 +20559,5 @@ st.markdown('<style>\n/* Coerenza con la scheda Gare: stesse proporzioni, stesse
 st.markdown('\n<style>\n/* v90 — Linguette dei test giornalieri a tutta larghezza, con segmenti uguali.\n   Lo switch e la gestione del test attivo restano affidati ai pulsanti Streamlit. */\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] {\n    width:100%!important;min-width:0!important;max-width:100%!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stHorizontalBlock"] {\n    display:grid!important;\n    grid-auto-flow:column!important;\n    grid-auto-columns:minmax(155px,1fr)!important;\n    grid-template-columns:none!important;\n    grid-template-rows:auto!important;\n    gap:0!important;align-items:stretch!important;\n    width:100%!important;min-width:0!important;max-width:100%!important;\n    box-sizing:border-box!important;overflow-x:auto!important;\n    padding:1.05rem 0 .30rem!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stColumn"] {\n    width:100%!important;min-width:0!important;max-width:100%!important;\n    display:flex!important;flex-direction:column!important;align-self:stretch!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [class*="st-key-sdp78_tab_"],\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stColumn"] :is([data-testid="stVerticalBlock"],[data-testid="stLayoutWrapper"],[data-testid="stElementContainer"],[data-testid="stButton"]) {\n    width:100%!important;min-width:0!important;max-width:100%!important;\n    flex:1 1 auto!important;align-self:stretch!important;\n}\nhtml body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stColumn"] :is([data-testid="stVerticalBlock"],[data-testid="stLayoutWrapper"],[data-testid="stElementContainer"],[data-testid="stButton"]) {\n    display:flex!important;flex-direction:column!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [class*="st-key-sdp78_tab_"] button {\n    box-sizing:border-box!important;\n    width:100%!important;min-width:0!important;max-width:100%!important;\n    min-height:56px!important;height:auto!important;flex:1 1 auto!important;\n    justify-content:center!important;align-items:center!important;\n    text-align:center!important;white-space:normal!important;\n    padding:.35rem .7rem .65rem!important;\n}\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [class*="st-key-sdp78_tab_"] button [data-testid="stMarkdownContainer"],\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [class*="st-key-sdp78_tab_"] button p,\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [class*="st-key-sdp78_tab_"] button strong {\n    width:100%!important;min-width:0!important;max-width:100%!important;\n    white-space:normal!important;overflow-wrap:anywhere!important;text-align:center!important;\n}\n/* Mantieni l\'indicatore azzurro e tutti gli stati hover/focus della v89. */\n:is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [class*="st-key-sdp78_tab_active_"] button {\n    border-bottom:2px solid #00BED3!important;\n}\n@media(max-width:640px) {\n    html body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [data-testid="stHorizontalBlock"] {\n        grid-auto-columns:minmax(140px,1fr)!important;\n        padding:.7rem 0 .3rem!important;\n    }\n    :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body [class*="st-key-sdp_race_detail_test_"][class*="_v78"] [class*="st-key-sdp78_switch_"] [class*="st-key-sdp78_tab_"] button {\n        padding:.3rem .5rem .55rem!important;\n    }\n}\n</style>\n', unsafe_allow_html=True)
 
 
-# SnowDataPro v91 — sequenza immagini lucidatura completa.
-st.markdown('\n<style>\n/* v91: sequenza di tre immagini per lucidatura completa. */\n.sdp46-field.sdp91-complete-field {flex-wrap:wrap;max-width:100%;}\n.sdp46-field .sdp91-brush-sequence {\n    display:inline-grid;grid-template-columns:repeat(3,43px);gap:4px;\n    align-items:center;flex-shrink:0;max-width:100%;\n}\n.sdp46-field .sdp91-brush-sequence img {\n    width:43px!important;height:38px!important;object-fit:contain!important;\n    background:#fff;border-radius:3px;\n}\n.scroll-podium-tooltip .scroll-tech-block.sdp91-complete-tech {\n    width:222px;min-width:0;max-width:100%;flex:0 1 222px;\n}\n.scroll-podium-tooltip .sdp91-brush-sequence {\n    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;\n    width:100%;max-width:100%;align-items:center;\n}\n.scroll-podium-tooltip .sdp91-brush-sequence img {\n    width:100%!important;max-width:100%!important;height:90px!important;\n    min-width:0;object-fit:contain!important;background:#fff;border-radius:3px;\n}\n@media(max-width:640px) {\n    .sdp46-field .sdp91-brush-sequence {\n        grid-template-columns:repeat(3,minmax(0,33px));\n    }\n    .sdp46-field .sdp91-brush-sequence img {width:33px!important;height:32px!important;max-width:100%!important;}\n}\n</style>\n', unsafe_allow_html=True)
+# SnowDataPro v92 — lavorazioni e lucidature multiple.
+st.markdown("\n<style>\n/* v92 — Completa: un'unica superficie bianca con tre attrezzi.\n   Le sequenze aggiuntive si affiancano, mantenendo ordine e altezza. */\n.sdp46-field.sdp92-multi-field {flex-wrap:wrap;max-width:100%;}\n.sdp91-brush-sequence {\n    display:inline-grid;grid-template-columns:repeat(3,minmax(0,1fr));\n    gap:0;align-items:center;box-sizing:border-box;overflow:hidden;\n    background:#fff;border-radius:4px;\n}\n.sdp46-field .sdp91-brush-sequence {\n    width:129px;max-width:100%;flex-shrink:0;\n}\n.sdp46-field .sdp91-brush-sequence img {\n    width:100%!important;height:38px!important;object-fit:contain!important;\n    background:transparent!important;border-radius:0!important;min-width:0;\n}\n.sdp92-tech-sequence {\n    display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;\n    gap:4px;max-width:100%;min-width:0;\n}\n.sdp46-field .sdp92-tech-sequence {flex-shrink:0;}\n.scroll-podium-tooltip .scroll-tech-block.sdp92-multi-tech {\n    width:max-content;min-width:0;max-width:100%;flex:0 1 auto;\n}\n.scroll-podium-tooltip .sdp92-tech-sequence {justify-content:center;}\n.scroll-podium-tooltip .sdp91-brush-sequence {\n    width:216px;max-width:100%;flex-shrink:0;\n}\n.scroll-podium-tooltip .sdp91-brush-sequence img {\n    width:100%!important;max-width:100%!important;height:90px!important;\n    min-width:0;object-fit:contain!important;background:transparent!important;border-radius:0!important;\n}\n.scroll-podium-tooltip .sdp92-tech-sequence > img {\n    width:72px!important;max-width:100%!important;height:90px!important;\n    object-fit:contain!important;border-radius:4px;\n}\n@media(max-width:640px) {\n    .sdp46-field .sdp91-brush-sequence {width:99px;}\n    .sdp46-field .sdp91-brush-sequence img {height:32px!important;}\n}\n</style>\n", unsafe_allow_html=True)
