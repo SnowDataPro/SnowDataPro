@@ -7427,9 +7427,77 @@ def _catalog_scenari_index(categoria):
     return scenari_card_map
 
 
-@st.fragment
+# v95 — un solo tipo di range alla volta; due intervalli separati restano disponibili.
+_TENUTA95_RANGE_MODI = {
+    "Non specificato": ("Non specificato",),
+    "Tutte le tipologie di neve": ("Tutte le tipologie di neve",),
+    "Neve nuova/fine": ("Neve nuova/fine",),
+    "Neve vecchia/trasformata": ("Neve vecchia/trasformata",),
+    "Neve nuova/fine e vecchia/trasformata (range distinti)": (
+        "Neve nuova/fine", "Neve vecchia/trasformata",
+    ),
+}
+
+
+def _tenuta95_range_modo(valore):
+    """Migra la vecchia multiselezione senza modificare i dati nel database."""
+    if isinstance(valore, str):
+        if valore in _TENUTA95_RANGE_MODI:
+            return valore
+        valore = [valore]
+    alias = {"Neve nuova": "Neve nuova/fine", "Neve trasformata": "Neve vecchia/trasformata"}
+    if not isinstance(valore, (list, tuple, set)):
+        valore = []
+    condizioni = {alias.get(v, v) for v in valore if isinstance(v, str)}
+    if "Tutte le tipologie di neve" in condizioni:
+        return "Tutte le tipologie di neve"
+    if "Non specificato" in condizioni:
+        # Vecchie combinazioni incompatibili: preferisci le condizioni specifiche.
+        if len(condizioni) == 1:
+            return "Non specificato"
+        condizioni.discard("Non specificato")
+    for modo, selezioni in _TENUTA95_RANGE_MODI.items():
+        if condizioni == set(selezioni):
+            return modo
+    return "Non specificato"
+
+
+def _tenuta95_range_bozza(state, draft_key, defaults, active_keys):
+    """Conserva quanto digitato anche se un campo viene temporaneamente nascosto."""
+    draft = dict(state.get(draft_key) or {})
+    for key in defaults:
+        if key in state:
+            draft[key] = state[key]
+    state[draft_key] = draft
+    for key in active_keys:
+        if key not in state:
+            state[key] = draft.get(key, defaults[key])
+
+
+def _tenuta95_normalize_and_keep(key, decimals, keep_key):
+    _sdp67_normalize_temperature(key, decimals)
+    st.session_state[keep_key] = True
+
+
+def _tenuta95_temperature_text(label, *, key, keep_key, decimals=0, **kwargs):
+    # Il campo resta indipendente dal catalogo; convalida anche virgola e segno meno.
+    if key in st.session_state and not isinstance(st.session_state[key], str):
+        st.session_state[key] = _sdp67_decimal_text(st.session_state[key], decimals)
+    return st.text_input(label, key=key, on_change=_tenuta95_normalize_and_keep,
+                         args=(key, decimals, keep_key), **kwargs)
+
+
 def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
     mostra_banner(titolo, sottotitolo)
+    # Due fragment fratelli: digitare nel modulo non ricostruisce le foto,
+    # le card e le statistiche dell'intero archivio. Il salvataggio/modifica
+    # usa st.rerun() completo, aggiornando entrambe le parti.
+    _catalog95_form_prodotto(categoria, tipi)
+    _catalog95_elenco_prodotti(categoria)
+
+
+@st.fragment
+def _catalog95_form_prodotto(categoria, tipi):
     usa_condizioni = categoria in {"scorrimento", "tenuta", "rigatura"}
     categoria_tenuta = categoria == "tenuta"
     categoria_rigatura = categoria == "rigatura"
@@ -7574,7 +7642,9 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
     tenuta_nome_key = f"tenuta_nome_{app_widget_suffix}"
     tenuta_marca_key = f"tenuta_marca_{app_widget_suffix}"
     tenuta_tipo_key = f"tenuta_tipo_{app_widget_suffix}"
-    tenuta_condizioni_key = f"tenuta_condizioni_range_{app_widget_suffix}"
+    tenuta_condizioni_legacy_key = f"tenuta_condizioni_range_{app_widget_suffix}"
+    tenuta_condizioni_key = f"tenuta_range_mode_{app_widget_suffix}"
+    tenuta_range_draft_key = f"tenuta_range_draft_{app_widget_suffix}"
     tenuta_temp_nuova_min_key = f"tenuta_temp_nuova_min_{app_widget_suffix}"
     tenuta_temp_nuova_max_key = f"tenuta_temp_nuova_max_{app_widget_suffix}"
     tenuta_temp_nuova_unica_key = f"tenuta_temp_nuova_unica_{app_widget_suffix}"
@@ -7590,6 +7660,8 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
         tenuta_marca_key,
         tenuta_tipo_key,
         tenuta_condizioni_key,
+        tenuta_condizioni_legacy_key,
+        tenuta_range_draft_key,
         tenuta_temp_nuova_min_key,
         tenuta_temp_nuova_max_key,
         tenuta_temp_nuova_unica_key,
@@ -7702,40 +7774,40 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                 tutte_min_db = generic_min_db
                 tutte_max_db = generic_max_db
 
-        if tenuta_condizioni_key in st.session_state:
-            condizioni_stato = st.session_state.get(tenuta_condizioni_key) or []
-            mappa_condizioni_legacy = {
-                "Neve nuova": "Neve nuova/fine",
-                "Neve trasformata": "Neve vecchia/trasformata",
-            }
-            condizioni_stato = [mappa_condizioni_legacy.get(v, v) for v in condizioni_stato]
-            opzioni_condizioni_range = {
-                "Neve nuova/fine", "Neve vecchia/trasformata",
-                "Tutte le tipologie di neve", "Non specificato",
-            }
-            st.session_state[tenuta_condizioni_key] = [
-                v for v in condizioni_stato if v in opzioni_condizioni_range
-            ]
-        else:
-            st.session_state[tenuta_condizioni_key] = condizioni_default
-        if tenuta_temp_nuova_min_key not in st.session_state:
-            st.session_state[tenuta_temp_nuova_min_key] = nuova_min_db
-        if tenuta_temp_nuova_max_key not in st.session_state:
-            st.session_state[tenuta_temp_nuova_max_key] = nuova_max_db
-        if tenuta_temp_nuova_unica_key not in st.session_state:
-            st.session_state[tenuta_temp_nuova_unica_key] = nuova_unica_db
-        if tenuta_temp_trasf_min_key not in st.session_state:
-            st.session_state[tenuta_temp_trasf_min_key] = trasf_min_db
-        if tenuta_temp_trasf_max_key not in st.session_state:
-            st.session_state[tenuta_temp_trasf_max_key] = trasf_max_db
-        if tenuta_temp_trasf_unica_key not in st.session_state:
-            st.session_state[tenuta_temp_trasf_unica_key] = trasf_unica_db
-        if tenuta_temp_tutte_min_key not in st.session_state:
-            st.session_state[tenuta_temp_tutte_min_key] = tutte_min_db
-        if tenuta_temp_tutte_max_key not in st.session_state:
-            st.session_state[tenuta_temp_tutte_max_key] = tutte_max_db
-        if tenuta_temp_tutte_unica_key not in st.session_state:
-            st.session_state[tenuta_temp_tutte_unica_key] = tutte_unica_db
+        # Default sempre valido: se il produttore non specifica il tipo di neve,
+        # i tre campi generici sono subito disponibili (anche per un nuovo prodotto).
+        if tenuta_condizioni_key not in st.session_state:
+            precedente = st.session_state.pop(tenuta_condizioni_legacy_key, condizioni_default)
+            st.session_state[tenuta_condizioni_key] = _tenuta95_range_modo(precedente)
+        elif (not isinstance(st.session_state[tenuta_condizioni_key], str)
+              or st.session_state[tenuta_condizioni_key] not in _TENUTA95_RANGE_MODI):
+            st.session_state[tenuta_condizioni_key] = _tenuta95_range_modo(
+                st.session_state[tenuta_condizioni_key]
+            )
+
+        range_defaults = {
+            tenuta_temp_nuova_min_key: nuova_min_db,
+            tenuta_temp_nuova_max_key: nuova_max_db,
+            tenuta_temp_nuova_unica_key: nuova_unica_db,
+            tenuta_temp_trasf_min_key: trasf_min_db,
+            tenuta_temp_trasf_max_key: trasf_max_db,
+            tenuta_temp_trasf_unica_key: trasf_unica_db,
+            tenuta_temp_tutte_min_key: tutte_min_db,
+            tenuta_temp_tutte_max_key: tutte_max_db,
+            tenuta_temp_tutte_unica_key: tutte_unica_db,
+        }
+        range_condizioni_correnti = _TENUTA95_RANGE_MODI[st.session_state[tenuta_condizioni_key]]
+        range_keys_attive = []
+        if "Neve nuova/fine" in range_condizioni_correnti:
+            range_keys_attive.extend([tenuta_temp_nuova_min_key, tenuta_temp_nuova_max_key, tenuta_temp_nuova_unica_key])
+        if "Neve vecchia/trasformata" in range_condizioni_correnti:
+            range_keys_attive.extend([tenuta_temp_trasf_min_key, tenuta_temp_trasf_max_key, tenuta_temp_trasf_unica_key])
+        if "Non specificato" in range_condizioni_correnti or "Tutte le tipologie di neve" in range_condizioni_correnti:
+            range_keys_attive.extend([tenuta_temp_tutte_min_key, tenuta_temp_tutte_max_key, tenuta_temp_tutte_unica_key])
+        _tenuta95_range_bozza(st.session_state, tenuta_range_draft_key, range_defaults, range_keys_attive)
+
+    def _catalog95_mantieni_aperto():
+        st.session_state[expander_keep_key] = True
 
     expander_aperto = modalita_modifica or bool(
         st.session_state.get(expander_keep_key, False)
@@ -7795,12 +7867,14 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                 nome = st.text_input(
                     "Nome prodotto *",
                     key=tenuta_nome_key,
+                    on_change=_catalog95_mantieni_aperto,
                     placeholder="es. V40 Blue Extra",
                 )
             with c_marca_top:
                 marca = st.text_input(
                     "Marca",
                     key=tenuta_marca_key,
+                    on_change=_catalog95_mantieni_aperto,
                     placeholder="es. Swix",
                 )
             with c_tipo_top:
@@ -7808,6 +7882,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     "Categoria prodotto",
                     tipi,
                     key=tenuta_tipo_key,
+                    on_change=_catalog95_mantieni_aperto,
                 )
 
             st.markdown("#### Range temperatura produttore")
@@ -7839,25 +7914,19 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     tipo_temperatura_dinamica = "Non specificato"
 
             with c_cond_range:
-                condizioni_range_tenuta = st.multiselect(
+                modo_range = st.selectbox(
                     "Range valido con",
-                    ["Neve nuova/fine", "Neve vecchia/trasformata", "Tutte le tipologie di neve", "Non specificato"],
+                    list(_TENUTA95_RANGE_MODI),
                     key=tenuta_condizioni_key,
-                    placeholder="Seleziona una o più opzioni",
+                    on_change=_catalog95_mantieni_aperto,
                     help=(
-                        "Scegli se il range produttore vale per neve nuova/fine, neve vecchia/trasformata, "
-                        "per tutte le tipologie di neve oppure se il produttore non lo specifica. "
-                        "Se selezioni 'Tutte le tipologie di neve' o 'Non specificato', "
-                        "inserirai un solo intervallo."
+                        "Scegli un intervallo comune o un intervallo per un singolo tipo di neve. "
+                        "Se il produttore indica valori diversi per neve nuova e vecchia, "
+                        "seleziona l'opzione con due range distinti. "
+                        "Lascia le temperature vuote se non sono dichiarate."
                     ),
                 )
-
-            if "Tutte le tipologie di neve" in condizioni_range_tenuta and len(condizioni_range_tenuta) > 1:
-                condizioni_range_tenuta = ["Tutte le tipologie di neve"]
-                st.session_state[tenuta_condizioni_key] = condizioni_range_tenuta
-            if "Non specificato" in condizioni_range_tenuta and len(condizioni_range_tenuta) > 1:
-                condizioni_range_tenuta = ["Non specificato"]
-                st.session_state[tenuta_condizioni_key] = condizioni_range_tenuta
+                condizioni_range_tenuta = list(_TENUTA95_RANGE_MODI[modo_range])
 
             mostra_tutte = "Tutte le tipologie di neve" in condizioni_range_tenuta
             mostra_non_specificato = "Non specificato" in condizioni_range_tenuta
@@ -7875,23 +7944,26 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     )
                 tt1, tt2, tt3 = st.columns(3)
                 with tt1:
-                    temp_tutte_min_txt = _sdp67_temperature_text(
+                    temp_tutte_min_txt = _tenuta95_temperature_text(
                         "Temperatura minima (°C)",
                         key=tenuta_temp_tutte_min_key,
+                        keep_key=expander_keep_key,
                         decimals=0,
                         placeholder="-10",
                     )
                 with tt2:
-                    temp_tutte_max_txt = _sdp67_temperature_text(
+                    temp_tutte_max_txt = _tenuta95_temperature_text(
                         "Temperatura massima (°C)",
                         key=tenuta_temp_tutte_max_key,
+                        keep_key=expander_keep_key,
                         decimals=0,
                         placeholder="-2",
                     )
                 with tt3:
-                    temp_tutte_unica_txt = _sdp67_temperature_text(
+                    temp_tutte_unica_txt = _tenuta95_temperature_text(
                         "Temperatura unica (°C)",
                         key=tenuta_temp_tutte_unica_key,
+                        keep_key=expander_keep_key,
                         decimals=0,
                         placeholder="0",
                         help="Usa questo campo quando il produttore indica un solo valore di temperatura.",
@@ -7918,23 +7990,26 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         )
                         n1, n2, n3 = st.columns(3)
                         with n1:
-                            temp_nuova_min_txt = _sdp67_temperature_text(
+                            temp_nuova_min_txt = _tenuta95_temperature_text(
                                 "Min neve nuova/fine (°C)",
                                 key=tenuta_temp_nuova_min_key,
+                                keep_key=expander_keep_key,
                                 decimals=0,
                                 placeholder="-10",
                             )
                         with n2:
-                            temp_nuova_max_txt = _sdp67_temperature_text(
+                            temp_nuova_max_txt = _tenuta95_temperature_text(
                                 "Max neve nuova/fine (°C)",
                                 key=tenuta_temp_nuova_max_key,
+                                keep_key=expander_keep_key,
                                 decimals=0,
                                 placeholder="-2",
                             )
                         with n3:
-                            temp_nuova_unica_txt = _sdp67_temperature_text(
+                            temp_nuova_unica_txt = _tenuta95_temperature_text(
                                 "Temperatura unica (°C)",
                                 key=tenuta_temp_nuova_unica_key,
+                                keep_key=expander_keep_key,
                                 decimals=0,
                                 placeholder="0",
                             )
@@ -7950,23 +8025,26 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                         )
                         t1, t2, t3 = st.columns(3)
                         with t1:
-                            temp_trasformata_min_txt = _sdp67_temperature_text(
+                            temp_trasformata_min_txt = _tenuta95_temperature_text(
                                 "Min neve vecchia/trasformata (°C)",
                                 key=tenuta_temp_trasf_min_key,
+                                keep_key=expander_keep_key,
                                 decimals=0,
                                 placeholder="-15",
                             )
                         with t2:
-                            temp_trasformata_max_txt = _sdp67_temperature_text(
+                            temp_trasformata_max_txt = _tenuta95_temperature_text(
                                 "Max neve vecchia/trasformata (°C)",
                                 key=tenuta_temp_trasf_max_key,
+                                keep_key=expander_keep_key,
                                 decimals=0,
                                 placeholder="-5",
                             )
                         with t3:
-                            temp_trasformata_unica_txt = _sdp67_temperature_text(
+                            temp_trasformata_unica_txt = _tenuta95_temperature_text(
                                 "Temperatura unica (°C)",
                                 key=tenuta_temp_trasf_unica_key,
+                                keep_key=expander_keep_key,
                                 decimals=0,
                                 placeholder="0",
                             )
@@ -8591,12 +8669,12 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     try:
                         if categoria_tenuta:
                             if "Tutte le tipologie di neve" in condizioni_range_tenuta:
-                                temp_tutte_unica = _numero_opzionale(temp_tutte_unica_txt)
+                                temp_tutte_unica = _sdp67_decimal_value(temp_tutte_unica_txt)
                                 if temp_tutte_unica is not None:
                                     temp_tutte_min = temp_tutte_max = temp_tutte_unica
                                 else:
-                                    temp_tutte_min = _numero_opzionale(temp_tutte_min_txt)
-                                    temp_tutte_max = _numero_opzionale(temp_tutte_max_txt)
+                                    temp_tutte_min = _sdp67_decimal_value(temp_tutte_min_txt)
+                                    temp_tutte_max = _sdp67_decimal_value(temp_tutte_max_txt)
                                 temp_nuova_min = temp_tutte_min
                                 temp_nuova_max = temp_tutte_max
                                 temp_trasformata_min = temp_tutte_min
@@ -8604,29 +8682,29 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                 temp_min = temp_tutte_min
                                 temp_max = temp_tutte_max
                             elif "Non specificato" in condizioni_range_tenuta:
-                                temp_tutte_unica = _numero_opzionale(temp_tutte_unica_txt)
+                                temp_tutte_unica = _sdp67_decimal_value(temp_tutte_unica_txt)
                                 if temp_tutte_unica is not None:
                                     temp_tutte_min = temp_tutte_max = temp_tutte_unica
                                 else:
-                                    temp_tutte_min = _numero_opzionale(temp_tutte_min_txt)
-                                    temp_tutte_max = _numero_opzionale(temp_tutte_max_txt)
+                                    temp_tutte_min = _sdp67_decimal_value(temp_tutte_min_txt)
+                                    temp_tutte_max = _sdp67_decimal_value(temp_tutte_max_txt)
                                 temp_min = temp_tutte_min
                                 temp_max = temp_tutte_max
                             else:
                                 if "Neve nuova/fine" in condizioni_range_tenuta:
-                                    temp_nuova_unica = _numero_opzionale(temp_nuova_unica_txt)
+                                    temp_nuova_unica = _sdp67_decimal_value(temp_nuova_unica_txt)
                                     if temp_nuova_unica is not None:
                                         temp_nuova_min = temp_nuova_max = temp_nuova_unica
                                     else:
-                                        temp_nuova_min = _numero_opzionale(temp_nuova_min_txt)
-                                        temp_nuova_max = _numero_opzionale(temp_nuova_max_txt)
+                                        temp_nuova_min = _sdp67_decimal_value(temp_nuova_min_txt)
+                                        temp_nuova_max = _sdp67_decimal_value(temp_nuova_max_txt)
                                 if "Neve vecchia/trasformata" in condizioni_range_tenuta:
-                                    temp_trasformata_unica = _numero_opzionale(temp_trasformata_unica_txt)
+                                    temp_trasformata_unica = _sdp67_decimal_value(temp_trasformata_unica_txt)
                                     if temp_trasformata_unica is not None:
                                         temp_trasformata_min = temp_trasformata_max = temp_trasformata_unica
                                     else:
-                                        temp_trasformata_min = _numero_opzionale(temp_trasformata_min_txt)
-                                        temp_trasformata_max = _numero_opzionale(temp_trasformata_max_txt)
+                                        temp_trasformata_min = _sdp67_decimal_value(temp_trasformata_min_txt)
+                                        temp_trasformata_max = _sdp67_decimal_value(temp_trasformata_max_txt)
 
                                 estremi_min = [
                                     v for v in [temp_nuova_min, temp_trasformata_min] if v is not None
@@ -8709,6 +8787,11 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                     umidita_max = None
 
                     if categoria_tenuta:
+                        if (
+                            ("Non specificato" in condizioni_range_tenuta or "Tutte le tipologie di neve" in condizioni_range_tenuta)
+                            and temp_min is not None and temp_max is not None and temp_min > temp_max
+                        ):
+                            errori.append("La temperatura minima non può essere superiore alla massima.")
                         if (
                             temp_nuova_min is not None
                             and temp_nuova_max is not None
@@ -8915,6 +8998,17 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                     st.session_state.pop(chiave_ui, None)
                             st.success("Riga salvata." if categoria_rigatura else "Prodotto salvato.")
                             st.rerun()
+
+@st.fragment
+def _catalog95_elenco_prodotti(categoria):
+    usa_condizioni = categoria in {"scorrimento", "tenuta", "rigatura"}
+    categoria_tenuta = categoria == "tenuta"
+    categoria_rigatura = categoria == "rigatura"
+    categoria_scorrimento = categoria == "scorrimento"
+    label_filtro_tipo = "Disegno" if categoria_rigatura else "Categoria"
+    usa_applicazione = categoria_scorrimento
+    usa_temp_macchinetta = categoria_tenuta
+    edit_state_key = f"edit_product_id_{categoria}"
 
     _pannello_aggiornamento_massivo_foto(categoria)
 
@@ -9516,7 +9610,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                     prefissi_edit = (
                                         f"tipo_temperatura_ui_{categoria}_",
                                         "tenuta_nome_", "tenuta_marca_", "tenuta_tipo_",
-                                        "tenuta_condizioni_range_",
+                                        "tenuta_condizioni_range_", "tenuta_range_mode_", "tenuta_range_draft_",
                                         "tenuta_temp_nuova_min_", "tenuta_temp_nuova_max_", "tenuta_temp_nuova_unica_",
                                         "tenuta_temp_trasf_min_", "tenuta_temp_trasf_max_", "tenuta_temp_trasf_unica_",
                                         "tenuta_temp_tutte_min_", "tenuta_temp_tutte_max_", "tenuta_temp_tutte_unica_",
@@ -9524,7 +9618,7 @@ def pagina_catalogo_prodotti(categoria, titolo, sottotitolo, tipi):
                                     )
                                     for chiave_stato in list(st.session_state.keys()):
                                         testo_chiave = str(chiave_stato)
-                                        if testo_chiave.endswith(suffisso_edit) and any(
+                                        if testo_chiave.endswith("_" + suffisso_edit) and any(
                                             testo_chiave.startswith(prefisso) for prefisso in prefissi_edit
                                         ):
                                             st.session_state.pop(chiave_stato, None)
