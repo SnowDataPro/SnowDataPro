@@ -14424,13 +14424,10 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
         .tenuta-test-table .test-product-hover-target{{position:relative;display:inline-block;max-width:100%;cursor:zoom-in}}
         .tenuta-test-table .test-product-hover-preview{{position:fixed;top:138px;right:32px;left:auto;bottom:auto;transform:translateY(8px) scale(.97);opacity:0;visibility:hidden;width:min(410px,30vw);height:min(410px,52vh);padding:14px;background:#fff;border:1px solid #c8d0d7;border-radius:15px;box-shadow:0 24px 64px rgba(31,41,51,.34);pointer-events:none;z-index:2147483647!important;transition:opacity .12s ease,transform .12s ease,visibility .12s ease}}
         .tenuta-test-table .test-product-hover-preview img{{width:100%;height:100%;object-fit:contain;display:block}}
-        .tenuta-multi-preview-grid{{width:100%;height:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto}}
-        .tenuta-multi-preview-grid.single{{grid-template-columns:1fr;place-items:center;overflow:hidden}}
-        .tenuta-multi-preview-grid.single .tenuta-multi-preview-item{{width:min(230px,88%);min-height:260px}}
-        .tenuta-multi-preview-grid.single .tenuta-multi-preview-item img{{height:205px!important}}
-        .tenuta-multi-preview-item{{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:145px;border:1px solid #edf0f2;border-radius:10px;padding:8px;background:#fff}}
-        .tenuta-multi-preview-item img{{width:100%!important;height:110px!important;object-fit:contain!important}}
-        .tenuta-multi-preview-item span{{font-size:.72rem;font-weight:650;color:#263238;text-align:center;line-height:1.15;margin-top:5px}}
+        .tenuta-multi-preview-grid{{width:100%;height:100%;display:grid;grid-template-columns:repeat(var(--tenuta-preview-cols,2),minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:8px;overflow:hidden}}
+        .tenuta-multi-preview-item{{display:grid;grid-template-rows:minmax(0,1fr) auto;align-items:center;justify-items:center;min-width:0;min-height:0;padding:2px;gap:4px;background:#fff}}
+        .tenuta-multi-preview-item img{{width:100%!important;height:100%!important;min-width:0;min-height:0;max-width:100%;max-height:100%;object-fit:contain!important}}
+        :is(html,#sdp-contrast-priority):is(html,#sdp-contrast-priority) body .tenuta-multi-preview-item span{{font-size:.72rem;font-weight:650;color:#263238!important;-webkit-text-fill-color:#263238!important;text-align:center;line-height:1.15;overflow-wrap:anywhere;max-width:100%}}
         .tenuta-test-table .test-product-hover-target:hover .test-product-hover-preview{{opacity:1;visibility:visible;transform:translateY(0) scale(1)}}
         .tenuta-test-table .test-product-name{{line-height:1.18;font-weight:500;font-size:.75rem;color:#263238;white-space:normal;overflow-wrap:anywhere;text-align:center;transition:color .12s ease}}
         .tenuta-test-table .test-product-hover-target:hover .test-product-name{{color:#007ea8}}
@@ -14469,14 +14466,23 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
         nome_key, foto_key, mime_key, info_key = campi[c]
         infos = record.get(info_key)
         if isinstance(infos, list) and infos:
-            nomi = [str(x.get("nome") or "").strip() for x in infos if str(x.get("nome") or "").strip()]
-            if not nomi:
+            items = [info for info in infos if isinstance(info, dict) and _testo_pulito(info.get("nome")) not in {"", "—"}]
+            if not items:
                 return '<div class="test-product-empty">—</div>'
+            # Una foto singola occupa l'intera anteprima, come nello scorrimento.
+            if len(items) == 1:
+                item = items[0]
+                foto = _testo_pulito(item.get("foto_data"))
+                mime = _testo_pulito(item.get("foto_mime"))
+                if not foto:
+                    foto = record.get(foto_key)
+                    mime = record.get(mime_key)
+                return _product_cell_html(item["nome"], foto, mime)
+            nomi = [_testo_pulito(info.get("nome")) for info in items]
             preview_items = []
-            for info in infos:
-                nome = str(info.get("nome") or "").strip()
-                foto = str(info.get("foto_data") or "").strip()
-                mime = str(info.get("foto_mime") or "image/png").strip() or "image/png"
+            for info, nome in zip(items, nomi):
+                foto = _testo_pulito(info.get("foto_data"))
+                mime = _testo_pulito(info.get("foto_mime")) or "image/png"
                 if foto:
                     src = f"data:{html_escape(mime)};base64,{foto}"
                     preview_items.append(
@@ -14484,9 +14490,13 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
                         f'<img src="{src}" alt="{html_escape(nome)}">'
                         f'<span>{html_escape(nome)}</span></div>'
                     )
-            preview_grid_cls = "tenuta-multi-preview-grid single" if len(preview_items) == 1 else "tenuta-multi-preview-grid"
+            # Le combinazioni utilizzano tutta la superficie senza cornici interne.
+            n_cols = max(1, int(len(preview_items) ** .5))
+            if n_cols * n_cols < len(preview_items):
+                n_cols += 1
+            preview_grid_cls = "tenuta-multi-preview-grid"
             preview = (
-                f'<div class="test-product-hover-preview"><div class="{preview_grid_cls}">'
+                f'<div class="test-product-hover-preview"><div class="{preview_grid_cls}" style="--tenuta-preview-cols:{n_cols}">'
                 + ''.join(preview_items) + '</div></div>'
             ) if preview_items else ''
             return (
