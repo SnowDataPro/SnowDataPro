@@ -10072,6 +10072,21 @@ def _gara_lista_prodotti(valore):
     return risultato
 
 
+# v104: i ruoli della preparazione da tenuta sono indipendenti dalla categoria del prodotto.
+_GARA_TENUTA_RUOLI = ["—", "Base", "Sciolina", "Copertura", "Pelo"]
+
+
+def _gara_ruolo_tenuta(valore):
+    """Riconduce i ruoli storici alle quattro voci senza modificare il catalogo."""
+    ruolo = _testo_pulito(valore).casefold()
+    mappa = {
+        "base kick wax": "Base", "base klister": "Base", "base spray": "Base",
+        "kick wax": "Sciolina", "klister": "Sciolina", "klister/kick wax mix": "Sciolina",
+        "carta vetro": "Pelo",
+    }
+    return mappa.get(ruolo, next((r for r in _GARA_TENUTA_RUOLI if r.casefold() == ruolo), "—"))
+
+
 def _gara_normalizza_tabella_prodotti(tabella, famiglia):
     """Assicura struttura e tipi corretti alle tabelle gara anche dopo un rerun o upgrade app."""
     if not isinstance(tabella, pd.DataFrame):
@@ -10086,6 +10101,8 @@ def _gara_normalizza_tabella_prodotti(tabella, famiglia):
     if famiglia == "scorrimento":
         for col in ("Lavorazione", "Lucidatura"):
             df[col] = df[col].map(_sdp92_tech_list).astype(object)
+    elif famiglia == "tenuta":
+        df["Strato / ruolo"] = df["Strato / ruolo"].map(_gara_ruolo_tenuta)
     return df
 
 
@@ -10893,6 +10910,10 @@ def _gara51_editor(table_key, template, fields, add_label, empty_label):
                     if kind == "select":
                         opts = list(options)
                         val = _testo_pulito(val) or "—"
+                        if table_key == "gara_tenuta_table" and name == "Strato / ruolo":
+                            val = _gara_ruolo_tenuta(val)
+                            if k in state and state[k] not in opts:
+                                state[k] = _gara_ruolo_tenuta(state[k])
                         if val not in opts:
                             val = opts[0]
                         # A technique change may invalidate an old ski segment.
@@ -11087,7 +11108,7 @@ def _render_gara_editor(gara_edit_id):
         if tecnica == "Classico":
             st.markdown("#### Scioline di tenuta")
             _gara51_editor("gara_tenuta_table", _gara_empty_products(1, "tenuta"), [
-                ("Strato / ruolo", "select", 1.2, ["—", "Base", "Sciolina", "Copertura", "Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Altro"]),
+                ("Strato / ruolo", "select", 1.2, _GARA_TENUTA_RUOLI),
                 ("Prodotto", "multi", 2.5, tenuta_labels),
                 ("Mani", "number", 1.15, (1, 20, 1)), ("T app. °C", "number", 2.25, (0.0, 200.0, 1.0)),
                 ("Macchinetta", "bool", .85, None), ("Ferro", "bool", .65, None), ("Note", "text", 1.25, None)], "Aggiungi sciolina", "Nessuna sciolina inserita.")
