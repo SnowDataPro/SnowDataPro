@@ -7885,11 +7885,19 @@ def _catalog95_form_prodotto(categoria, tipi):
                     on_change=_catalog95_mantieni_aperto,
                 )
 
-            st.markdown("#### Range temperatura produttore")
-            st.caption(
-                "Indica a cosa si riferisce la temperatura dichiarata dal produttore e "
-                "per quale tipo di neve è valido ciascun intervallo."
-            )
+            # La carta vetro è una preparazione no-wax: il range è indicativo
+            # di utilizzo, non un range commerciale dichiarato dal produttore.
+            carta_vetro = tipo == "Carta vetro"
+            if carta_vetro:
+                usa_temp_macchinetta = False
+                st.markdown("#### Range temperatura di utilizzo")
+                st.caption("Campo facoltativo: indica l'intervallo osservato sui tuoi sci no wax nelle condizioni di neve pertinenti.")
+            else:
+                st.markdown("#### Range temperatura produttore")
+                st.caption(
+                    "Indica a cosa si riferisce la temperatura dichiarata dal produttore e "
+                    "per quale tipo di neve è valido ciascun intervallo."
+                )
 
             def _mantieni_aperto_dopo_tipo_temp():
                 st.session_state[expander_keep_key] = True
@@ -7902,6 +7910,8 @@ def _catalog95_form_prodotto(categoria, tipi):
                     key=temp_ref_state_key,
                     on_change=_mantieni_aperto_dopo_tipo_temp,
                     help=(
+                        "Scegli se l'intervallo di utilizzo si riferisce alla temperatura dell'aria o della neve."
+                        if carta_vetro else
                         "Scegli se il range indicato dal produttore è riferito alla temperatura "
                         "dell'aria/ambiente oppure alla temperatura della neve."
                     ),
@@ -7920,6 +7930,8 @@ def _catalog95_form_prodotto(categoria, tipi):
                     key=tenuta_condizioni_key,
                     on_change=_catalog95_mantieni_aperto,
                     help=(
+                        "Seleziona le condizioni cui si riferisce il range di utilizzo. Lascia vuoti i valori non ancora verificati."
+                        if carta_vetro else
                         "Scegli un intervallo comune o un intervallo per un singolo tipo di neve. "
                         "Se il produttore indica valori diversi per neve nuova e vecchia, "
                         "seleziona l'opzione con due range distinti. "
@@ -9204,6 +9216,8 @@ def _catalog95_elenco_prodotti(categoria):
 
                         if categoria_tenuta:
                             righe_temperatura.append(
+                                '<div class="catalog-temp-block-title">Range temperatura di utilizzo</div>'
+                                if tipo_prodotto == "Carta vetro" else
                                 '<div class="catalog-temp-block-title">Range temperatura produttore</div>'
                             )
                             if riferimento_temp:
@@ -13335,6 +13349,7 @@ _TENUTA99_TIPO_LABELS = {
     "Test klister": "Klister",
     "Test coperture": "Coperture",
     "Test klister ricoperta": "Klister ricoperte",
+    "Test carta vetro": "Carta vetro (pelo)",
     _TENUTA100_COMBINAZIONI: "Combinazioni di prodotti",
     _TENUTA100_MISTO: "Diverse tipologie di preparazione",
 }
@@ -13344,6 +13359,7 @@ _TENUTA99_FOCUS = {
     "Test klister": ("Sciolina",),
     "Test coperture": ("Copertura",),
     "Test klister ricoperta": ("Sciolina", "Copertura"),
+    "Test carta vetro": ("Sciolina",),
     _TENUTA100_COMBINAZIONI: _TENUTA99_STRATI,
     _TENUTA100_MISTO: ("Sciolina", "Copertura"),
 }
@@ -13682,7 +13698,9 @@ def render_form_test_tenuta():
     if focus_test == _TENUTA100_COMBINAZIONI:
         st.caption("Sul podio: **tutti i prodotti della preparazione**. Usa questa tipologia se confronti combinazioni complete di più strati.")
     elif focus_test == _TENUTA100_MISTO:
-        st.caption("Sul podio: **Sciolina + eventuale Copertura**. Adatto a confrontare kick wax, klister e klister ricoperte; la base resta nella tabella.")
+        st.caption("Sul podio: **Sciolina + eventuale Copertura**. Adatto a confrontare kick wax, klister, klister ricoperte e pelo; la base resta nella tabella.")
+    elif focus_test == "Test carta vetro":
+        st.caption("Sul podio: **grane di carta vetro**. Seleziona le carte vetro nella colonna Sciolina; lascia vuoti i dati di applicazione non pertinenti.")
     elif strati_focus:
         st.caption("Sul podio: **" + " · ".join(strati_focus) + "**. Tutti gli strati inseriti restano nella tabella.")
     else:
@@ -13911,7 +13929,7 @@ def render_form_test_tenuta():
     if "Sciolina" in colonne_attive:
         config_editor["Sciolina"] = st.column_config.MultiselectColumn(
             "Sciolina", options=opzioni_tenuta_tutte, width="large", required=False, default=[],
-            help="Puoi selezionare qualsiasi prodotto di tenuta, comprese basi, kick wax e klister, e combinarne più di uno.",
+            help="Puoi selezionare qualsiasi prodotto di tenuta, comprese basi, kick wax, klister, miscele e carta vetro per il pelo, e combinarne più di uno.",
         )
     if "Copertura" in colonne_attive:
         config_editor["Copertura"] = st.column_config.MultiselectColumn(
@@ -19122,8 +19140,8 @@ with st.container(key="sector_page_content"):
         pagina_catalogo_prodotti(
             "tenuta",
             "Scioline di tenuta",
-            "Catalogo di basi, kick wax, klister e mix con classificazione neve e condizioni di utilizzo.",
-            ["Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Klister/kick wax mix"],
+            "Catalogo di basi, kick wax, klister, mix e carta vetro con classificazione neve e condizioni di utilizzo.",
+            ["Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Klister/kick wax mix", "Carta vetro"],
         )
 
 
