@@ -5635,7 +5635,7 @@ def pagina_trova_prodotto_migliore():
     else:
         # Per la tenuta il motore continua a consigliare solo i prodotti finali,
         # come già deciso: le basi non competono nel ranking.
-        tipi_prodotto_disponibili = ["Kick wax", "Klister"]
+        tipi_prodotto_disponibili = ["Kick wax", "Klister", "Klister/kick wax mix"]
         chiave_tipo_prodotto = "best_product_types_tenuta"
 
     tipi_prodotto_selezionati = st.multiselect(
@@ -5688,10 +5688,10 @@ def pagina_trova_prodotto_migliore():
 
     # Nel motore "Trova prodotto migliore", per le scioline di tenuta
     # proponiamo solo i prodotti finali da gara/test. Le basi servono alla
-    # preparazione dello sci ma non devono competere nel ranking con Kick wax
-    # e Klister.
+    # preparazione dello sci ma non devono competere nel ranking con Kick wax,
+    # Klister e miscele premiscelate Klister/kick wax.
     if categoria == "tenuta" and not prodotti.empty:
-        tipi_tenuta_consigliabili = {"kick wax", "klister"}
+        tipi_tenuta_consigliabili = {"kick wax", "klister", "klister/kick wax mix"}
         prodotti = prodotti[
             prodotti["tipo"].fillna("").astype(str).str.strip().str.lower().isin(tipi_tenuta_consigliabili)
         ].reset_index(drop=True)
@@ -19122,8 +19122,8 @@ with st.container(key="sector_page_content"):
         pagina_catalogo_prodotti(
             "tenuta",
             "Scioline di tenuta",
-            "Catalogo di basi, kick wax e klister con classificazione neve e condizioni di utilizzo.",
-            ["Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister"],
+            "Catalogo di basi, kick wax, klister e mix con classificazione neve e condizioni di utilizzo.",
+            ["Base kick wax", "Base klister", "Base spray", "Kick wax", "Klister", "Klister/kick wax mix"],
         )
 
 
