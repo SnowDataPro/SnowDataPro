@@ -13325,29 +13325,44 @@ def _tenuta_info_prodotti_da_ids(ids_prodotti, catalogo_map):
     return risultati
 
 
-# v99 — La tipologia del test determina il podio, non la preparazione salvata.
+# v100 — La tipologia del test determina il podio, non la preparazione salvata.
 _TENUTA99_STRATI = ("Base", "Sciolina", "Copertura")
+_TENUTA100_COMBINAZIONI = "Test combinazioni di prodotti"
+_TENUTA100_MISTO = "Test diverse tipologie di preparazione"
 _TENUTA99_TIPO_LABELS = {
-    "Test basi": "Base",
+    "Test basi": "Basi",
     "Test kick wax": "Kick wax",
-    "Test klister ricoperta": "Klister ricoperta",
     "Test klister": "Klister",
+    "Test coperture": "Coperture",
+    "Test klister ricoperta": "Klister ricoperte",
+    _TENUTA100_COMBINAZIONI: "Combinazioni di prodotti",
+    _TENUTA100_MISTO: "Diverse tipologie di preparazione",
 }
 _TENUTA99_FOCUS = {
     "Test basi": ("Base",),
     "Test kick wax": ("Sciolina",),
-    "Test klister ricoperta": ("Sciolina", "Copertura"),
     "Test klister": ("Sciolina",),
+    "Test coperture": ("Copertura",),
+    "Test klister ricoperta": ("Sciolina", "Copertura"),
+    _TENUTA100_COMBINAZIONI: _TENUTA99_STRATI,
+    _TENUTA100_MISTO: ("Sciolina", "Copertura"),
 }
+# Gli strati facoltativi non generano avvisi: nei test misti la copertura
+# può essere assente; nelle combinazioni si mostrano le colonne scelte.
+_TENUTA100_STRATI_RICHIESTI = {
+    **_TENUTA99_FOCUS,
+    _TENUTA100_COMBINAZIONI: (),
+    _TENUTA100_MISTO: ("Sciolina",),
+}
+# La vecchia chiave rimane distinta: conserva il comportamento storico
+# di omissione della base comune introdotto nella v99.
 TENUTA_FOCUS_COMPLETO = "Test combinazioni"
 _TENUTA99_LEGACY_LABELS = {
     "Test scioline": "Scioline (storico)",
-    "Test coperture": "Coperture (storico)",
     TENUTA_FOCUS_COMPLETO: "Combinazioni (storico)",
 }
 _TENUTA99_LEGACY_FOCUS = {
     "Test scioline": ("Sciolina",),
-    "Test coperture": ("Copertura",),
 }
 
 
@@ -13664,7 +13679,11 @@ def render_form_test_tenuta():
         help="Determina quali strati mostrare sul podio. Le colonne della preparazione restano indipendenti.",
     )
     strati_focus = _TENUTA99_FOCUS.get(focus_test) or _TENUTA99_LEGACY_FOCUS.get(focus_test)
-    if strati_focus:
+    if focus_test == _TENUTA100_COMBINAZIONI:
+        st.caption("Sul podio: **tutti i prodotti della preparazione**. Usa questa tipologia se confronti combinazioni complete di più strati.")
+    elif focus_test == _TENUTA100_MISTO:
+        st.caption("Sul podio: **Sciolina + eventuale Copertura**. Adatto a confrontare kick wax, klister e klister ricoperte; la base resta nella tabella.")
+    elif strati_focus:
         st.caption("Sul podio: **" + " · ".join(strati_focus) + "**. Tutti gli strati inseriti restano nella tabella.")
     else:
         st.caption("Tipologia storica: sul podio la base comune viene omessa se identica in tutte le preparazioni. Puoi scegliere una delle nuove tipologie.")
@@ -13695,7 +13714,7 @@ def render_form_test_tenuta():
         ),
     )
     colonne_attive = [c for c in colonne_disponibili if c in colonne_selezionate]
-    mancanti_focus = [c for c in (_TENUTA99_FOCUS.get(focus_test) or ()) if c not in colonne_attive]
+    mancanti_focus = [c for c in _TENUTA100_STRATI_RICHIESTI.get(focus_test, ()) if c not in colonne_attive]
     if mancanti_focus:
         st.warning("Per visualizzare il podio della tipologia scelta, inserisci anche: " + " · ".join(mancanti_focus) + ".")
     st.caption(
@@ -14447,8 +14466,8 @@ def _render_test_tenuta_detail_table(df_righe, colonne_attive=None, focus_test=N
     }
     focus = _tenuta93_tipo_normalizza(focus_test)
     focus_cols = _tenuta_focus_colonne(focus, colonne_attive, df_righe)
-    # Nei test storici completi non evidenziare tutte le colonne indistintamente.
-    if focus == TENUTA_FOCUS_COMPLETO and focus_cols == colonne_attive:
+    # Nelle combinazioni complete non evidenziare tutte le colonne indistintamente.
+    if focus in (TENUTA_FOCUS_COMPLETO, _TENUTA100_COMBINAZIONI) and focus_cols == colonne_attive:
         focus_cols = []
     # The note column absorbs remaining width, keeping sticky identifiers aligned.
     larghezza_minima = 64 + 76 + 70 + 92 + 170 + sum(235 + 3*60 + (60 if c == "Base" else 0) for c in colonne_attive)
